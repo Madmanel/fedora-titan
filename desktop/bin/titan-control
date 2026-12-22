@@ -13,13 +13,14 @@ import subprocess
 import sys
 
 import platform
+import xml.etree.ElementTree as ET
 import PySide6
 
 from PySide6.QtCore import Qt, QSize, QRectF, Signal
 from PySide6.QtGui import QColor, QFont, QPixmap, QIcon, QPalette, QPainter, QLinearGradient, QPainterPath, QPen
 from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QFormLayout,
-    QLabel, QComboBox, QFontComboBox, QSpinBox, QPushButton, QTabWidget,
+    QLabel, QComboBox, QFontComboBox, QSpinBox, QDoubleSpinBox, QPushButton, QTabWidget,
     QLineEdit, QFileDialog, QColorDialog, QMessageBox, QFrame, QCheckBox,
     QDialogButtonBox, QGroupBox, QScrollArea, QSlider, QListWidget, QListWidgetItem,
     QTreeWidget, QTreeWidgetItem, QInputDialog, QStackedWidget, QGridLayout, QSizePolicy,
@@ -32,6 +33,105 @@ GTK4_CONF = os.path.join(HOME, ".config/gtk-4.0/settings.ini")
 PCMANFM_CONF = os.path.join(HOME, ".config/pcmanfm-qt/lxqt/settings.conf")
 SHELL_THEME = os.path.join(HOME, ".config/qt-shell/theme.json")
 CAROUSEL_CONF = os.path.join(HOME, ".config/qt-shell/nasa-carousel.json")
+WAYFIRE_INI = os.path.join(HOME, ".config/wayfire.ini")
+WAYFIRE_META_DIRS = [
+    os.path.join(HOME, ".local/share/wayfire/metadata"),
+    "/usr/share/wayfire/metadata",
+    "/usr/share/titan/wayfire/metadata",
+]
+WF_PLUGINS = [
+    ("decoration", "Decoración de ventanas", "Bordes, barra de título, fuente, colores y botones de las ventanas."),
+    ("rounded-corners", "Esquinas redondeadas", "Radio de las esquinas, borde y sombra suave de las ventanas."),
+    ("move", "Mover ventanas", "Botón y modificador para mover ventanas, ajuste a bordes y vista previa."),
+    ("resize", "Redimensionar ventanas", "Botón para redimensionar y tamaños mínimos."),
+    ("animate", "Animaciones", "Animaciones al abrir, cerrar, minimizar y efectos de fuego, zoom o giro."),
+    ("wobbly", "Efecto wobbly", "Física del efecto elástico al mover o redimensionar ventanas."),
+    ("grid", "Rejilla (grid)", "Atajos y tipo de animación para colocar ventanas en la rejilla."),
+    ("simple-tile", "Teselado simple", "Teselado automático o manual, separaciones, botones y teclas de foco."),
+]
+WF_LABELS = {
+    "decoration.font": "Fuente del título",
+    "decoration.font_color": "Color del texto",
+    "decoration.title_height": "Alto de la barra de título",
+    "decoration.border_size": "Tamaño del borde",
+    "decoration.button_order": "Orden de botones (minimize maximize close)",
+    "decoration.active_color": "Color de ventana activa",
+    "decoration.inactive_color": "Color de ventana inactiva",
+    "decoration.ignore_views": "Sin decoración para tipos de ventana",
+    "decoration.forced_views": "Forzar decoración para tipos de ventana",
+    "rounded-corners.radius": "Radio de las esquinas",
+    "rounded-corners.border_size": "Grosor del borde",
+    "rounded-corners.border_color": "Color del borde",
+    "rounded-corners.shadow_softness": "Suavidad de la sombra",
+    "rounded-corners.shadow_margin": "Margen de la sombra",
+    "rounded-corners.shadow_color": "Color de la sombra",
+    "move.activate": "Botón para mover",
+    "move.enable_snap": "Ajustar a bordes",
+    "move.snap_threshold": "Umbral de ajuste",
+    "move.quarter_snap_threshold": "Umbral de cuarto de pantalla",
+    "move.enable_snap_off": "Desajustar al separar",
+    "move.snap_off_threshold": "Umbral de desajuste",
+    "move.join_views": "Unir diálogos al mover",
+    "move.preview_base_color": "Color de la vista previa",
+    "move.preview_base_border": "Borde de la vista previa",
+    "move.preview_border_width": "Grosor del borde de vista previa",
+    "move.workspace_switch_after": "Cambiar de espacio tras mover",
+    "resize.activate": "Botón para redimensionar",
+    "resize.min_width": "Ancho mínimo",
+    "resize.min_height": "Alto mínimo",
+    "resize.activate_preserve_aspect": "Redimensionar manteniendo proporción",
+    "animate.open_animation": "Animación al abrir",
+    "animate.close_animation": "Animación al cerrar",
+    "animate.minimize_animation": "Animación al minimizar",
+    "animate.enabled_for": "Tipos de ventana con animación",
+    "animate.duration": "Duración",
+    "animate.startup_duration": "Duración al iniciar el sistema",
+    "animate.fade_enabled_for": "Tipos con fundido",
+    "animate.fade_duration": "Duración del fundido",
+    "animate.zoom_enabled_for": "Tipos con zoom",
+    "animate.zoom_duration": "Duración del zoom",
+    "animate.fire_enabled_for": "Tipos con fuego",
+    "animate.fire_duration": "Duración del fuego",
+    "animate.fire_particles": "Partículas de fuego",
+    "animate.fire_particle_size": "Tamaño de partícula",
+    "animate.random_fire_color": "Colores de fuego aleatorios",
+    "animate.fire_color": "Color del fuego",
+    "animate.squeezimize_duration": "Duración de minimizar (squeezimize)",
+    "animate.zap_duration": "Duración de zap",
+    "animate.spin_duration": "Duración del giro",
+    "animate.spin_rotations": "Vueltas del giro",
+    "wobbly.friction": "Fricción",
+    "wobbly.spring_k": "Constante elástica",
+    "wobbly.grid_resolution": "Resolución de la rejilla",
+    "grid.duration": "Duración de la animación",
+    "grid.type": "Tipo de animación (crossfade, wobbly…)",
+    "grid.slot_bl": "Esquina inferior izquierda",
+    "grid.slot_b": "Abajo",
+    "grid.slot_br": "Esquina inferior derecha",
+    "grid.slot_l": "Izquierda",
+    "grid.slot_c": "Centro",
+    "grid.slot_r": "Derecha",
+    "grid.slot_tl": "Esquina superior izquierda",
+    "grid.slot_t": "Arriba",
+    "grid.slot_tr": "Esquina superior derecha",
+    "grid.restore": "Restaurar tamaño",
+    "simple-tile.tile_by_default": "Teselar por defecto (none, all…)",
+    "simple-tile.keep_fullscreen_on_adjacent": "Mantener pantalla completa al mover al lado",
+    "simple-tile.button_move": "Botón para mover",
+    "simple-tile.button_resize": "Botón para redimensionar",
+    "simple-tile.key_toggle": "Tecla activar/desactivar teselado",
+    "simple-tile.key_focus_left": "Foco a la izquierda",
+    "simple-tile.key_focus_right": "Foco a la derecha",
+    "simple-tile.key_focus_above": "Foco arriba",
+    "simple-tile.key_focus_below": "Foco abajo",
+    "simple-tile.inner_gap_size": "Separación interior",
+    "simple-tile.outer_horiz_gap_size": "Separación exterior horizontal",
+    "simple-tile.outer_vert_gap_size": "Separación exterior vertical",
+    "simple-tile.animation_duration": "Duración de la animación",
+    "simple-tile.preview_base_color": "Color de la vista previa",
+    "simple-tile.preview_base_border": "Borde de la vista previa",
+    "simple-tile.preview_border_width": "Grosor del borde de vista previa",
+}
 WIDGET_JSON = os.path.join(HOME, ".config/qt-shell/widget.json")
 MENU_JSON = os.path.join(HOME, ".config/qt-shell/menu.json")
 WALLPAPER_DEFAULT = os.path.join(HOME, ".local/share/backgrounds/Cupertino-Light.png")
@@ -775,7 +875,7 @@ class AppearanceWindow(QMainWindow):
         f = QFont(); f.setPointSize(19)
         title.setFont(f)
         titlebox.addWidget(title)
-        sub = QLabel("Ajustes del escritorio: apariencia, panel, widget, menú de aplicaciones, ventanas, GTK y sistema.")
+        sub = QLabel("Ajustes del escritorio: apariencia, panel, widget, menú de aplicaciones, ventanas, Wayfire, GTK y sistema.")
         sub.setStyleSheet("color: #85858b;")
         titlebox.addWidget(sub)
         header.addLayout(titlebox, 1)
@@ -810,6 +910,7 @@ class AppearanceWindow(QMainWindow):
             ("Widget de escritorio", "utilities-system-monitor", self.build_tab_widget()),
             ("Menú de aplicaciones", "applications-other", self.build_tab_menu()),
             ("Ventanas", "preferences-system-windows", self.build_tab_windows()),
+            ("Wayfire", "video-display", self.build_tab_wayfire()),
             ("Aplicaciones GTK", "applications-graphics", self.build_tab_gtk()),
             ("Sistema", "computer", self.build_page_system()),
         ]
@@ -918,7 +1019,7 @@ class AppearanceWindow(QMainWindow):
             user = os.environ.get("USER") or os.getlogin()
         except Exception:
             user = os.environ.get("USER", "")
-        h2 = QLabel(f"Hola, {user} · {platform.node()} · Fedora Linux + labwc + Quickshell")
+        h2 = QLabel(f"Hola, {user} · {platform.node()} · Fedora Linux + Wayfire + Quickshell")
         h2.setStyleSheet("color: #5f6b7c;")
         hl.addWidget(h1)
         hl.addWidget(h2)
@@ -939,10 +1040,12 @@ class AppearanceWindow(QMainWindow):
              ["menu", "categorias", "aplicaciones", "ocultar", "mover"], 4),
             ("Ventanas", "Colores de las barras de título de las ventanas.", "preferences-system-windows",
              ["ventanas", "titulo", "barras", "bordes"], 5),
+            ("Wayfire", "Decoración, efectos, esquinas, rejilla, animaciones y plugins de Wayfire.", "video-display",
+             ["wayfire", "plugins", "efectos", "animaciones", "wobbly", "grid", "esquinas", "decoracion", "rejilla", "teselado"], 6),
             ("Aplicaciones GTK", "Tema, iconos, fuente y variante oscura para apps GTK.", "applications-graphics",
-             ["gtk", "tema", "iconos", "fuente", "oscuro"], 6),
+             ["gtk", "tema", "iconos", "fuente", "oscuro"], 7),
             ("Sistema", "Información del equipo, del escritorio y versiones.", "computer",
-             ["sistema", "informacion", "acerca", "version", "kernel", "equipo"], 7),
+             ["sistema", "informacion", "acerca", "version", "kernel", "equipo"], 8),
         ]
         self._grid_settings = grid
         for i, (name, desc, icon, keys, page) in enumerate(modules):
@@ -994,8 +1097,8 @@ class AppearanceWindow(QMainWindow):
             any_visible = any_visible or vis
         self.lbl_no_results.setVisible(bool(q) and not any_visible)
         if self._home_settings_title is not None:
-            settings_any = any(vis for w, _ in self._searchables[:7] for vis in [not w.isHidden()])
-            apps_any = any(vis for w, _ in self._searchables[7:] for vis in [not w.isHidden()])
+            settings_any = any(vis for w, _ in self._searchables[:8] for vis in [not w.isHidden()])
+            apps_any = any(vis for w, _ in self._searchables[8:] for vis in [not w.isHidden()])
             self._home_settings_title.setVisible((not q) or settings_any)
             self._home_apps_title.setVisible((not q) or apps_any)
         if q and self.stack.currentIndex() != 0:
@@ -1834,6 +1937,264 @@ class AppearanceWindow(QMainWindow):
         lay.addStretch(1)
         return w
 
+    # ------------------------------------------------------ Wayfire
+    def _wf_read_conf(self):
+        sections, cur = {}, None
+        try:
+            with open(WAYFIRE_INI, encoding="utf-8") as fh:
+                for raw in fh:
+                    s2 = raw.strip()
+                    if not s2 or s2.startswith("#") or s2.startswith(";"):
+                        continue
+                    if s2.startswith("[") and s2.endswith("]"):
+                        cur = s2[1:-1].strip()
+                        sections.setdefault(cur, {})
+                    elif cur is not None and "=" in s2:
+                        k, v = s2.split("=", 1)
+                        sections[cur][k.strip()] = v.strip()
+        except Exception:
+            pass
+        return sections
+
+    def _wf_write_conf(self, updates):
+        try:
+            lines = open(WAYFIRE_INI, encoding="utf-8").read().splitlines()
+        except Exception:
+            lines = []
+        for sec, opts in updates.items():
+            start = end = None
+            for i, ln in enumerate(lines):
+                st = ln.strip()
+                if st.startswith("[") and st.endswith("]"):
+                    if start is not None:
+                        end = i
+                        break
+                    if st[1:-1].strip() == sec:
+                        start = i
+            if start is None:
+                if lines and lines[-1].strip():
+                    lines.append("")
+                lines.append(f"[{sec}]")
+                start = len(lines) - 1
+                end = len(lines)
+            elif end is None:
+                end = len(lines)
+            for k, v in opts.items():
+                found = False
+                for i in range(start + 1, end):
+                    st = lines[i].strip()
+                    if st.startswith(k + " ") or st.startswith(k + "=") or st.startswith(k + "\t"):
+                        lines[i] = f"{k} = {v}"
+                        found = True
+                        break
+                if not found:
+                    ins = end
+                    while ins > start + 1 and not lines[ins - 1].strip():
+                        ins -= 1
+                    lines.insert(ins, f"{k} = {v}")
+                    end += 1
+        os.makedirs(os.path.dirname(WAYFIRE_INI), exist_ok=True)
+        tmp = WAYFIRE_INI + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as fh:
+            fh.write("\n".join(lines) + "\n")
+        os.replace(tmp, WAYFIRE_INI)
+
+    def _wf_meta(self, plugin):
+        path = None
+        for d in WAYFIRE_META_DIRS:
+            cand = os.path.join(d, plugin + ".xml")
+            if os.path.isfile(cand):
+                path = cand
+                break
+        if not path:
+            return {}
+        try:
+            root = ET.parse(path).getroot()
+        except Exception:
+            return {}
+        pl = root.find(f"plugin[@name='{plugin}']")
+        if pl is None:
+            return {}
+        opts = []
+        for o in pl.iter("option"):
+            if (o.get("type") or "").strip() == "dynamic-list":
+                continue
+            name = (o.get("name") or "").strip()
+            if not name:
+                continue
+            opts.append({
+                "name": name,
+                "type": (o.get("type") or "string").strip(),
+                "default": (o.findtext("default") or "").strip(),
+                "short": (o.findtext("_short") or name).strip(),
+                "long": (o.findtext("_long") or "").strip(),
+            })
+        return {"title": (pl.findtext("_short") or plugin).strip(),
+                "long": (pl.findtext("_long") or "").strip(), "options": opts}
+
+    @staticmethod
+    def _wf_parse_color(text):
+        s2 = str(text or "").strip()
+        try:
+            if s2.startswith("#"):
+                h = s2[1:].strip()
+                if len(h) == 8:
+                    return QColor(int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16), int(h[6:8], 16))
+                if len(h) == 6:
+                    return QColor(int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16))
+            parts = s2.replace(",", " ").split()
+            if len(parts) >= 3:
+                r, g, b = [max(0, min(255, round(float(x) * 255))) for x in parts[:3]]
+                a = max(0, min(255, round(float(parts[3]) * 255))) if len(parts) > 3 else 255
+                return QColor(r, g, b, a)
+        except Exception:
+            pass
+        return QColor("#808080")
+
+    @staticmethod
+    def _wf_format_color(qc):
+        return f"{qc.red() / 255:.3f} {qc.green() / 255:.3f} {qc.blue() / 255:.3f} {qc.alpha() / 255:.3f}"
+
+    def _wf_make_widget(self, plugin, opt, value):
+        typ, label = opt["type"], opt["short"]
+        if typ == "bool":
+            w = QCheckBox()
+            w.setChecked(str(value).strip().lower() in ("1", "true", "yes", "on"))
+        elif typ == "int":
+            w = QSpinBox()
+            w.setRange(-999999, 999999)
+            try:
+                w.setValue(int(round(float(value))))
+            except Exception:
+                w.setValue(0)
+        elif typ == "double":
+            w = QDoubleSpinBox()
+            w.setDecimals(3)
+            w.setRange(-99999.0, 99999.0)
+            w.setSingleStep(0.1)
+            try:
+                w.setValue(float(value))
+            except Exception:
+                w.setValue(0.0)
+        elif typ == "color":
+            w = ColorButton(self._wf_parse_color(value), label, alpha=True)
+        else:
+            w = QLineEdit(str(value))
+        if opt.get("long"):
+            w.setToolTip(opt["long"])
+        return w
+
+    def _wf_value(self, item):
+        w, typ = item["widget"], item["type"]
+        if typ == "bool":
+            return "true" if w.isChecked() else "false"
+        if typ == "int":
+            return str(int(w.value()))
+        if typ == "double":
+            return f"{w.value():g}"
+        if typ == "color":
+            return self._wf_format_color(w.color())
+        return w.text().strip()
+
+    def build_tab_wayfire(self):
+        w = QWidget()
+        lay = QVBoxLayout(w)
+        lay.setContentsMargins(14, 14, 14, 14)
+        lay.setSpacing(10)
+        head = QLabel("Configuración de Wayfire: se guarda en ~/.config/wayfire.ini y Wayfire la aplica al momento.")
+        head.setStyleSheet("color: #6f7680;")
+        head.setWordWrap(True)
+        lay.addWidget(head)
+        conf = self._wf_read_conf()
+        active_plugins = conf.get("core", {}).get("plugins", "").split()
+        self.wf_widgets = []
+        self.wf_plugin_checks = {}
+        self.wf_nav = QListWidget()
+        self.wf_nav.setFixedWidth(205)
+        self.wf_nav.setIconSize(QSize(18, 18))
+        self.wf_nav.setSpacing(2)
+        self.wf_nav.setStyleSheet(
+            "QListWidget { border: none; background: #f0f3f8; border-radius: 12px; padding: 6px; outline: none; }"
+            "QListWidget::item { height: 34px; padding-left: 8px; border-radius: 9px; }"
+            "QListWidget::item:selected { background: #d8e7ff; color: #14305a; }"
+            "QListWidget::item:hover:!selected { background: #e5ebf4; }")
+        self.wf_stack = QStackedWidget()
+        for plugin, title, desc_es in WF_PLUGINS:
+            meta = self._wf_meta(plugin)
+            if not meta:
+                continue
+            page = QWidget()
+            pl = QVBoxLayout(page)
+            pl.setContentsMargins(0, 0, 6, 0)
+            pl.setSpacing(8)
+            desc = desc_es
+            dl = QLabel(desc)
+            dl.setStyleSheet("color: #6f7680;")
+            dl.setWordWrap(True)
+            pl.addWidget(dl)
+            if plugin != "decoration":
+                chk = QCheckBox(f"Plugin activo («{plugin}»)")
+                chk.setChecked((plugin in active_plugins) if active_plugins else True)
+                chk.setToolTip("Añade o quita el plugin de la lista [core] plugins de wayfire.ini")
+                self.wf_plugin_checks[plugin] = chk
+                pl.addWidget(chk)
+            box = QGroupBox(meta["title"])
+            form = QFormLayout(box)
+            form.setSpacing(8)
+            for opt in meta["options"]:
+                cur = conf.get(plugin, {}).get(opt["name"], opt["default"])
+                widget = self._wf_make_widget(plugin, opt, cur)
+                label_es = WF_LABELS.get(f"{plugin}.{opt['name']}", opt["short"])
+                widget.setToolTip(label_es)
+                form.addRow(label_es + ":", widget)
+                self.wf_widgets.append({"plugin": plugin, "option": opt["name"],
+                                        "type": opt["type"], "widget": widget})
+            pl.addWidget(box)
+            pl.addStretch(1)
+            scroll = QScrollArea()
+            scroll.setWidgetResizable(True)
+            scroll.setFrameShape(QFrame.NoFrame)
+            scroll.setWidget(page)
+            idx = self.wf_stack.addWidget(scroll)
+            icon = "preferences-system-windows" if plugin in ("decoration", "move", "resize") else "video-display"
+            item = QListWidgetItem(theme_icon(icon), title)
+            item.setData(Qt.UserRole, idx)
+            item.setSizeHint(QSize(0, 36))
+            self.wf_nav.addItem(item)
+        self.wf_nav.currentRowChanged.connect(self._wf_nav_changed)
+        if self.wf_nav.count():
+            self.wf_nav.setCurrentRow(0)
+        split = QHBoxLayout()
+        split.setSpacing(10)
+        split.addWidget(self.wf_nav)
+        split.addWidget(self.wf_stack, 1)
+        lay.addLayout(split, 1)
+        return w
+
+    def _wf_nav_changed(self, row):
+        it = self.wf_nav.item(row) if row >= 0 else None
+        idx = it.data(Qt.UserRole) if it is not None else None
+        if idx is not None:
+            self.wf_stack.setCurrentIndex(int(idx))
+
+    def apply_wayfire(self):
+        if not getattr(self, "wf_widgets", None):
+            return
+        updates = {}
+        for item in self.wf_widgets:
+            updates.setdefault(item["plugin"], {})[item["option"]] = self._wf_value(item)
+        conf = self._wf_read_conf()
+        current = conf.get("core", {}).get("plugins", "")
+        if current:
+            plist = current.split()
+            for plugin, chk in self.wf_plugin_checks.items():
+                if chk.isChecked() and plugin not in plist:
+                    plist.append(plugin)
+                elif not chk.isChecked() and plugin in plist:
+                    plist.remove(plugin)
+            updates.setdefault("core", {})["plugins"] = " ".join(plist)
+        self._wf_write_conf(updates)
+
     def build_tab_gtk(self):
         w = QWidget()
         lay = QVBoxLayout(w)
@@ -2033,6 +2394,7 @@ class AppearanceWindow(QMainWindow):
             apply_carousel(st["carousel"])
             apply_menu_config(menu_hidden, menu_cats)
             apply_widget_config(widget_cfg)
+            self.apply_wayfire()
             self.menu_hidden = menu_hidden
             self.widget_cfg = widget_cfg
             dark = is_dark_mode()
