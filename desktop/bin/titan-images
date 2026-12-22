@@ -1,10 +1,11 @@
 #!/usr/bin/python3
 """Visor de imágenes de Titan."""
+import json
 import os
 import sys
 
 from PySide6.QtCore import Qt, QSize, QRectF
-from PySide6.QtGui import QAction, QImageReader, QKeySequence, QPixmap, QTransform
+from PySide6.QtGui import QAction, QColor, QIcon, QImageReader, QKeySequence, QPainter, QPixmap, QTransform
 from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QGraphicsView, QGraphicsScene,
     QGraphicsPixmapItem, QToolBar, QListWidget, QListWidgetItem, QListWidget, QFileDialog,
@@ -14,6 +15,33 @@ from PySide6.QtWidgets import (
 from titan_common import HOME, human_size, init_app, theme_icon
 
 IMAGE_EXT = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".tif", ".tiff", ".svg", ".avif", ".jxl"}
+THEME_FILE = os.path.join(HOME, ".config/qt-shell/theme.json")
+
+
+def load_theme():
+    try:
+        with open(THEME_FILE, encoding="utf-8") as fh:
+            return json.load(fh)
+    except Exception:
+        return {}
+
+
+def tinted_icon(name, color, fallback="image-x-generic", size=64):
+    """Icono del tema teñido de un color plano (para que se vea bien en claro y oscuro)."""
+    ic = theme_icon(name, fallback)
+    if ic.isNull():
+        return ic
+    pm = ic.pixmap(QSize(size, size))
+    if pm.isNull():
+        return ic
+    out = QPixmap(pm.size())
+    out.fill(Qt.transparent)
+    p = QPainter(out)
+    p.drawPixmap(0, 0, pm)
+    p.setCompositionMode(QPainter.CompositionMode_SourceIn)
+    p.fillRect(out.rect(), QColor(color))
+    p.end()
+    return QIcon(out)
 
 
 class ImageView(QGraphicsView):
@@ -77,11 +105,37 @@ class ImagesWindow(QMainWindow):
         super().__init__()
         self.setWindowIcon(theme_icon("titan-images", "image-x-generic"))
         self.resize(1050, 720)
-        self.setStyleSheet("QMainWindow, QListWidget { background: #15161c; color: #e8ebf2; }"
-                           "QToolBar { background: #1f2129; border: none; padding: 3px; spacing: 4px; }"
-                           "QToolBar QToolButton { color: #e8ebf2; padding: 4px 8px; border-radius: 6px; }"
-                           "QToolBar QToolButton:hover { background: #303342; }"
-                           "QListWidget::item:selected { background: #2d4f7c; }")
+        theme = load_theme()
+        accent = QColor(theme.get("accent", "#007aff"))
+        dark = theme.get("mode") == "dark"
+        self.dark = dark
+        self.bg = "#15161c" if dark else "#f3f5f8"
+        self.bar = "#1f2129" if dark else "#ffffff"
+        self.fg = "#e8ebf2" if dark else "#1d1d1f"
+        self.dim = "#aab2c4" if dark else "#6e7684"
+        self.hover = "#303342" if dark else "#e8eef7"
+        self.line = "#2b2e3a" if dark else "#d9e1ec"
+        self.strip_bg = "#1b1d25" if dark else "#eef2f8"
+        self.view_bg = "#101116" if dark else "#e3e8ef"
+        sel = accent.name()
+        self.setStyleSheet(
+            f"QMainWindow {{ background: {self.bg}; color: {self.fg}; }}"
+            f"QToolBar {{ background: {self.bar}; border: none; border-bottom: 1px solid {self.line};"
+            f" padding: 4px 6px; spacing: 3px; }}"
+            f"QToolBar::separator {{ background: {self.line}; width: 1px; margin: 6px 5px; }}"
+            f"QToolBar QToolButton {{ color: {self.fg}; padding: 5px 7px; border-radius: 7px; }}"
+            f"QToolBar QToolButton:hover {{ background: {self.hover}; }}"
+            f"QToolBar QToolButton:pressed {{ background: {sel}; }}"
+            f"QListWidget {{ background: {self.strip_bg}; color: {self.fg}; border: none;"
+            f" border-top: 1px solid {self.line}; outline: none; }}"
+            f"QListWidget::item {{ border-radius: 7px; padding: 3px; }}"
+            f"QListWidget::item:hover {{ background: {self.hover}; }}"
+            f"QListWidget::item:selected {{ background: {sel}; }}"
+            f"QScrollBar:horizontal {{ background: transparent; height: 9px; margin: 0 6px 3px 6px; }}"
+            f"QScrollBar::handle:horizontal {{ background: {self.dim}; border-radius: 4px; min-width: 32px; }}"
+            f"QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {{ width: 0; height: 0; }}"
+            f"QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal {{ background: transparent; }}"
+            f"QStatusBar {{ background: {self.bar}; color: {self.dim}; border-top: 1px solid {self.line}; }}")
         self.files = []
         self.index = -1
         self.rotation = 0
@@ -94,14 +148,17 @@ class ImagesWindow(QMainWindow):
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
         self.view = ImageView()
+        self.view.setBackgroundBrush(QColor(self.view_bg))
         lay.addWidget(self.view, 1)
 
         self.strip = QListWidget()
         self.strip.setFlow(QListWidget.LeftToRight)
         self.strip.setViewMode(QListWidget.IconMode)
         self.strip.setIconSize(QSize(96, 64))
-        self.strip.setFixedHeight(94)
+        self.strip.setFixedHeight(102)
         self.strip.setSpacing(6)
+        self.strip.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.strip.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
         self.strip.setMovement(QListWidget.Static)
         self.strip.setWrapping(False)
         self.strip.itemClicked.connect(self.strip_clicked)
@@ -109,11 +166,11 @@ class ImagesWindow(QMainWindow):
 
         tb = QToolBar("Imagen")
         tb.setMovable(False)
-        tb.setIconSize(QSize(18, 18))
+        tb.setIconSize(QSize(20, 20))
         tb.setToolButtonStyle(Qt.ToolButtonIconOnly)
         self.addToolBar(tb)
         def act(icon, text, shortcut, slot):
-            a = QAction(theme_icon(icon, "image-x-generic"), text, self)
+            a = QAction(tinted_icon(icon, self.fg), text, self)
             if shortcut:
                 a.setShortcut(QKeySequence(shortcut))
             a.triggered.connect(slot)
@@ -134,7 +191,7 @@ class ImagesWindow(QMainWindow):
         act("view-fullscreen", "Pantalla completa", "F11", self.toggle_fullscreen)
 
         self.info = QLabel("")
-        self.info.setStyleSheet("padding: 4px 12px; color: #aab2c4; background: #1b1d25;")
+        self.info.setStyleSheet(f"padding: 4px 12px; color: {self.dim}; background: transparent;")
         self.statusBar().addWidget(self.info, 1)
 
         self._fs = False
