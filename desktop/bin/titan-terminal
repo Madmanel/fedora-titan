@@ -1074,6 +1074,7 @@ class TabBar(QTabBar):
 
     def __init__(self, parent=None):
         super().__init__(parent)
+        self.setMinimumHeight(34)
         self.btn_add = QToolButton(self)
         self.btn_add.setObjectName("tabAdd")
         self.btn_add.setText("+")
@@ -1082,17 +1083,47 @@ class TabBar(QTabBar):
         self.btn_add.setFocusPolicy(Qt.NoFocus)
         self.btn_add.setCursor(Qt.PointingHandCursor)
         self.btn_add.clicked.connect(self.add_clicked)
+
+        self.btn_search = QToolButton(self)
+        self.btn_search.setObjectName("tabAction")
+        self.btn_search.setText("Buscar")
+        self.btn_search.setToolTip("Buscar en la terminal (Ctrl+Shift+F)")
+        self.btn_search.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+        self.btn_search.setIconSize(QSize(16, 16))
+        self.btn_search.setFixedHeight(26)
+        self.btn_search.setFocusPolicy(Qt.NoFocus)
+        self.btn_search.setCursor(Qt.PointingHandCursor)
+
+        self.btn_menu = QToolButton(self)
+        self.btn_menu.setObjectName("tabAction")
+        self.btn_menu.setText("☰")
+        self.btn_menu.setToolTip("Menú del terminal")
+        self.btn_menu.setFixedSize(28, 26)
+        self.btn_menu.setFocusPolicy(Qt.NoFocus)
+        self.btn_menu.setCursor(Qt.PointingHandCursor)
+        self.btn_menu.setPopupMode(QToolButton.InstantPopup)
+
         self.setDrawBase(False)
         self.setExpanding(False)
         self._reposition()
 
     def _reposition(self):
+        h = self.height()
+        mw, mh = 28, 26
+        menu_x = max(4, self.width() - mw - 6)
+        self.btn_menu.move(menu_x, max(0, (h - mh) // 2))
+        self.btn_search.adjustSize()
+        sw = min(120, max(40, self.btn_search.sizeHint().width() + 10))
+        self.btn_search.setFixedSize(sw, 26)
+        self.btn_search.move(max(4, menu_x - sw - 2), max(0, (h - 26) // 2))
         n = self.count()
         x = self.tabRect(n - 1).right() + 5 if n > 0 else 5
-        x = max(4, min(x, self.width() - self.btn_add.width() - 4))
-        y = max(0, (self.height() - self.btn_add.height()) // 2)
+        limit = self.btn_search.x() - self.btn_add.width() - 4
+        x = max(4, min(x, max(4, limit)))
+        y = max(0, (h - self.btn_add.height()) // 2)
         self.btn_add.move(x, y)
-        self.btn_add.raise_()
+        for b in (self.btn_add, self.btn_search, self.btn_menu):
+            b.raise_()
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -1191,54 +1222,40 @@ class TerminalWindow(QMainWindow):
             sc.setContext(Qt.WidgetShortcut)
             sc.activated.connect(fn)
 
-        # barra de herramientas
-        self.tb = QToolBar("Terminal")
-        self.tb.setMovable(False)
-        self.tb.setIconSize(QSize(18, 18))
-        self.tb.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
-        self.addToolBar(self.tb)
-
-        def mk(icon_name, text, shortcuts, slot, checkable=False, toolbar=True):
+        def mk(icon_name, text, shortcuts, slot, checkable=False):
             act = QAction(text, self)
             if shortcuts:
                 keys = shortcuts if isinstance(shortcuts, (list, tuple)) else [shortcuts]
                 act.setShortcuts([QKeySequence(k) for k in keys])
             act.setCheckable(checkable)
             act.triggered.connect(slot)
-            if toolbar:
-                self.tb.addAction(act)
             self.addAction(act)
             self._icon_actions.append((act, icon_name))
             return act
 
-        self.act_new = mk("tab-new", "Nueva pestaña", "Ctrl+Shift+T", lambda: self.add_tab(self.current_cwd()), toolbar=False)
-        self.act_copy = mk("edit-copy", "Copiar", "Ctrl+Shift+C", self.copy_current, toolbar=False)
-        self.act_paste = mk("edit-paste", "Pegar", "Ctrl+Shift+V", self.paste_current, toolbar=False)
-        self.act_zoom_out = mk("zoom-out", "Reducir tamaño de letra", ["Ctrl+minus", "Ctrl+-"], lambda: self.zoom(-1), toolbar=False)
-        self.act_zoom_in = mk("zoom-in", "Aumentar tamaño de letra", ["Ctrl+plus", "Ctrl+="], lambda: self.zoom(1), toolbar=False)
-        self.act_reset_zoom = mk("zoom-original", "Tamaño normal (100 %)", "Ctrl+0", self.reset_zoom, toolbar=False)
+        self.act_new = mk("tab-new", "Nueva pestaña", "Ctrl+Shift+T", lambda: self.add_tab(self.current_cwd()))
+        self.act_copy = mk("edit-copy", "Copiar", "Ctrl+Shift+C", self.copy_current)
+        self.act_paste = mk("edit-paste", "Pegar", "Ctrl+Shift+V", self.paste_current)
+        self.act_zoom_out = mk("zoom-out", "Reducir tamaño de letra", ["Ctrl+minus", "Ctrl+-"], lambda: self.zoom(-1))
+        self.act_zoom_in = mk("zoom-in", "Aumentar tamaño de letra", ["Ctrl+plus", "Ctrl+="], lambda: self.zoom(1))
+        self.act_reset_zoom = mk("zoom-original", "Tamaño normal (100 %)", "Ctrl+0", self.reset_zoom)
         self.act_search = mk("edit-find", "Buscar", "Ctrl+Shift+F", self.open_search)
-        self.act_select_all = mk("edit-select-all", "Seleccionar todo", "Ctrl+Shift+A", self.select_all_current, toolbar=False)
+        self.act_select_all = mk("edit-select-all", "Seleccionar todo", "Ctrl+Shift+A", self.select_all_current)
         self.act_close_tab = mk("tab-close", "Cerrar pestaña", "Ctrl+Shift+W",
-                                lambda: self.close_tab(self.tabs.currentIndex()), toolbar=False)
-        self.act_new_window = mk("window-new", "Nueva ventana", "Ctrl+Shift+N", self.new_window, toolbar=False)
+                                lambda: self.close_tab(self.tabs.currentIndex()))
+        self.act_new_window = mk("window-new", "Nueva ventana", "Ctrl+Shift+N", self.new_window)
         self.act_next_tab = mk("go-next", "Pestaña siguiente", ["Ctrl+Tab", "Ctrl+PageDown"],
-                               lambda: self.next_tab(1), toolbar=False)
+                               lambda: self.next_tab(1))
         self.act_prev_tab = mk("go-previous", "Pestaña anterior", ["Ctrl+Shift+Tab", "Ctrl+PageUp"],
-                               lambda: self.next_tab(-1), toolbar=False)
-        self.act_full = mk("view-fullscreen", "Pantalla completa", "F11", self.toggle_fullscreen, toolbar=False)
-        self.act_prefs = mk("preferences-system", "Preferencias…", None, self.open_preferences, toolbar=False)
-        self.act_shortcuts = mk("help-about", "Atajos de teclado", None, self.show_shortcuts, toolbar=False)
+                               lambda: self.next_tab(-1))
+        self.act_full = mk("view-fullscreen", "Pantalla completa", "F11", self.toggle_fullscreen)
+        self.act_prefs = mk("preferences-system", "Preferencias…", None, self.open_preferences)
+        self.act_shortcuts = mk("help-about", "Atajos de teclado", None, self.show_shortcuts)
 
-        self.btn_menu = QToolButton()
-        self.btn_menu.setText("☰")
-        self.btn_menu.setToolTip("Menú del terminal")
-        self.btn_menu.setPopupMode(QToolButton.InstantPopup)
         self.menu = QMenu(self)
         self.menu.aboutToShow.connect(self._fill_menu)
-        self.btn_menu.setMenu(self.menu)
-        self.tb.addSeparator()
-        self.tb.addWidget(self.btn_menu)
+        self.tab_bar.btn_menu.setMenu(self.menu)
+        self.tab_bar.btn_search.clicked.connect(self.open_search)
 
         self._apply_chrome()
         geo = self.settings.value("geometry")
@@ -1295,9 +1312,8 @@ class TerminalWindow(QMainWindow):
         self.setStyleSheet(
             f"QMainWindow {{ background: {c['bar']}; }}"
             f"QWidget {{ color: {c['fg']}; }}"
-            f"QToolBar {{ background: {c['bar']}; border: none; padding: 4px 6px; spacing: 4px; }}"
-            f"QToolBar QToolButton {{ color: {c['fg']}; padding: 4px 8px; border-radius: 6px; }}"
-            f"QToolBar QToolButton:hover {{ background: {c['hover']}; }}"
+            f"QToolButton#tabAction {{ background: transparent; border: none; color: {c['fg']}; padding: 2px 8px; border-radius: 6px; }}"
+            f"QToolButton#tabAction:hover {{ background: {c['hover']}; }}"
             f"QTabWidget::pane {{ border: none; background: {c['bg']}; }}"
             f"QTabBar {{ background: {c['tab']}; }}"
             f"QTabBar::tab {{ background: {c['tab']}; color: {c['dim']}; padding: 6px 6px 6px 14px; border: none; }}"
@@ -1329,6 +1345,9 @@ class TerminalWindow(QMainWindow):
         color = self._chrome_colors()["fg"]
         for act, icon_name in self._icon_actions:
             act.setIcon(tinted_icon(icon_name, color))
+        if hasattr(self, "tab_bar"):
+            self.tab_bar.btn_search.setIcon(tinted_icon("edit-find", color, size=32))
+            self.tab_bar._reposition()
 
     def _apply_fonts(self):
         TERM_CONFIG["font_family"] = self.cfg["font_family"]
