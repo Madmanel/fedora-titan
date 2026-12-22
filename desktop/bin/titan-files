@@ -572,6 +572,20 @@ class FilesWindow(QMainWindow):
             a.setShortcut(QKeySequence(seq))
             a.triggered.connect(fn)
             self.addAction(a)
+        self.clipboard_paths = []
+        self.clipboard_cut = False
+        for attr, icon, text, seq, fn in (
+            ("act_copy", "edit-copy", "Copiar", "Ctrl+C", self.copy_selected),
+            ("act_cut", "edit-cut", "Cortar", "Ctrl+X", self.cut_selected),
+            ("act_paste", "edit-paste", "Pegar", "Ctrl+V", lambda: self.paste_clipboard()),
+        ):
+            a = QAction(theme_icon(icon, icon), text, self)
+            a.setShortcut(QKeySequence(seq))
+            a.setShortcutContext(Qt.WidgetWithChildrenShortcut)
+            a.triggered.connect(fn)
+            setattr(self, attr, a)
+            for v in (self.icon_view, self.list_view):
+                v.addAction(a)
         self.act_back.setEnabled(False)
         self.act_fwd.setEnabled(False)
         self.apply_view_mode(self.settings.value("view", "icons"))
@@ -954,6 +968,110 @@ class FilesWindow(QMainWindow):
     def selection_changed(self, *args):
         self.update_status()
 
+    # ------------------------------- copiar, cortar y pegar
+    def _set_file_clipboard(self, paths, cut):
+        paths = [p for p in paths if p]
+        if not paths:
+            return
+        self.clipboard_paths = list(paths)
+        self.clipboard_cut = bool(cut)
+        # Texto plano con una ruta por línea (evita QMimeData por un fallo de PySide6 al salir)
+        QApplication.clipboard().setText("\n".join(paths))
+        n = len(paths)
+        self.status.setText(f"{n} elemento{'s' if n != 1 else ''} {'cortado' if cut else 'copiado'}{'s' if n != 1 else ''} · Ctrl+V para pegar")
+
+    def copy_selected(self):
+        self._set_file_clipboard(self.selected_paths(), False)
+
+    def cut_selected(self):
+        self._set_file_clipboard(self.selected_paths(), True)
+
+    def _clipboard_sources(self):
+        if self.clipboard_paths:
+            return list(self.clipboard_paths), self.clipboard_cut
+        text = QApplication.clipboard().text() or ""
+        paths = [ln.strip() for ln in text.splitlines() if ln.strip().startswith("/")]
+        paths = [p for p in paths if os.path.lexists(p)]
+        if paths:
+            return paths, False
+        return [], False
+
+    @staticmethod
+    def _unique_copy_path(dest_dir, name):
+        base, ext = os.path.splitext(name)
+        candidate = os.path.join(dest_dir, f"{base} (copia){ext}")
+        n = 2
+        while os.path.lexists(candidate):
+            candidate = os.path.join(dest_dir, f"{base} (copia {n}){ext}")
+            n += 1
+        return candidate
+
+    def _copy_one(self, src, dest_dir):
+        name = os.path.basename(src.rstrip("/")) or "archivo"
+        dest = os.path.join(dest_dir, name)
+        if os.path.lexists(dest):
+            dest = self._unique_copy_path(dest_dir, name)
+        if os.path.isdir(src) and not os.path.islink(src):
+            shutil.copytree(src, dest, symlinks=True)
+        else:
+            shutil.copy2(src, dest, follow_symlinks=False)
+        return dest
+
+    def reload_current(self):
+        path = self.current_path
+        self.model.setRootPath("")
+        self.navigate(path, record=False)
+
+    def paste_clipboard(self, target_dir=None):
+        sources, cut = self._clipboard_sources()
+        target = target_dir if isinstance(target_dir, str) and target_dir else self.current_path
+        if not sources or not target or not os.path.isdir(target):
+            self.status.setText("No hay nada que pegar")
+            return
+        errors = []
+        done = 0
+        for src in sources:
+            try:
+                if not os.path.lexists(src):
+                    continue
+                if os.path.isdir(src) and not os.path.islink(src):
+                    real_src = os.path.realpath(src)
+                    real_target = os.path.realpath(target)
+                    if real_target == real_src or real_target.startswith(real_src.rstrip("/") + os.sep):
+                        raise OSError("no se puede pegar una carpeta dentro de sí misma")
+                if cut:
+                    dest = os.path.join(target, os.path.basename(src.rstrip("/")))
+                    if os.path.abspath(dest) == os.path.abspath(src):
+                        done += 1
+                        continue
+                    if os.path.lexists(dest):
+                        r = QMessageBox.question(
+                            self, "Pegar",
+                            f"«{os.path.basename(dest)}» ya existe en esta carpeta.\n¿Sobrescribir?",
+                            QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
+                        if r != QMessageBox.Yes:
+                            continue
+                        if os.path.isdir(dest) and not os.path.islink(dest):
+                            shutil.rmtree(dest)
+                        else:
+                            os.remove(dest)
+                    shutil.move(src, dest)
+                else:
+                    self._copy_one(src, target)
+                done += 1
+            except Exception as e:
+                errors.append(f"{os.path.basename(src)}: {e}")
+        if cut and done:
+            self.clipboard_paths = []
+            self.clipboard_cut = False
+        self.reload_current()
+        if errors:
+            QMessageBox.warning(self, "Pegar", "Algunos elementos no se pudieron pegar:\n\n" + "\n".join(errors))
+        elif done:
+            self.status.setText(f"{done} elemento{'s' if done != 1 else ''} pegado{'s' if done != 1 else ''}")
+        else:
+            self.status.setText("No se pegó ningún elemento")
+
     def update_status(self):
         v = self.current_view()
         count = v.model().rowCount(v.rootIndex()) if v.model() else 0
@@ -1085,19 +1203,38 @@ class FilesWindow(QMainWindow):
             v.setCurrentIndex(idx)
         menu = QMenu(self)
         paths = self.selected_paths()
+        has_clip = bool(self._clipboard_sources()[0])
         if paths:
             menu.addAction(theme_icon("document-open", "document-open"), "Abrir", lambda: self.item_activated(v.currentIndex()))
+            menu.addSeparator()
+            menu.addAction(theme_icon("edit-copy", "edit-copy"), "Copiar", self.copy_selected)
+            menu.addAction(theme_icon("edit-cut", "edit-cut"), "Cortar", self.cut_selected)
+            if len(paths) == 1 and os.path.isdir(paths[0]) and has_clip:
+                menu.addAction(theme_icon("edit-paste", "edit-paste"),
+                               f"Pegar en «{os.path.basename(paths[0])}»",
+                               lambda d=paths[0]: self.paste_clipboard(d))
+            menu.addSeparator()
             menu.addAction(theme_icon("edit-rename", "edit-rename"), "Cambiar nombre", self.rename_selected)
             menu.addAction(theme_icon("user-trash", "user-trash"), "Mover a la papelera", self.trash_selected)
             menu.addAction(theme_icon("edit-delete", "edit-delete"), "Eliminar permanentemente", self.delete_selected)
             menu.addSeparator()
             menu.addAction("Copiar ruta", lambda: QApplication.clipboard().setText("\n".join(paths)))
             menu.addAction("Propiedades", self.show_properties)
+        else:
+            if has_clip:
+                menu.addAction(theme_icon("edit-paste", "edit-paste"), "Pegar", lambda: self.paste_clipboard())
+                menu.addSeparator()
         menu.addAction(theme_icon("folder-new", "folder-new"), "Nueva carpeta", self.new_folder)
         menu.exec(v.viewport().mapToGlobal(pos))
 
     def closeEvent(self, event):
         self.settings.setValue("geometry", self.saveGeometry())
+        try:
+            self.dev_timer.stop()
+            self.thumbs.pool.clear()
+            self.thumbs.pool.waitForDone(2000)
+        except Exception:
+            pass
         event.accept()
 
 

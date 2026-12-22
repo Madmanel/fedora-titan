@@ -2,8 +2,8 @@
 %global debug_package %{nil}
 
 Name:           titan-desktop
-Version:        1.0
-Release:        1%{?dist}
+Version:        %{?titan_version}%{!?titan_version:1.0}
+Release:        %{?titan_release}%{!?titan_release:1}%{?dist}
 Summary:        Escritorio Titan para Fedora (Wayfire + Quickshell)
 License:        MIT
 URL:            https://titan.local/

@@ -44,7 +44,7 @@ mount --rbind /dev "$R/dev"
 mount --rbind /run "$R/run" 2>/dev/null || true
 
 log "instalando dependencias con dnf (chroot)"
-PKGS="quickshell wayfire labwc python3-pyside6 python3-psutil papirus-icon-theme adwaita-sans-fonts adwaita-mono-fonts grim slurp wl-clipboard swayidle wlopm 7zip swaylock lxqt-policykit lxqt-qtplugin xdg-desktop-portal-wlr xdg-desktop-portal-gtk libnotify xdg-user-dirs xdg-utils python3-dbus python3-gobject flatpak dnf5daemon-server glibc-langpack-es firewalld"
+PKGS="quickshell wayfire labwc python3-pyside6 python3-psutil papirus-icon-theme adwaita-sans-fonts adwaita-mono-fonts grim slurp wl-clipboard swayidle wlopm 7zip swaylock lxqt-policykit lxqt-qtplugin xdg-desktop-portal-wlr xdg-desktop-portal-gtk libnotify xdg-user-dirs xdg-utils python3-dbus python3-gobject flatpak dnf5daemon-server glibc-langpack-es firewalld udisks2"
 chroot "$R" /usr/bin/dnf install -y --setopt=install_weak_deps=False $PKGS >> "$W/rootfs-dnf.log" 2>&1
 RC=$?
 log "dnf dependencias rc=$RC"
