@@ -1174,6 +1174,14 @@ class TerminalWindow(QMainWindow):
         self.btn_new_tab = self.tab_bar.btn_add
         root.addWidget(self.tabs, 1)
         self.setCentralWidget(central)
+        self.zoom_toast = QLabel(central)
+        self.zoom_toast.setObjectName("ZoomToast")
+        self.zoom_toast.setAlignment(Qt.AlignCenter)
+        self.zoom_toast.hide()
+        self._zoom_timer = QTimer(self)
+        self._zoom_timer.setSingleShot(True)
+        self._zoom_timer.setInterval(1300)
+        self._zoom_timer.timeout.connect(self.zoom_toast.hide)
 
         for key, fn in (("Shift+Return", lambda: self._search_next(-1)),
                         ("Escape", self.close_search),
@@ -1204,13 +1212,11 @@ class TerminalWindow(QMainWindow):
             return act
 
         self.act_new = mk("tab-new", "Nueva pestaña", "Ctrl+Shift+T", lambda: self.add_tab(self.current_cwd()), toolbar=False)
-        self.act_copy = mk("edit-copy", "Copiar", "Ctrl+Shift+C", self.copy_current)
-        self.act_paste = mk("edit-paste", "Pegar", "Ctrl+Shift+V", self.paste_current)
-        self.tb.addSeparator()
-        self.act_zoom_out = mk("zoom-out", "A−", ["Ctrl+minus", "Ctrl+-"], lambda: self.zoom(-1))
-        self.act_zoom_in = mk("zoom-in", "A+", ["Ctrl+plus", "Ctrl+="], lambda: self.zoom(1))
+        self.act_copy = mk("edit-copy", "Copiar", "Ctrl+Shift+C", self.copy_current, toolbar=False)
+        self.act_paste = mk("edit-paste", "Pegar", "Ctrl+Shift+V", self.paste_current, toolbar=False)
+        self.act_zoom_out = mk("zoom-out", "Reducir tamaño de letra", ["Ctrl+minus", "Ctrl+-"], lambda: self.zoom(-1), toolbar=False)
+        self.act_zoom_in = mk("zoom-in", "Aumentar tamaño de letra", ["Ctrl+plus", "Ctrl+="], lambda: self.zoom(1), toolbar=False)
         self.act_reset_zoom = mk("zoom-original", "Tamaño normal (100 %)", "Ctrl+0", self.reset_zoom, toolbar=False)
-        self.tb.addSeparator()
         self.act_search = mk("edit-find", "Buscar", "Ctrl+Shift+F", self.open_search)
         self.act_select_all = mk("edit-select-all", "Seleccionar todo", "Ctrl+Shift+A", self.select_all_current, toolbar=False)
         self.act_close_tab = mk("tab-close", "Cerrar pestaña", "Ctrl+Shift+W",
@@ -1313,7 +1319,9 @@ class TerminalWindow(QMainWindow):
             f"QMenu {{ background: {c['input']}; color: {c['fg']}; border: 1px solid {c['line']}; padding: 5px; }}"
             f"QMenu::item {{ padding: 6px 22px 6px 12px; border-radius: 6px; }}"
             f"QMenu::item:selected {{ background: #4da3ff; color: white; }}"
-            f"QMenu::separator {{ height: 1px; background: {c['line']}; margin: 4px 6px; }}")
+            f"QMenu::separator {{ height: 1px; background: {c['line']}; margin: 4px 6px; }}"
+            f"QLabel#ZoomToast {{ background: rgba(18, 19, 24, 225); color: #ffffff; border-radius: 10px;"
+            f" padding: 6px 14px; font-size: 13px; }}")
         self.setWindowOpacity(self.cfg["opacity"])
         self._retint_actions()
 
@@ -1459,6 +1467,19 @@ class TerminalWindow(QMainWindow):
             v.setFocus()
 
     # ------------------------------------------------------------ zoom
+    def _show_zoom_toast(self):
+        pct = int(round(int(self.cfg["font_size"]) * 100 / 11.0))
+        self.zoom_toast.setText(f"Zoom {pct} %")
+        self.zoom_toast.adjustSize()
+        central = self.centralWidget()
+        if central is not None:
+            x = max(10, (central.width() - self.zoom_toast.width()) // 2)
+            y = max(10, central.height() - self.zoom_toast.height() - 18)
+            self.zoom_toast.move(x, y)
+            self.zoom_toast.raise_()
+        self.zoom_toast.show()
+        self._zoom_timer.start()
+
     def zoom(self, delta):
         new = max(7, min(28, int(self.cfg["font_size"]) + int(delta)))
         if new != self.cfg["font_size"]:
@@ -1466,6 +1487,7 @@ class TerminalWindow(QMainWindow):
             TERM_CONFIG["font_size"] = new
             self._apply_fonts()
             self.settings.setValue("font_size", new)
+            self._show_zoom_toast()
 
     def reset_zoom(self):
         if int(self.cfg["font_size"]) != 11:
@@ -1473,6 +1495,16 @@ class TerminalWindow(QMainWindow):
             TERM_CONFIG["font_size"] = 11
             self._apply_fonts()
             self.settings.setValue("font_size", 11)
+            self._show_zoom_toast()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if self.zoom_toast.isVisible():
+            central = self.centralWidget()
+            if central is not None:
+                x = max(10, (central.width() - self.zoom_toast.width()) // 2)
+                y = max(10, central.height() - self.zoom_toast.height() - 18)
+                self.zoom_toast.move(x, y)
 
     def toggle_fullscreen(self):
         self._fs = not self._fs
@@ -1557,7 +1589,10 @@ class TerminalWindow(QMainWindow):
         m.addAction(self.act_search)
         m.addAction(self.act_select_all)
         m.addSeparator()
+        m.addAction(self.act_zoom_in)
+        m.addAction(self.act_zoom_out)
         m.addAction(self.act_reset_zoom)
+        m.addSeparator()
         m.addAction(self.act_full)
         m.addSeparator()
         m.addAction(self.act_prefs)
