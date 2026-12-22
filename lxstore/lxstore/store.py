@@ -30,7 +30,9 @@ from .backends import (
     launch_desktop,
     rpm_installed,
 )
-from .catalog import Catalog, load_catalog
+from .catalog import Catalog, load_catalog, load_catalog_quick
+from . import settings as app_settings
+from . import translations
 from .models import (
     AppEntry,
     InstalledFlatpak,
@@ -208,6 +210,7 @@ class Store(QObject):
         self._threads: set[BackgroundCall] = set()
         self._dnf_info_cache: dict[str, dict] = {}
         self._dnf_info_waiters: dict[str, list[Callable[[dict], None]]] = {}
+        self._permissions_cache: dict[str, str] = {}
         self._updates_timer = QTimer(self)
         self._updates_timer.setSingleShot(True)
         self._updates_timer.setInterval(450)
@@ -244,7 +247,25 @@ class Store(QObject):
     # Catálogo
     # ------------------------------------------------------------------
     def start(self) -> None:
-        self.load_catalog(force=False)
+        # Primero mostramos la caché local sin validar (inicio instantáneo) y
+        # después validamos/recargamos el catálogo en segundo plano.
+        if self.catalog is not None:
+            self.load_catalog(force=False)
+            return
+        self.catalog_progress.emit("Cargando el catálogo de aplicaciones…")
+
+        def quick_done(catalog) -> None:
+            if catalog is not None and self.catalog is None:
+                self.catalog = catalog
+                self._recompute_installed_keys()
+                self.catalog_loading.emit(False)
+                self.catalog_ready.emit()
+                self.state_changed.emit()
+                self.refresh_installed(then=self._after_catalog_installed)
+            self.load_catalog(force=False)
+
+        self._spawn(load_catalog_quick, quick_done,
+                    lambda msg: self.load_catalog(force=False))
 
     def load_catalog(self, force: bool = False) -> None:
         if self.catalog_loading_flag:
@@ -275,6 +296,10 @@ class Store(QObject):
         self.toast.emit(f"No se pudo cargar el catálogo: {message}", "error")
 
     def _after_catalog_installed(self) -> None:
+        if not app_settings.get_bool("auto_check_updates", True):
+            self.updates_checking.emit(False)
+            self.state_changed.emit()
+            return
         self.check_updates(silent=True)
 
     # ------------------------------------------------------------------
@@ -607,6 +632,41 @@ class Store(QObject):
     # ------------------------------------------------------------------
     # Información extra de paquetes DNF (bajo demanda)
     # ------------------------------------------------------------------
+    def get_flatpak_permissions(self, app_id: str, installation: str, cache_key: str,
+                                callback: Callable[[str], None]) -> None:
+        """Consulta (en hilo) los permisos de una app Flatpak instalada."""
+        key = f"{installation}:{app_id}"
+        cached = self._permissions_cache.get(key)
+        if cached is not None:
+            callback(cached)
+            return
+
+        def work() -> str:
+            return backends.flatpak_permissions(app_id, installation)
+
+        def done(text: str) -> None:
+            value = text or ""
+            self._permissions_cache[key] = value
+            callback(value)
+
+        self._spawn(work, done, lambda _msg: callback(""))
+
+    def translate_entry_async(self, entry: AppEntry,
+                              callback: Callable[[str, Optional[dict]], None]) -> None:
+        """Traduce una ficha en segundo plano y devuelve (clave, traducción|None)."""
+        cached = translations.cached(entry)
+        if cached is not None:
+            callback(entry.key, cached)
+            return
+
+        def work() -> dict:
+            return translations.translate_entry(entry)
+
+        def done(data: dict) -> None:
+            callback(entry.key, data)
+
+        self._spawn(work, done, lambda _msg: callback(entry.key, None))
+
     def get_dnf_info(self, pkgname: str, callback: Callable[[dict], None]) -> None:
         if not pkgname:
             callback({})

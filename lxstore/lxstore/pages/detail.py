@@ -17,10 +17,12 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .. import icons
+from .. import icons, translations
+from ..backends import summarize_flatpak_permissions
 from ..context import AppContext
 from ..images import app_pixmap
 from ..models import AppEntry, format_date, format_size, source_priority
+from ..settings import get_bool
 from ..widgets import (
     ComboBox,
     HScrollArea,
@@ -178,6 +180,14 @@ class DetailPage(QWidget):
         self.entry: Optional[AppEntry] = None
         self._dnf_info: dict[str, dict] = {}
         self._shot_tiles: list[ScreenshotTile] = []
+        self._permissions: dict[str, str] = {}
+        self._permissions_started: set[str] = set()
+        self._english_cache: dict[str, bool] = {}
+        self._translation_key: Optional[str] = None
+        self._translation_data: Optional[dict] = None
+        self._translation_view = False
+        self._translating_key: Optional[str] = None
+        self._translation_auto_tried = False
 
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
@@ -320,7 +330,17 @@ class DetailPage(QWidget):
         desc_layout = QVBoxLayout(self.desc_section)
         desc_layout.setContentsMargins(0, 0, 0, 0)
         desc_layout.setSpacing(6)
-        desc_layout.addWidget(make_label("Descripción", "h3"))
+        desc_header = QHBoxLayout()
+        desc_header.setContentsMargins(0, 0, 0, 0)
+        desc_header.setSpacing(8)
+        desc_header.addWidget(make_label("Descripción", "h3"))
+        desc_header.addStretch(1)
+        self.btn_translate = make_button("Traducir al español", "ghost", theme=ctx.theme)
+        self.btn_translate.setToolTip("Traducir esta ficha al español")
+        self.btn_translate.clicked.connect(self._on_translate_clicked)
+        self.btn_translate.hide()
+        desc_header.addWidget(self.btn_translate)
+        desc_layout.addLayout(desc_header)
         self.desc_label = QLabel("", self.desc_section)
         self.desc_label.setWordWrap(True)
         self.desc_label.setTextFormat(Qt.TextFormat.RichText)
@@ -412,9 +432,6 @@ class DetailPage(QWidget):
         self.name_label.setText(entry.name)
         self.dev_label.setText(f"por {entry.developer}" if entry.developer else "")
         self.dev_label.setVisible(bool(entry.developer))
-        self.summary_label.setText(entry.summary or "")
-        self.summary_label.setVisible(bool(entry.summary))
-
         # Selector de origen
         self.source_combo.blockSignals(True)
         self.source_combo.clear()
@@ -433,16 +450,149 @@ class DetailPage(QWidget):
         if rebuild_static:
             self._build_screenshots(entry)
             self._build_description(entry)
+        self._prepare_translation(entry, rebuild_static=rebuild_static)
+        self._maybe_fetch_permissions(entry)
         self._update_dynamic()
         self._maybe_fetch_dnf_info(entry)
 
-    def _build_description(self, entry: AppEntry) -> None:
+    def _original_description_html(self, entry: AppEntry) -> str:
         html = entry.description or ""
         if not html and entry.summary:
             from html import escape
             html = f"<p>{escape(entry.summary)}</p>"
-        self.desc_label.setText(html or "Sin descripción disponible.")
+        return html or "Sin descripción disponible."
+
+    def _build_description(self, entry: AppEntry) -> None:
+        self.desc_label.setText(self._original_description_html(entry))
         self.desc_section.setVisible(True)
+
+    # ------------------------------------------------------------------
+    # Traducción de la ficha
+    # ------------------------------------------------------------------
+    def _entry_is_english(self, entry: AppEntry) -> bool:
+        cached = self._english_cache.get(entry.key)
+        if cached is None:
+            plain = translations.html_to_text(entry.description or "")
+            cached = translations.looks_english(entry.summary or "", plain)
+            self._english_cache[entry.key] = cached
+        return cached
+
+    def _prepare_translation(self, entry: AppEntry, rebuild_static: bool = False) -> None:
+        if self._translation_key != entry.key:
+            self._translation_key = entry.key
+            self._translation_data = translations.cached(entry)
+            auto = get_bool("auto_translate", True)
+            self._translation_view = bool(self._translation_data) and auto
+            self._translation_auto_tried = False
+        elif self._translation_data is None:
+            self._translation_data = translations.cached(entry)
+        self._apply_entry_texts()
+        self._refresh_translation_ui(auto=rebuild_static)
+
+    def _apply_entry_texts(self) -> None:
+        entry = self.entry
+        if entry is None:
+            return
+        tr = self._translation_data if (self._translation_view and self._translation_data) else None
+        summary = (tr or {}).get("summary") or entry.summary or ""
+        self.summary_label.setText(summary)
+        self.summary_label.setVisible(bool(summary))
+        html = (tr or {}).get("description") or self._original_description_html(entry)
+        self.desc_label.setText(html)
+
+    def _refresh_translation_ui(self, auto: bool = False) -> None:
+        entry = self.entry
+        if entry is None:
+            return
+        english = self._entry_is_english(entry)
+        has_translation = self._translation_data is not None
+        show_button = english or has_translation
+        self.btn_translate.setVisible(show_button)
+        if not show_button:
+            return
+        if self._translating_key == entry.key:
+            self.btn_translate.setText("Traduciendo…")
+            self.btn_translate.setEnabled(False)
+            return
+        if (not has_translation and auto and not self._translation_auto_tried
+                and get_bool("auto_translate", True)):
+            self._translation_auto_tried = True
+            self._start_translation(entry)
+            return
+        self.btn_translate.setEnabled(True)
+        if has_translation:
+            if self._translation_view:
+                self.btn_translate.setText("Ver original")
+                self.btn_translate.setToolTip("Mostrar el texto original")
+            else:
+                self.btn_translate.setText("Traducir al español")
+                self.btn_translate.setToolTip("Mostrar la traducción al español")
+        else:
+            self.btn_translate.setText("Traducir al español")
+            self.btn_translate.setToolTip("Traducir esta ficha al español")
+
+    def _start_translation(self, entry: AppEntry) -> None:
+        key = entry.key
+        self._translating_key = key
+        self.btn_translate.setVisible(True)
+        self.btn_translate.setEnabled(False)
+        self.btn_translate.setText("Traduciendo…")
+
+        def done(k: str, data: Optional[dict]) -> None:
+            if self._translating_key == k:
+                self._translating_key = None
+            if self.entry is None or self.entry.key != key:
+                return
+            if data is None:
+                self.ctx.store.toast.emit(
+                    "No se pudo traducir la ficha. Comprueba la conexión a internet.", "error"
+                )
+                self._translation_data = None
+                self._translation_view = False
+            else:
+                self._translation_data = data
+                self._translation_view = True
+            self._refresh_translation_ui(auto=False)
+            self._apply_entry_texts()
+
+        self.ctx.store.translate_entry_async(entry, done)
+
+    def _on_translate_clicked(self) -> None:
+        entry = self.entry
+        if entry is None:
+            return
+        if self._translating_key == entry.key:
+            return
+        if self._translation_data is not None:
+            self._translation_view = not self._translation_view
+            self._refresh_translation_ui(auto=False)
+            self._apply_entry_texts()
+            return
+        self._translation_auto_tried = True
+        self._start_translation(entry)
+
+    # ------------------------------------------------------------------
+    # Permisos de Flatpak
+    # ------------------------------------------------------------------
+    def _maybe_fetch_permissions(self, entry: AppEntry) -> None:
+        store = self.ctx.store
+        if not entry.is_flatpak or entry.local_only or not entry.app_id:
+            return
+        if not store.is_installed(entry):
+            return
+        if entry.key in self._permissions or entry.key in self._permissions_started:
+            return
+        inst = store.installed_info(entry)
+        installation = getattr(inst, "installation", "system") or "system"
+        self._permissions_started.add(entry.key)
+        key = entry.key
+
+        def callback(text: str) -> None:
+            self._permissions[key] = text or ""
+            if self.entry is not None and self.entry.key == key and self.isVisible():
+                self._fill_info()
+
+        store.get_flatpak_permissions(entry.app_id, installation, entry.key, callback)
 
     def _build_screenshots(self, entry: AppEntry) -> None:
         for tile in self._shot_tiles:
@@ -554,6 +704,7 @@ class DetailPage(QWidget):
         theme = self.ctx.theme
         info = self._dnf_info.get(entry.key, {})
         inst = store.installed_info(entry)
+        is_inst = store.is_installed(entry)
 
         if entry.is_flatpak:
             version = (getattr(inst, "version", "") if inst is not None else "") or entry.version
@@ -570,11 +721,20 @@ class DetailPage(QWidget):
             identifier = entry.pkgname or entry.app_id
 
         rows: list[tuple[str, str, bool]] = []   # (etiqueta, valor, es_html)
+        rows.append(("Estado", "Instalada" if is_inst else "No instalada", False))
         rows.append(("Versión", version or "—", False))
         rows.append(("Tamaño de descarga", format_size(download_size), False))
         rows.append(("Tamaño instalado", format_size(installed_size), False))
         rows.append(("Origen", entry.origin_label, False))
+        if is_inst and entry.is_flatpak:
+            installation = getattr(inst, "installation", "system") or "system"
+            rows.append(("Instalación", "Sistema" if installation == "system" else "Usuario", False))
         rows.append(("Repositorio", repository, False))
+        if is_inst and entry.is_flatpak and not entry.local_only:
+            if entry.key in self._permissions:
+                rows.append(("Permisos", summarize_flatpak_permissions(self._permissions[entry.key]), False))
+            elif entry.key in self._permissions_started:
+                rows.append(("Permisos", "Consultando…", False))
         if entry.license:
             rows.append(("Licencia", entry.license, False))
         if entry.homepage:

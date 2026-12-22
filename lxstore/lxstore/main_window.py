@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Optional
 
-from PySide6.QtCore import QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QAction, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -133,6 +133,9 @@ class HeaderBar(QFrame):
 
         self.menu = QMenu(self)
         self._add_menu_action("refresh", "Actualizar catálogo", "refresh")
+        self._add_menu_action("prefs", "Preferencias…", "sliders")
+        self._add_menu_action("shortcuts", "Atajos de teclado", "info")
+        self.menu.addSeparator()
         self._add_menu_action("about", f"Acerca de {APP_NAME}", "info")
         self.menu.addSeparator()
         self._add_menu_action("quit", "Salir", "close")
@@ -300,6 +303,7 @@ class MainWindow(QMainWindow):
         self.header.updates_clicked.connect(lambda: self.navigate(("updates",)))
         self.header.installed_clicked.connect(lambda: self.navigate(("installed",)))
         self.header.menu_action.connect(self._on_menu_action)
+        self.header.search.installEventFilter(self)
 
         # Señales de las páginas
         self.home_page.category_selected.connect(lambda cid: self.navigate(("category", cid)))
@@ -498,7 +502,19 @@ class MainWindow(QMainWindow):
 
     def _on_search_submitted(self) -> None:
         if self.current_route()[0] == "search":
-            self.search_page.activate_first()
+            self.search_page.activate_selected()
+
+    def eventFilter(self, obj, event) -> bool:  # noqa: N802
+        if obj is self.header.search and event.type() == QEvent.Type.KeyPress:
+            if self.current_route()[0] == "search":
+                key = event.key()
+                if key == Qt.Key.Key_Down:
+                    self.search_page.move_selection(1)
+                    return True
+                if key == Qt.Key.Key_Up:
+                    self.search_page.move_selection(-1)
+                    return True
+        return super().eventFilter(obj, event)
 
     def _on_suggestion(self, word: str) -> None:
         self.header.search.set_text_silently(word)
@@ -622,6 +638,12 @@ class MainWindow(QMainWindow):
             self.navigate(("updates",))
         elif key == "refresh":
             self.store.refresh_catalog()
+        elif key == "prefs":
+            from .preferences import PreferencesDialog
+            PreferencesDialog(self.ctx, self).exec()
+        elif key == "shortcuts":
+            from .preferences import ShortcutsDialog
+            ShortcutsDialog(self).exec()
         elif key == "about":
             AboutDialog(self.ctx, self).exec()
         elif key == "quit":

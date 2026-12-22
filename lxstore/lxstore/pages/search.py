@@ -17,11 +17,13 @@ from ..context import AppContext
 from ..models import AppEntry
 from ..widgets import (
     AppRow,
+    ComboBox,
     EmptyState,
     VScrollArea,
     clear_layout,
     make_button,
     make_label,
+    set_prop,
 )
 
 SUGGESTIONS = [
@@ -49,6 +51,8 @@ class SearchPage(QWidget):
         self.setObjectName("RootPage")
         self._query = ""
         self._filter = "all"
+        self._sort = "relevance"
+        self._selected_index = -1
         self._rows: list[AppRow] = []
         self._last_results: list[AppEntry] = []
 
@@ -96,6 +100,18 @@ class SearchPage(QWidget):
             self.filter_buttons[key] = btn
             filter_layout.addWidget(btn)
         filter_layout.addStretch(1)
+        filter_layout.addWidget(make_label("Ordenar:", "caption"))
+        self.sort_combo = ComboBox(ctx, self.filter_row)
+        self.sort_combo.setMinimumWidth(175)
+        for label, key in (
+            ("Relevancia", "relevance"),
+            ("Nombre (A–Z)", "name_az"),
+            ("Nombre (Z–A)", "name_za"),
+            ("Instaladas primero", "installed"),
+        ):
+            self.sort_combo.addItem(label, key)
+        self.sort_combo.currentIndexChanged.connect(self._on_sort_changed)
+        filter_layout.addWidget(self.sort_combo)
         self.col.addWidget(self.filter_row)
 
         # Lista de resultados
@@ -167,11 +183,44 @@ class SearchPage(QWidget):
 
     def focus_results(self) -> None:
         if self._rows:
+            self._selected_index = 0
+            self._update_selection_style()
             self._rows[0].setFocus(Qt.FocusReason.OtherFocusReason)
 
     def activate_first(self) -> None:
-        if self._last_results:
-            self.first_result_activated.emit(self._last_results[0])
+        self.activate_selected()
+
+    def activate_selected(self) -> None:
+        if not self._last_results:
+            return
+        index = self._selected_index
+        if not (0 <= index < len(self._last_results)):
+            index = 0
+        self.first_result_activated.emit(self._last_results[index])
+
+    def move_selection(self, delta: int) -> None:
+        if not self._rows:
+            return
+        n = len(self._rows)
+        if self._selected_index < 0:
+            index = 0 if delta > 0 else n - 1
+        else:
+            index = max(0, min(n - 1, self._selected_index + delta))
+        self._selected_index = index
+        self._update_selection_style()
+        self.scroll.ensureWidgetVisible(self._rows[index], 0, 48)
+
+    def _update_selection_style(self) -> None:
+        for index, row in enumerate(self._rows):
+            set_prop(row, "selected", "true" if index == self._selected_index else "false")
+
+    def _on_sort_changed(self, index: int) -> None:
+        key = self.sort_combo.itemData(index)
+        if not key or key == self._sort:
+            return
+        self._sort = str(key)
+        if self.isVisible() and self._query.strip():
+            self._run_search()
 
     def _set_filter(self, key: str) -> None:
         if key == self._filter:
@@ -231,7 +280,14 @@ class SearchPage(QWidget):
             return True
 
         filtered = [e for e in reps if passes(e)]
+        if self._sort == "name_az":
+            filtered.sort(key=lambda e: (e.name.casefold(), e.source))
+        elif self._sort == "name_za":
+            filtered.sort(key=lambda e: (e.name.casefold(), e.source), reverse=True)
+        elif self._sort == "installed":
+            filtered.sort(key=lambda e: (0 if store.is_installed(e) else 1, e.name.casefold()))
         self._last_results = filtered
+        self._selected_index = -1
         n = len(filtered)
         self.heading.setText(f"Resultados para «{query}»")
         if n == 0:
@@ -244,6 +300,7 @@ class SearchPage(QWidget):
         self.results_host.show()
         for entry in filtered:
             row = AppRow(self.ctx, entry, self.results_host, mode=AppRow.MODE_INSTALL)
+            row.setProperty("selected", "false")
             row.activated.connect(self.entry_activated)
             row.action.connect(self.entry_action)
             self.results_layout.addWidget(row)
@@ -266,4 +323,5 @@ class SearchPage(QWidget):
             row.setParent(None)
             row.deleteLater()
         self._rows = []
+        self._selected_index = -1
         clear_layout(self.results_layout)

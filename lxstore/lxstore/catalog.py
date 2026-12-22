@@ -816,6 +816,24 @@ def load_catalog(progress: Optional[Callable[[str], None]] = None,
     return catalog
 
 
+def load_catalog_quick() -> Optional["Catalog"]:
+    """Lee la caché local sin validar su firma, para mostrar el inicio al instante.
+
+    La validación y reconstrucción se hacen después en segundo plano con
+    load_catalog(). Devuelve None si no hay caché utilizable.
+    """
+    path = cache_file()
+    try:
+        with open(path, "r", encoding="utf-8") as fh:
+            data = json.load(fh)
+        entries = [AppEntry.from_dict(item) for item in data.get("entries", [])]
+        if not entries:
+            return None
+        return Catalog(entries)
+    except (OSError, ValueError, TypeError, KeyError):
+        return None
+
+
 # ---------------------------------------------------------------------------
 # Catálogo en memoria: índices, búsqueda y selecciones editoriales
 # ---------------------------------------------------------------------------

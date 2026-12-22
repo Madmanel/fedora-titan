@@ -24,12 +24,15 @@ from PySide6.QtGui import (
     QPen,
 )
 from PySide6.QtWidgets import (
+    QApplication,
     QComboBox,
     QFrame,
     QGraphicsOpacityEffect,
     QHBoxLayout,
     QLabel,
     QLayout,
+    QLineEdit,
+    QMenu,
     QProgressBar,
     QPushButton,
     QScrollArea,
@@ -40,7 +43,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from . import icons
+from . import icons, translations
 from .context import AppContext
 from .images import app_pixmap
 from .models import FEATURED_TAGLINES, AppEntry, UpdateItem, format_size
@@ -222,6 +225,34 @@ class ComboBox(QComboBox):
         pm = icons.pixmap("chevron_down", self.ctx.theme.muted, 12)
         p.drawPixmap(self.width() - 21, (self.height() - 12) // 2, pm)
         p.end()
+
+
+class FilterEntry(QLineEdit):
+    """Campo de búsqueda compacto para listas (con icono y botón de borrar)."""
+
+    def __init__(self, ctx: AppContext, placeholder: str = "Buscar…",
+                 parent: Optional[QWidget] = None):
+        super().__init__(parent)
+        self.ctx = ctx
+        self.setObjectName("SearchEntry")
+        self.setPlaceholderText(placeholder)
+        self.setClearButtonEnabled(False)
+        self.addAction(icons.icon("search", ctx.theme.muted, 16),
+                       QLineEdit.ActionPosition.LeadingPosition)
+        self.clear_action = self.addAction(icons.icon("close", ctx.theme.muted, 14),
+                                           QLineEdit.ActionPosition.TrailingPosition)
+        self.clear_action.setToolTip("Borrar búsqueda")
+        self.clear_action.setVisible(False)
+        self.clear_action.triggered.connect(self._clear_text)
+        self.textChanged.connect(lambda text: self.clear_action.setVisible(bool(text)))
+        self.setFixedHeight(30)
+        self.setMinimumWidth(180)
+        self.setMaximumWidth(280)
+        self.setAccessibleName(placeholder)
+
+    def _clear_text(self) -> None:
+        self.clear()
+        self.setFocus(Qt.FocusReason.ShortcutFocusReason)
 
 
 class Pill(QLabel):
@@ -609,7 +640,7 @@ class AppRow(QFrame):
         self.state_pill.hide()
         text_col.addLayout(title_row)
 
-        self.summary_label = ElidedLabel(entry.summary or "", self)
+        self.summary_label = ElidedLabel(translations.cached_summary(entry) or entry.summary or "", self)
         self.summary_label.setProperty("role", "muted")
         text_col.addWidget(self.summary_label)
         layout.addLayout(text_col, 1)
@@ -643,8 +674,9 @@ class AppRow(QFrame):
         self.btn_primary = make_button("Instalar", "primary", theme=ctx.theme)
         self.btn_primary.clicked.connect(self._on_primary)
 
-        self.btn_remove = make_button("", "ghost", icon_name="trash", theme=ctx.theme,
-                                      icon_color=ctx.theme.muted, tooltip="Desinstalar")
+        self.btn_remove = make_button("", "danger", icon_name="trash", theme=ctx.theme,
+                                      icon_color=ctx.theme.danger,
+                                      tooltip="Desinstalar aplicación")
         self.btn_remove.clicked.connect(lambda: self.action.emit(self.entry, "remove"))
         self.btn_remove.setAccessibleName(f"Desinstalar {entry.name}")
         if mode == self.MODE_INSTALLED:   # reserva el hueco para que «Abrir» quede alineado
@@ -664,6 +696,30 @@ class AppRow(QFrame):
             event.accept()
             return
         super().mouseReleaseEvent(event)
+
+    def contextMenuEvent(self, event) -> None:  # noqa: N802
+        store = self.ctx.store
+        installed = store.is_installed(self.entry)
+        theme = self.ctx.theme
+        menu = QMenu(self)
+        menu.addAction(icons.icon("info", theme.text, 14), "Ver detalles",
+                       lambda: self.activated.emit(self.entry))
+        if installed:
+            menu.addAction(icons.icon("open", theme.text, 14), "Abrir",
+                           lambda: self.action.emit(self.entry, "open"))
+            if not self.entry.local_only:
+                menu.addAction(icons.icon("trash", theme.danger, 14), "Desinstalar…",
+                               lambda: self.action.emit(self.entry, "remove"))
+        else:
+            menu.addAction(icons.icon("download", theme.text, 14), "Instalar",
+                           lambda: self.action.emit(self.entry, "install"))
+        menu.addSeparator()
+        menu.addAction(icons.icon("package", theme.muted, 14), "Copiar nombre",
+                       lambda: QApplication.clipboard().setText(self.entry.name))
+        if self.entry.app_id:
+            menu.addAction(icons.icon("tag", theme.muted, 14), "Copiar identificador",
+                           lambda: QApplication.clipboard().setText(self.entry.app_id))
+        menu.exec(event.globalPos())
 
     def _on_primary(self) -> None:
         store = self.ctx.store

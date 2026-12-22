@@ -289,6 +289,7 @@ QFrame[clickable="true"]:focus { border-color: $accent; }
 
 QFrame#AppRow { background: $surface; border: 1px solid $border; border-radius: 12px; }
 QFrame#AppRow:hover { background: $surface_hover; border-color: $accent; }
+QFrame#AppRow[selected="true"] { background: $accent_soft; border-color: $accent; }
 
 QFrame#CategoryTile { background: $surface; border: 1px solid $border; border-radius: 11px; }
 QFrame#CategoryTile:hover { border-color: $accent; background: $accent_soft; }

@@ -14,8 +14,17 @@ from PySide6.QtWidgets import (
 )
 
 from ..context import AppContext
-from ..models import AppEntry
-from ..widgets import AppRow, EmptyState, VScrollArea, clear_layout, make_button, make_label
+from ..models import AppEntry, normalize_search
+from ..widgets import (
+    AppRow,
+    ComboBox,
+    EmptyState,
+    FilterEntry,
+    VScrollArea,
+    clear_layout,
+    make_button,
+    make_label,
+)
 
 
 class InstalledPage(QWidget):
@@ -29,6 +38,8 @@ class InstalledPage(QWidget):
         self.ctx = ctx
         self.setObjectName("RootPage")
         self._filter = "all"
+        self._search = ""
+        self._sort = "name_az"
         self._rows: list[AppRow] = []
         self._dirty = True
         self._refresh_timer = QTimer(self)
@@ -79,6 +90,31 @@ class InstalledPage(QWidget):
             fl.addWidget(btn)
         fl.addStretch(1)
         self.col.addWidget(self.filter_row)
+
+        # Buscador y orden
+        tools_row = QWidget(self.column)
+        tl = QHBoxLayout(tools_row)
+        tl.setContentsMargins(0, 1, 0, 4)
+        tl.setSpacing(8)
+        self.search_entry = FilterEntry(ctx, "Buscar en aplicaciones instaladas…", tools_row)
+        self.search_entry.setFixedWidth(280)
+        self.search_entry.textChanged.connect(self._on_search_changed)
+        tl.addWidget(self.search_entry)
+        tl.addStretch(1)
+        tl.addWidget(make_label("Ordenar:", "caption"))
+        self.sort_combo = ComboBox(ctx, tools_row)
+        self.sort_combo.setMinimumWidth(170)
+        for label, key in (
+            ("Nombre (A–Z)", "name_az"),
+            ("Nombre (Z–A)", "name_za"),
+            ("Origen", "source"),
+            ("Tamaño instalado", "size"),
+        ):
+            self.sort_combo.addItem(label, key)
+        self.sort_combo.currentIndexChanged.connect(self._on_sort_changed)
+        tl.addWidget(self.sort_combo)
+        self.tools_row = tools_row
+        self.col.addWidget(tools_row)
 
         self.list_host = QWidget(self.column)
         self.list_layout = QVBoxLayout(self.list_host)
@@ -131,11 +167,42 @@ class InstalledPage(QWidget):
         self.scroll.verticalScrollBar().setValue(0)
         self.refresh()
 
+    def _on_search_changed(self, text: str) -> None:
+        self._search = text or ""
+        self.scroll.verticalScrollBar().setValue(0)
+        if self.isVisible():
+            self.refresh()
+        else:
+            self._dirty = True
+
+    def _on_sort_changed(self, index: int) -> None:
+        key = self.sort_combo.itemData(index)
+        if not key or key == self._sort:
+            return
+        self._sort = str(key)
+        self.scroll.verticalScrollBar().setValue(0)
+        if self.isVisible():
+            self.refresh()
+        else:
+            self._dirty = True
+
     # -- construcción --------------------------------------------------------
     def _all_entries(self) -> list[AppEntry]:
         return self.ctx.store.installed_entries()
 
+    def _installed_size(self, entry: AppEntry) -> int:
+        info = self.ctx.store.installed_info(entry)
+        return int(getattr(info, "size", 0) or entry.size_installed or 0)
+
     def _passes(self, entry: AppEntry) -> bool:
+        query = normalize_search(self._search)
+        if query:
+            haystack = normalize_search(" ".join([
+                entry.name, entry.summary, entry.developer,
+                entry.app_id or "", entry.pkgname or "", entry.source_label,
+            ]))
+            if not all(part in haystack for part in query.split()):
+                return False
         if self._filter == "flatpak":
             return entry.source in ("flathub", "fedora-flatpak")
         if self._filter == "dnf":
@@ -149,6 +216,14 @@ class InstalledPage(QWidget):
         store = self.ctx.store
         all_entries = self._all_entries()
         entries = [e for e in all_entries if self._passes(e)]
+        if self._sort == "name_az":
+            entries.sort(key=lambda e: (e.name.casefold(), e.source))
+        elif self._sort == "name_za":
+            entries.sort(key=lambda e: (e.name.casefold(), e.source), reverse=True)
+        elif self._sort == "source":
+            entries.sort(key=lambda e: (e.source_label.casefold(), e.name.casefold()))
+        elif self._sort == "size":
+            entries.sort(key=lambda e: (-self._installed_size(e), e.name.casefold()))
 
         for row in self._rows:
             row.setParent(None)
@@ -160,8 +235,10 @@ class InstalledPage(QWidget):
         shown = len(entries)
         if total == 0:
             self.count_label.setText("Aún no hay aplicaciones instaladas.")
-        elif shown == total:
+        elif shown == total and not self._search.strip():
             self.count_label.setText("1 aplicación instalada" if total == 1 else f"{total} aplicaciones instaladas")
+        elif self._search.strip():
+            self.count_label.setText(f"Mostrando {shown} de {total} aplicaciones instaladas para «{self._search.strip()}»")
         else:
             self.count_label.setText(f"Mostrando {shown} de {total} aplicaciones instaladas")
 
@@ -174,13 +251,20 @@ class InstalledPage(QWidget):
 
         self.list_host.setVisible(shown > 0)
         self.filter_row.setVisible(total > 0)
+        self.tools_row.setVisible(total > 0)
         self.empty.setVisible(total == 0)
         if total == 0:
+            self.empty.set_title("No hay aplicaciones instaladas")
             self.empty.set_description(
                 "Cuando instales aplicaciones aparecerán aquí para que puedas abrirlas o desinstalarlas."
             )
         elif shown == 0:
             self.empty.set_title("Nada por aquí")
-            self.empty.set_description("No hay aplicaciones instaladas con este filtro.")
+            if self._search.strip():
+                self.empty.set_description(
+                    f"Ninguna aplicación instalada coincide con «{self._search.strip()}»."
+                )
+            else:
+                self.empty.set_description("No hay aplicaciones instaladas con este filtro.")
             self.empty.show()
         del store

@@ -145,6 +145,126 @@ def flatpak_runtime_updates(installed_apps_updates: list[dict] | None = None,
     return [r for r in rows if isinstance(r, dict) and str(r.get("ref", "")).startswith("runtime/")]
 
 
+def flatpak_permissions(app_id: str, installation: str = "system") -> str:
+    """Permisos declarados por una app Flatpak instalada (texto de metadatos)."""
+    cmd = ["flatpak", "info", "--show-permissions"]
+    if installation in ("system", "user"):
+        cmd.append(f"--{installation}")
+    cmd.append(app_id)
+    proc = run_cmd(cmd, timeout=10)
+    if proc.returncode != 0:
+        return ""
+    return (proc.stdout or "").strip()
+
+
+def flatpak_remotes_info() -> list[tuple[str, str, str]]:
+    """Lista de remotos Flatpak configurados: (nombre, título, URL)."""
+    proc = run_cmd(["flatpak", "remotes", "--columns=name,title,url"], timeout=8)
+    result: list[tuple[str, str, str]] = []
+    if proc.returncode != 0:
+        return result
+    for line in proc.stdout.splitlines():
+        parts = line.split("\t")
+        if not parts or not parts[0].strip():
+            continue
+        name = parts[0].strip()
+        title = parts[1].strip() if len(parts) > 1 and parts[1].strip() else name
+        url = parts[2].strip() if len(parts) > 2 else ""
+        result.append((name, title, url))
+    return result
+
+
+def summarize_flatpak_permissions(raw: str) -> str:
+    """Convierte el bloque [Context] de Flatpak en un resumen legible en español."""
+    if not raw or not raw.strip():
+        return "Sin permisos especiales declarados"
+    shared_map = {
+        "network": "Red", "ipc": "Comunicación entre procesos",
+        "device": "Dispositivos", "host": "Sistema anfitrión",
+    }
+    sockets_map = {
+        "x11": "Pantalla X11", "wayland": "Pantalla Wayland", "fallback-x11": "Pantalla X11 (alternativa)",
+        "pulseaudio": "Sonido", "session-bus": "Bus de sesión", "system-bus": "Bus del sistema",
+        "ssh-auth": "SSH", "gpg": "GPG", "pcsc-lite": "Tarjetas inteligentes",
+        "cups": "Impresión", "bluetooth": "Bluetooth", "inherit-wayland-socket": "Wayland",
+    }
+    devices_map = {
+        "all": "Todos", "dri": "Gráficos (DRI)", "kvm": "Virtualización (KVM)",
+        "shm": "Memoria compartida", "usb": "USB", "input": "Entrada",
+    }
+    filesystems_map = {
+        "host": "Todo el sistema de archivos", "home": "Carpeta personal",
+        "xdg-desktop": "Escritorio", "xdg-documents": "Documentos", "xdg-download": "Descargas",
+        "xdg-music": "Música", "xdg-pictures": "Imágenes", "xdg-videos": "Vídeos",
+        "xdg-public-share": "Carpeta pública", "xdg-templates": "Plantillas",
+        "xdg-config": "Configuración", "xdg-cache": "Caché", "xdg-data": "Datos",
+        "xdg-run/pipewire-0": "Audio (PipeWire)", "xdg-run/wayland-0": "Wayland",
+        "xdg-run/pulse": "Sonido (PulseAudio)",
+    }
+    parts: list[str] = []
+    section = ""
+    for raw_line in raw.splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#") or line.startswith(";"):
+            continue
+        if line.startswith("[") and line.endswith("]"):
+            section = line[1:-1].strip().lower()
+            continue
+        if "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        key = key.strip()
+        value = value.strip()
+        if section == "context":
+            tokens = [t.strip() for t in value.split(";") if t.strip()]
+            if key == "shared":
+                for token in tokens:
+                    parts.append(shared_map.get(token, token))
+            elif key == "sockets":
+                for token in tokens:
+                    parts.append(sockets_map.get(token, token))
+            elif key == "devices":
+                for token in tokens:
+                    parts.append("Dispositivos: " + devices_map.get(token, token))
+            elif key == "filesystems":
+                for token in tokens:
+                    deny = token.startswith("!")
+                    clean = token.lstrip("!")
+                    flags = [f for f in clean.split(":") if f in ("ro", "rw", "create")]
+                    path = ":".join(f for f in clean.split(":") if f not in ("ro", "rw", "create"))
+                    name = filesystems_map.get(path, path)
+                    if deny:
+                        name = "Sin acceso a " + name
+                    elif "ro" in flags:
+                        name += " (solo lectura)"
+                    parts.append(name)
+            elif key == "features":
+                for token in tokens:
+                    if token == "devel":
+                        parts.append("Herramientas de desarrollo")
+                    elif token == "multiarch":
+                        parts.append("Multiarquitectura")
+                    elif token == "bluetooth":
+                        parts.append("Bluetooth")
+                    else:
+                        parts.append(token)
+        elif section in ("session bus policy", "system bus policy"):
+            if value in ("talk", "own"):
+                prefix = "D-Bus de sesión" if section.startswith("session") else "D-Bus del sistema"
+                parts.append(f"{prefix}: {key}")
+    # Quitamos duplicados conservando el orden.
+    seen = set()
+    unique = []
+    for part in parts:
+        low = part.casefold()
+        if low not in seen:
+            seen.add(low)
+            unique.append(part)
+    if not unique:
+        return "Sin permisos especiales declarados"
+    return "; ".join(unique)
+
+
 # ---------------------------------------------------------------------------
 # RPM — consultas
 # ---------------------------------------------------------------------------
