@@ -32,9 +32,7 @@
     },
     {
       "name": "Sonido y vídeo",
-      "apps": [
-        "titan-volume"
-      ]
+      "apps": []
     },
     {
       "name": "Juegos",
@@ -51,7 +49,6 @@
     {
       "name": "Accesorios",
       "apps": [
-        "titan-archive",
         "titan-files",
         "titan-calculator",
         "titan-notes"

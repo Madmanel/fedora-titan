@@ -22,7 +22,7 @@ Sheet {
         Rectangle { width: parent.width; height: 1; color: Theme.line }
         MenuSwitch { icon: "weather-clear-night-symbolic"; text: "Modo oscuro"; checked: Theme.dark; onTriggered: Theme.setDark(!Theme.dark) }
         MenuRow { icon: Net.icon; text: "Red"; detail: Net.label; onTriggered: root.run(["qt-net-tray", "--window"]) }
-        MenuRow { icon: "audio-speakers-symbolic"; text: "Salida de sonido"; onTriggered: root.run([Quickshell.env("HOME") + "/.local/share/qt-desktop/bin/titan-volume"]) }
+        MenuRow { icon: "audio-speakers-symbolic"; text: "Sonido"; onTriggered: root.run([Quickshell.env("HOME") + "/.local/share/qt-desktop/bin/titan-volume"]) }
         MenuRow { icon: "preferences-desktop-appearance-symbolic"; text: "Centro de control"
                   onTriggered: root.run([Quickshell.env("HOME") + "/.local/share/qt-desktop/bin/titan-control"]) }
         Txt {
