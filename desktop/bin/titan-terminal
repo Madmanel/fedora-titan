@@ -13,7 +13,7 @@ import sys
 import termios
 import time
 
-from PySide6.QtCore import Qt, QSize, QRectF, QSocketNotifier, QTimer, QSettings, QUrl
+from PySide6.QtCore import Qt, QSize, QRect, QRectF, QSocketNotifier, QTimer, QSettings, QSignalBlocker, Signal, QUrl
 from PySide6.QtGui import (QAction, QColor, QDesktopServices, QFont, QFontMetricsF, QIcon, QKeySequence,
                            QPainter, QPen, QPixmap, QShortcut)
 from PySide6.QtWidgets import (
@@ -1067,6 +1067,46 @@ class TerminalView(QWidget):
             self.master_fd = None
 
 
+class TabBar(QTabBar):
+    """Pestañas con un botón «+» justo después de la última pestaña."""
+
+    add_clicked = Signal()
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.btn_add = QToolButton(self)
+        self.btn_add.setObjectName("tabAdd")
+        self.btn_add.setText("+")
+        self.btn_add.setToolTip("Nueva pestaña (Ctrl+Shift+T)")
+        self.btn_add.setFixedSize(24, 24)
+        self.btn_add.setFocusPolicy(Qt.NoFocus)
+        self.btn_add.setCursor(Qt.PointingHandCursor)
+        self.btn_add.clicked.connect(self.add_clicked)
+        self.setDrawBase(False)
+        self.setExpanding(False)
+        self._reposition()
+
+    def _reposition(self):
+        n = self.count()
+        x = self.tabRect(n - 1).right() + 5 if n > 0 else 5
+        x = max(4, min(x, self.width() - self.btn_add.width() - 4))
+        y = max(0, (self.height() - self.btn_add.height()) // 2)
+        self.btn_add.move(x, y)
+        self.btn_add.raise_()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._reposition()
+
+    def tabLayoutChange(self):
+        super().tabLayoutChange()
+        self._reposition()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self._reposition()
+
+
 class TerminalWindow(QMainWindow):
     def __init__(self):
         super().__init__()
@@ -1123,11 +1163,15 @@ class TerminalWindow(QMainWindow):
         root.addWidget(self.search_bar)
 
         self.tabs = QTabWidget()
+        self.tab_bar = TabBar(self.tabs)
+        self.tabs.setTabBar(self.tab_bar)
         self.tabs.setTabsClosable(True)
         self.tabs.setMovable(True)
         self.tabs.setDocumentMode(True)
         self.tabs.tabCloseRequested.connect(self.close_tab)
         self.tabs.currentChanged.connect(self._tab_changed)
+        self.tab_bar.add_clicked.connect(lambda: self.add_tab(self.current_cwd()))
+        self.btn_new_tab = self.tab_bar.btn_add
         root.addWidget(self.tabs, 1)
         self.setCentralWidget(central)
 
@@ -1159,7 +1203,7 @@ class TerminalWindow(QMainWindow):
             self._icon_actions.append((act, icon_name))
             return act
 
-        self.act_new = mk("tab-new", "Nueva pestaña", "Ctrl+Shift+T", lambda: self.add_tab(self.current_cwd()))
+        self.act_new = mk("tab-new", "Nueva pestaña", "Ctrl+Shift+T", lambda: self.add_tab(self.current_cwd()), toolbar=False)
         self.act_copy = mk("edit-copy", "Copiar", "Ctrl+Shift+C", self.copy_current)
         self.act_paste = mk("edit-paste", "Pegar", "Ctrl+Shift+V", self.paste_current)
         self.tb.addSeparator()
@@ -1254,6 +1298,8 @@ class TerminalWindow(QMainWindow):
             f"QTabBar::tab:selected {{ background: {c['bg']}; color: {c['fg']}; }}"
             f"QToolButton#tabClose {{ background: transparent; border: none; color: {c['dim']}; padding: 0; border-radius: 4px; }}"
             f"QToolButton#tabClose:hover {{ background: {c['hover']}; color: {c['fg']}; }}"
+            f"QToolButton#tabAdd {{ background: transparent; border: none; color: {c['fg']}; font-size: 18px; padding: 0; border-radius: 6px; }}"
+            f"QToolButton#tabAdd:hover {{ background: {c['hover']}; }}"
             f"QLineEdit {{ background: {c['input']}; color: {c['fg']}; border: 1px solid {c['line']};"
             f" border-radius: 8px; padding: 5px 8px; selection-background-color: #4da3ff; }}"
             f"QLineEdit:focus {{ border-color: #4da3ff; }}"
