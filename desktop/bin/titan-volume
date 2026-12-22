@@ -156,8 +156,8 @@ class VolumeWindow(QMainWindow):
         self.settings = QSettings("Titan", "Sound")
         self.setWindowTitle("Sonido")
         self.setWindowIcon(theme_icon("titan-volume", "audio-volume-high"))
-        self.resize(570, 560)
-        self.setMinimumSize(480, 430)
+        self.resize(570, 440)
+        self.setMinimumSize(450, 380)
         self._updating = True
         self._dragging_out = False
         self._dragging_in = False
