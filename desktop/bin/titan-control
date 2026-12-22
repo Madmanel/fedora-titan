@@ -910,7 +910,7 @@ class AppearanceWindow(QMainWindow):
             ("Widget de escritorio", "utilities-system-monitor", self.build_tab_widget()),
             ("Menú de aplicaciones", "applications-other", self.build_tab_menu()),
             ("Ventanas", "preferences-system-windows", self.build_tab_windows()),
-            ("Aplicaciones GTK", "applications-graphics", self.build_tab_gtk()),
+            ("Estilo de apps GTK", "applications-graphics", self.build_tab_gtk()),
             ("Sistema", "computer", self.build_page_system()),
         ]
         for label, icon, page in pages:
@@ -1040,7 +1040,7 @@ class AppearanceWindow(QMainWindow):
             ("Ventanas y decoración", "Decoración, barra de título, colores, esquinas, sombras, movimiento, teselado y efectos.", "preferences-system-windows",
              ["ventanas", "decoracion", "titulo", "barras", "bordes", "wayfire", "esquinas", "sombras", "efectos", "animaciones",
               "wobbly", "grid", "rejilla", "teselado", "mover", "redimensionar"], 5),
-            ("Aplicaciones GTK", "Tema, iconos, fuente y variante oscura para apps GTK.", "applications-graphics",
+            ("Estilo de apps GTK", "Tema, iconos, fuente y modo oscuro de las aplicaciones GTK.", "applications-graphics",
              ["gtk", "tema", "iconos", "fuente", "oscuro"], 6),
             ("Sistema", "Información del equipo, del escritorio y versiones.", "computer",
              ["sistema", "informacion", "acerca", "version", "kernel", "equipo"], 7),
@@ -1210,7 +1210,7 @@ class AppearanceWindow(QMainWindow):
         lay.setContentsMargins(14, 14, 14, 14)
         lay.setSpacing(12)
 
-        box = QGroupBox("Tema y color de acento (Qt / LXQt)")
+        box = QGroupBox("Estilo de las aplicaciones Qt (LXQt / Qt)")
         form = QFormLayout(box)
         form.setSpacing(10)
         self.cmb_preset = QComboBox()
@@ -1238,7 +1238,12 @@ class AppearanceWindow(QMainWindow):
             self.cmb_qt_theme.addItem(self.st["theme"], self.st["theme"])
             idx = self.cmb_qt_theme.count() - 1
         self.cmb_qt_theme.setCurrentIndex(idx)
-        form.addRow("Tema de LXQt/Qt:", self.cmb_qt_theme)
+        form.addRow("Estilo de widgets Qt:", self.cmb_qt_theme)
+        note_qt = QLabel("Wayfire solo dibuja el marco y la barra de título de las ventanas (se ajustan en «Ventanas»). "
+                         "Esto cambia el aspecto interior de las apps Qt: botones, menús, textos, selección e iconos.")
+        note_qt.setStyleSheet("color: #85858b;")
+        note_qt.setWordWrap(True)
+        form.addRow("", note_qt)
         lay.addWidget(box)
 
         box2 = QGroupBox("Iconos, fuente y fondo de pantalla")
@@ -2189,7 +2194,7 @@ class AppearanceWindow(QMainWindow):
         lay.setContentsMargins(14, 14, 14, 14)
         lay.setSpacing(12)
 
-        box = QGroupBox("Aplicaciones GTK (se sincronizan desde aquí, sin apps aparte)")
+        box = QGroupBox("Estilo de las aplicaciones GTK")
         form = QFormLayout(box)
         form.setSpacing(10)
         self.cmb_gtk_theme = QComboBox()
@@ -2217,8 +2222,10 @@ class AppearanceWindow(QMainWindow):
         self.chk_gtk_dark.setChecked(bool(self.st["gtk_dark"]))
         form.addRow("", self.chk_gtk_dark)
 
-        note = QLabel("Las apps GTK (y las que usen diálogos GTK) cogen el cambio al reiniciarse.\n"
-                      "Al cambiar el tema de iconos o la fuente aquí no hace falta tocar ninguna otra configuración.")
+        note = QLabel("Wayfire no decora por dentro las apps GTK: su tema, iconos, fuente y modo oscuro se ajustan aquí.\n"
+                      "Las apps GTK modernas (libadwaita, como Nautilus) dibujan su propia cabecera y no usan el marco de Wayfire; "
+                      "las demás ventanas (Qt, X11, etc.) sí llevan la decoración de Wayfire.\n"
+                      "Los cambios se aplican al reiniciar cada app GTK.")
         note.setStyleSheet("color: #85858b;")
         note.setWordWrap(True)
         form.addRow("", note)
