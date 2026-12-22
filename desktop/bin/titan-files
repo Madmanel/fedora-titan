@@ -1,14 +1,16 @@
 #!/usr/bin/python3
 """Archivos — gestor de archivos de Titan, inspirado en GNOME Files."""
+import json
 import os
 import shutil
+import subprocess
 import sys
 import time
 from datetime import datetime
 
 from PySide6.QtCore import (
     Qt, QDir, QModelIndex, QSize, QSettings, QSortFilterProxyModel, QStandardPaths, QUrl,
-    QRect, QRectF, QPointF, QEvent, QThreadPool, QRunnable, QObject, Signal,
+    QRect, QRectF, QPointF, QEvent, QThreadPool, QRunnable, QObject, Signal, QTimer,
 )
 from PySide6.QtGui import (
     QAction, QDesktopServices, QIcon, QKeySequence, QPainter, QPainterPath, QColor, QPen,
@@ -469,9 +471,33 @@ class FilesWindow(QMainWindow):
         self.sidebar.setFrameShape(QListWidget.NoFrame)
         self.sidebar.setSpacing(1)
         sl.addWidget(self.sidebar, 1)
+        self.devices_label = QLabel("Dispositivos")
+        self.devices_label.setStyleSheet(f"padding: 12px 14px 2px 14px; color: {dim}; font-size: 10pt;")
+        self.devices_label.setVisible(False)
+        sl.addWidget(self.devices_label)
+        self.devices = QListWidget()
+        self.devices.setIconSize(QSize(20, 20))
+        self.devices.setFrameShape(QListWidget.NoFrame)
+        self.devices.setSpacing(1)
+        self.devices.setVisible(False)
+        self.devices.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.devices.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.devices.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.devices.customContextMenuRequested.connect(self.device_menu)
+        sl.addWidget(self.devices)
         splitter.addWidget(side_wrap)
         self._build_places()
         self.sidebar.itemClicked.connect(self.place_clicked)
+        self.devices.itemClicked.connect(self.device_clicked)
+        self._devkey = None
+        self._mount_attempts = {}
+        self._unmounted = set()
+        self._refreshing = False
+        self.dev_timer = QTimer(self)
+        self.dev_timer.setInterval(2500)
+        self.dev_timer.timeout.connect(self.refresh_devices)
+        self.dev_timer.start()
+        QTimer.singleShot(150, self.refresh_devices)
 
         content_wrap = QWidget()
         cl = QVBoxLayout(content_wrap)
@@ -586,6 +612,195 @@ class FilesWindow(QMainWindow):
     def place_clicked(self, item):
         self.navigate(item.data(Qt.UserRole))
 
+    # ------------------------------- dispositivos USB / extraíbles
+    @staticmethod
+    def _lsblk_devices():
+        """Lista las particiones con sistema de archivos de unidades USB/extraíbles."""
+        try:
+            out = subprocess.run(
+                ["lsblk", "-J", "-b", "-o",
+                 "NAME,PATH,LABEL,VENDOR,MODEL,RM,TRAN,TYPE,FSTYPE,MOUNTPOINTS,SIZE"],
+                capture_output=True, text=True, timeout=5).stdout
+            data = json.loads(out or "{}")
+        except Exception:
+            return []
+        found = []
+
+        def walk(node, parent_rm=False, parent_tran=None, parent_label=""):
+            rm = bool(node.get("rm")) or parent_rm
+            tran = node.get("tran") or parent_tran
+            is_usb = rm or tran == "usb"
+            typ = node.get("type") or ""
+            fstype = node.get("fstype") or ""
+            children = node.get("children") or []
+            if typ in ("loop", "rom"):
+                return
+            mps = [m for m in (node.get("mountpoints") or []) if m]
+            pref = [m for m in mps if m.startswith(("/run/media/", "/media/", "/mnt/"))]
+            if pref:
+                mps = pref
+            if is_usb and typ in ("part", "disk") and fstype and fstype != "crypto_LUKS":
+                if not (typ == "disk" and children):
+                    label = (node.get("label") or "").strip()
+                    model = (node.get("model") or node.get("vendor") or parent_label or "").strip()
+                    found.append({
+                        "dev": node.get("path") or "",
+                        "name": label or model or node.get("name") or node.get("path") or "",
+                        "label": label,
+                        "fstype": fstype,
+                        "size": int(node.get("size") or 0),
+                        "mount": mps[0] if mps else "",
+                    })
+            for ch in children:
+                walk(ch, rm, tran, node.get("label") or node.get("model") or parent_label or "")
+        for n in data.get("blockdevices") or []:
+            walk(n)
+        return found
+
+    @staticmethod
+    def _udisks_mount(dev):
+        try:
+            r = subprocess.run(["udisksctl", "mount", "-b", dev],
+                               capture_output=True, text=True, timeout=15)
+            return r.stdout.strip() if r.returncode == 0 else None
+        except Exception:
+            return None
+
+    def refresh_devices(self, auto_mount=True):
+        if self._refreshing:
+            return
+        self._refreshing = True
+        try:
+            devs = self._lsblk_devices()
+            present = {d["dev"] for d in devs}
+            self._unmounted &= present
+            for k in list(self._mount_attempts):
+                if k not in present:
+                    self._mount_attempts.pop(k, None)
+            now = time.time()
+            changed = False
+            if auto_mount and shutil.which("udisksctl"):
+                for d in devs:
+                    dev = d["dev"]
+                    if d["mount"] or not dev or dev in self._unmounted:
+                        continue
+                    last, tries = self._mount_attempts.get(dev, (0.0, 0))
+                    if tries >= 3 or (last and now - last < 20 * tries):
+                        continue
+                    self._mount_attempts[dev] = (now, tries + 1)
+                    if self._udisks_mount(dev):
+                        self._mount_attempts.pop(dev, None)
+                        changed = True
+            if changed:
+                devs = self._lsblk_devices()
+            key = [(d["dev"], d["name"], d["mount"], d["fstype"]) for d in devs]
+            if key != self._devkey:
+                self._devkey = key
+                self._populate_devices(devs)
+            self._sync_device_selection()
+        finally:
+            self._refreshing = False
+
+    def _populate_devices(self, devs):
+        self.devices.clear()
+        has = bool(devs)
+        self.devices_label.setVisible(has)
+        self.devices.setVisible(has)
+        if not has:
+            self.devices.setMaximumHeight(0)
+            return
+        for d in devs:
+            mp = d["mount"]
+            it = QListWidgetItem(icon_for("drive-removable-media-usb", 20, "drive-removable-media"), d["name"])
+            it.setData(Qt.UserRole, mp or "")
+            it.setData(Qt.UserRole + 1, d["dev"])
+            it.setData(Qt.UserRole + 2, d["fstype"])
+            tip = f"{d['dev']} · {d['fstype']} · {human_size(d['size'])}"
+            if mp:
+                tip += f"\nMontado en {mp}"
+            elif d["dev"] in self._unmounted:
+                tip += "\nDesmontado"
+            it.setToolTip(tip)
+            if not mp:
+                it.setForeground(QColor("#98a3b8"))
+            it.setSizeHint(QSize(0, 36))
+            self.devices.addItem(it)
+        self.devices.setMaximumHeight(min(170, 10 + 38 * len(devs)))
+
+    def _sync_device_selection(self):
+        if not self.devices.isVisible():
+            return
+        cur = os.path.abspath(self.current_path) if self.current_path else ""
+        match = None
+        for i in range(self.devices.count()):
+            it = self.devices.item(i)
+            mp = it.data(Qt.UserRole) or ""
+            if mp and cur and (cur == mp or cur.startswith(mp.rstrip("/") + os.sep)):
+                match = it
+                break
+        self.devices.blockSignals(True)
+        self.devices.setCurrentItem(match)
+        self.devices.blockSignals(False)
+
+    def _mount_and_open(self, dev):
+        self._unmounted.discard(dev)
+        self._mount_attempts.pop(dev, None)
+        ok = self._udisks_mount(dev)
+        self._devkey = None
+        self.refresh_devices(auto_mount=False)
+        if not ok:
+            self.status.setText("No se pudo montar el dispositivo")
+            return
+        for i in range(self.devices.count()):
+            it = self.devices.item(i)
+            if it.data(Qt.UserRole + 1) == dev:
+                mp = it.data(Qt.UserRole) or ""
+                if mp and os.path.isdir(mp):
+                    self.navigate(mp)
+                break
+
+    def device_clicked(self, item):
+        dev = item.data(Qt.UserRole + 1) or ""
+        if not (item.data(Qt.UserRole) or "") and dev:
+            self._mount_and_open(dev)
+        else:
+            mp = item.data(Qt.UserRole) or ""
+            if mp and os.path.isdir(mp):
+                self.navigate(mp)
+
+    def unmount_device(self, dev, mp=""):
+        if dev in self._unmounted:
+            return
+        try:
+            r = subprocess.run(["udisksctl", "unmount", "-b", dev],
+                               capture_output=True, text=True, timeout=15)
+        except Exception:
+            r = None
+        if r is None or r.returncode != 0:
+            self.status.setText("No se pudo desmontar el dispositivo")
+            return
+        self._unmounted.add(dev)
+        if mp and os.path.abspath(self.current_path).startswith(os.path.abspath(mp)):
+            self.navigate(HOME)
+        self._devkey = None
+        self.refresh_devices(auto_mount=False)
+
+    def device_menu(self, pos):
+        item = self.devices.itemAt(pos)
+        if item is None:
+            return
+        dev = item.data(Qt.UserRole + 1) or ""
+        mp = item.data(Qt.UserRole) or ""
+        menu = QMenu(self)
+        if mp:
+            menu.addAction(theme_icon("folder-open", "folder-open"), "Abrir", lambda: self.navigate(mp))
+            menu.addAction(theme_icon("media-eject", "media-eject"), "Desmontar y expulsar",
+                           lambda: self.unmount_device(dev, mp))
+        else:
+            menu.addAction(theme_icon("drive-removable-media", "drive-removable-media"), "Montar",
+                           lambda: self._mount_and_open(dev))
+        menu.exec(self.devices.mapToGlobal(pos))
+
     # ------------------------------- navegación
     def navigate(self, path, record=True):
         path = os.path.abspath(os.path.expanduser(path))
@@ -620,6 +835,8 @@ class FilesWindow(QMainWindow):
             if os.path.normpath(it.data(Qt.UserRole)) == os.path.normpath(path):
                 self.sidebar.setCurrentItem(it)
                 break
+        if hasattr(self, "devices"):
+            self._sync_device_selection()
 
     def go_back(self):
         if self.history:

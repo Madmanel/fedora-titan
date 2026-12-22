@@ -35,6 +35,7 @@ Requires:       python3-gobject
 Requires:       dnf5daemon-server
 Requires:       flatpak
 Requires:       sddm
+Requires:       udisks2
 
 %description
 Escritorio Titan: shell Quickshell (panel, lanzador, widget nativo, notificaciones,
