@@ -1,6 +1,7 @@
 #!/usr/bin/python3
 """Monitor de procesos y rendimiento de Titan."""
 import os
+import pwd
 import shlex
 import shutil
 import signal
@@ -16,7 +17,7 @@ from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit,
     QPushButton, QTreeWidget, QTreeWidgetItem, QHeaderView, QFrame, QMessageBox,
     QComboBox, QAbstractItemView, QMenu, QDialog, QFormLayout, QDialogButtonBox,
-    QInputDialog,
+    QInputDialog, QTabWidget, QScrollArea, QGridLayout, QSizePolicy,
 )
 
 from titan_common import HOME, accent, fmt_duration, human_size, init_app, is_dark, theme_icon
@@ -145,6 +146,121 @@ class ProcItem(QTreeWidgetItem):
         return self.text(col).lower() < other.text(col).lower()
 
 
+def fmt_rate(v):
+    try:
+        v = float(v)
+    except Exception:
+        return "--"
+    for unit in ("B/s", "KiB/s", "MiB/s", "GiB/s"):
+        if abs(v) < 1024.0 or unit == "GiB/s":
+            return f"{v:.0f} {unit}" if unit == "B/s" else f"{v:.1f} {unit}"
+        v /= 1024.0
+    return f"{v:.1f} B/s"
+
+
+class ResourceGraph(QWidget):
+    """Gráfica de historial (60 muestras) dibujada con QPainter."""
+    def __init__(self, title, series, max_value=None, kind="pct", height=150, parent=None):
+        super().__init__(parent)
+        self.title = title
+        self.kind = kind
+        self.fixed_max = max_value
+        self.series = [{"name": s.get("name", ""), "color": QColor(s["color"]),
+                        "values": deque([0.0] * 60, maxlen=60)} for s in series]
+        self.dark = is_dark()
+        self.bg = QColor("#20232c" if self.dark else "#ffffff")
+        self.fg = QColor("#eef2fa" if self.dark else "#1d1d1f")
+        self.dim = QColor("#98a3b8" if self.dark else "#6f7785")
+        self.line = QColor("#2c3240" if self.dark else "#d9e1ec")
+        self.setMinimumHeight(height)
+        self.setMaximumHeight(height)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+
+    def add(self, idx, value):
+        if 0 <= idx < len(self.series):
+            self.series[idx]["values"].append(float(value))
+        self.update()
+
+    def _fmt(self, v):
+        return fmt_rate(v) if self.kind == "rate" else f"{v:.0f} %"
+
+    def paintEvent(self, event):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing, True)
+        r = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+        p.setPen(QPen(self.line, 1))
+        p.setBrush(self.bg)
+        p.drawRoundedRect(r, 12, 12)
+        f = p.font()
+        f.setPointSize(10)
+        p.setFont(f)
+        p.setPen(self.dim)
+        p.drawText(QRectF(14, 8, max(80, self.width() * 0.4), 20),
+                   Qt.AlignLeft | Qt.AlignVCenter, self.title)
+        # leyenda
+        x = self.width() - 14
+        f.setPointSize(9)
+        p.setFont(f)
+        fm = p.fontMetrics()
+        for se in reversed(self.series):
+            val = se["values"][-1] if se["values"] else 0.0
+            txt = (se["name"] + " " if se["name"] else "") + self._fmt(val)
+            tw = fm.horizontalAdvance(txt)
+            x -= tw
+            p.setPen(self.fg)
+            p.drawText(QRectF(x, 8, tw + 2, 20), Qt.AlignRight | Qt.AlignVCenter, txt)
+            x -= 14
+            p.setPen(Qt.NoPen)
+            p.setBrush(se["color"])
+            p.drawEllipse(QRectF(x, 14, 8, 8))
+            x -= 12
+        # área de la gráfica
+        gx, gy = 14.0, 34.0
+        gw = max(10.0, self.width() - 28.0)
+        gh = max(10.0, self.height() - 48.0)
+        p.setPen(QPen(QColor(self.line.red(), self.line.green(), self.line.blue(), 130), 1))
+        for i in range(1, 4):
+            y = int(gy + gh * i / 4.0)
+            p.drawLine(int(gx), y, int(gx + gw), y)
+        allvals = [v for se in self.series for v in se["values"]]
+        if self.fixed_max is not None:
+            top = float(self.fixed_max)
+        else:
+            top = max(allvals) if allvals else 1.0
+            top = max(top * 1.15, 1024.0 if self.kind == "rate" else 1.0)
+        step = gw / 59.0
+        for idx, se in enumerate(self.series):
+            vals = list(se["values"])
+            pts = []
+            for i, v in enumerate(vals):
+                px = gx + i * step
+                py = gy + gh - (max(0.0, min(v, top)) / top) * gh
+                pts.append((px, py))
+            if not pts:
+                continue
+            path = QPainterPath()
+            path.moveTo(pts[0][0], pts[0][1])
+            for px, py in pts[1:]:
+                path.lineTo(px, py)
+            if idx == 0:
+                fill = QPainterPath(path)
+                fill.lineTo(gx + gw, gy + gh)
+                fill.lineTo(gx, gy + gh)
+                fill.closeSubpath()
+                grad = QLinearGradient(0, gy, 0, gy + gh)
+                c1 = QColor(se["color"])
+                c1.setAlpha(70)
+                c2 = QColor(se["color"])
+                c2.setAlpha(6)
+                grad.setColorAt(0, c1)
+                grad.setColorAt(1, c2)
+                p.fillPath(fill, grad)
+            p.setPen(QPen(se["color"], 2))
+            p.setBrush(Qt.NoBrush)
+            p.drawPath(path)
+        p.end()
+
+
 class MonitorWindow(QMainWindow):
     def __init__(self):
         super().__init__()
@@ -171,7 +287,12 @@ class MonitorWindow(QMainWindow):
             f" border: 1px solid {line}; border-radius: 12px; outline: none; }}"
             f"QTreeWidget::item {{ padding: 3px 2px; }}"
             f"QTreeWidget::item:selected {{ background: {self.acc_name}; color: white; }}"
-            f"QHeaderView::section {{ background: {card}; color: {dim}; border: none; padding: 6px; }}")
+            f"QHeaderView::section {{ background: {card}; color: {dim}; border: none; padding: 6px; }}"
+            f"QTabWidget::pane {{ border: none; background: transparent; }}"
+            f"QTabBar::tab {{ background: transparent; color: {dim}; padding: 7px 16px; border: none; }}"
+            f"QTabBar::tab:selected {{ color: {fg}; border-bottom: 2px solid {self.acc_name}; }}"
+            f"QTabBar::tab:hover:!selected {{ color: {fg}; }}"
+            f"QScrollArea {{ background: transparent; border: none; }}")
 
         central = QWidget()
         self.setCentralWidget(central)
@@ -185,19 +306,31 @@ class MonitorWindow(QMainWindow):
         title.setFont(f)
         header.addWidget(title)
         header.addStretch(1)
+        self.btn_only_user = QPushButton("Solo mi usuario")
+        self.btn_only_user.setCheckable(True)
+        self.btn_only_user.setToolTip("Mostrar solo los procesos de tu usuario")
+        self.btn_only_user.toggled.connect(lambda *_: self.filter_rows())
+        header.addWidget(self.btn_only_user)
         self.search = QLineEdit()
         self.search.setPlaceholderText("Filtrar procesos…")
         self.search.setClearButtonEnabled(True)
-        self.search.setFixedWidth(220)
+        self.search.setFixedWidth(200)
         self.search.textChanged.connect(self.filter_rows)
         header.addWidget(self.search)
         self.cmb_interval = QComboBox()
-        for label, ms in (("1 s", 1000), ("2 s", 2000), ("5 s", 5000)):
+        for label, ms in (("0,5 s", 500), ("1 s", 1000), ("2 s", 2000), ("5 s", 5000), ("10 s", 10000)):
             self.cmb_interval.addItem(label, ms)
-        self.cmb_interval.setCurrentIndex(1)
+        self.cmb_interval.setCurrentIndex(2)
         self.cmb_interval.currentIndexChanged.connect(self.change_interval)
         header.addWidget(self.cmb_interval)
         root.addLayout(header)
+
+        self.tabs = QTabWidget()
+        self.tabs.setDocumentMode(True)
+        self.proc_tab = QWidget()
+        pv = QVBoxLayout(self.proc_tab)
+        pv.setContentsMargins(0, 8, 0, 0)
+        pv.setSpacing(10)
 
         cards = QHBoxLayout()
         cards.setSpacing(10)
@@ -207,7 +340,7 @@ class MonitorWindow(QMainWindow):
         self.card_sys = StatCard("Sistema", "#34d399", show_graph=False)
         for c in (self.card_cpu, self.card_ram, self.card_disk, self.card_sys):
             cards.addWidget(c, 1)
-        root.addLayout(cards)
+        pv.addLayout(cards)
 
         bar = QHBoxLayout()
         self.lbl_count = QLabel("")
@@ -217,19 +350,24 @@ class MonitorWindow(QMainWindow):
         self.lbl_hint = QLabel("Clic derecho sobre un proceso para ver acciones")
         self.lbl_hint.setStyleSheet(f"color: {dim};")
         bar.addWidget(self.lbl_hint)
+        self.btn_tree = QPushButton("Árbol")
+        self.btn_tree.setCheckable(True)
+        self.btn_tree.setToolTip("Mostrar los procesos en árbol (padre → hijos)")
+        self.btn_tree.toggled.connect(self.toggle_tree)
+        bar.addWidget(self.btn_tree)
         self.btn_pause = QPushButton("Pausar")
         self.btn_pause.setCheckable(True)
         self.btn_pause.setToolTip("Pausar o reanudar la actualización automática")
         self.btn_pause.toggled.connect(self.toggle_pause)
         bar.addWidget(self.btn_pause)
-        root.addLayout(bar)
+        pv.addLayout(bar)
 
         self.table = QTreeWidget()
-        self.table.setColumnCount(10)
+        self.table.setColumnCount(11)
         self.table.setHeaderLabels(["PID", "Proceso", "Usuario", "CPU %", "RAM %", "RAM", "Estado",
-                                    "Hilos", "Prioridad", "Tiempo CPU"])
+                                    "Hilos", "Prioridad", "Tiempo CPU", "PPID"])
         self.table.setAlternatingRowColors(True)
-        self.table.setRootIsDecorated(False)
+        self.table.setRootIsDecorated(True)
         self.table.setSortingEnabled(True)
         self.table.setSelectionMode(QAbstractItemView.SingleSelection)
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
@@ -237,11 +375,45 @@ class MonitorWindow(QMainWindow):
         self.table.customContextMenuRequested.connect(self.process_menu)
         self.table.itemDoubleClicked.connect(lambda *_: self.show_details())
         hdr = self.table.header()
-        for col in (0, 2, 3, 4, 5, 6, 7, 8, 9):
+        for col in (0, 2, 3, 4, 5, 6, 7, 8, 9, 10):
             hdr.setSectionResizeMode(col, QHeaderView.ResizeToContents)
         hdr.setSectionResizeMode(1, QHeaderView.Stretch)
         self.table.sortByColumn(3, Qt.DescendingOrder)
-        root.addWidget(self.table, 1)
+        pv.addWidget(self.table, 1)
+        self.tabs.addTab(self.proc_tab, "Procesos")
+        self.tabs.addTab(self._build_resources_tab(), "Recursos")
+        root.addWidget(self.tabs, 1)
+
+        # ---------------- estado guardado
+        self._username = pwd.getpwuid(os.getuid()).pw_name
+        self.tree_mode = str(self.settings.value("tree_mode", "false")).lower() in ("1", "true", "yes")
+        self.btn_tree.blockSignals(True)
+        self.btn_tree.setChecked(self.tree_mode)
+        self.btn_tree.blockSignals(False)
+        self.btn_only_user.blockSignals(True)
+        self.btn_only_user.setChecked(str(self.settings.value("only_user", "false")).lower() in ("1", "true", "yes"))
+        self.btn_only_user.blockSignals(False)
+        saved_iv = self.settings.value("interval_ms", None)
+        if saved_iv is not None:
+            try:
+                idx_iv = self.cmb_interval.findData(int(saved_iv))
+            except Exception:
+                idx_iv = -1
+            if idx_iv >= 0:
+                self.cmb_interval.blockSignals(True)
+                self.cmb_interval.setCurrentIndex(idx_iv)
+                self.cmb_interval.blockSignals(False)
+        saved_search = self.settings.value("search", "") or ""
+        if saved_search:
+            self.search.blockSignals(True)
+            self.search.setText(str(saved_search))
+            self.search.blockSignals(False)
+        header_state = self.settings.value("header_state")
+        if header_state:
+            try:
+                self.table.header().restoreState(header_state)
+            except Exception:
+                pass
 
         geo = self.settings.value("geometry")
         if geo:
@@ -250,7 +422,7 @@ class MonitorWindow(QMainWindow):
             except Exception:
                 pass
         self.cpu_history = deque([0.0] * 12, maxlen=12)
-        self.interval_ms = 2000
+        self.interval_ms = self.cmb_interval.currentData() or 2000
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.refresh)
         self.timer.start(self.interval_ms)
@@ -260,11 +432,104 @@ class MonitorWindow(QMainWindow):
                 p.cpu_percent(None)
             except Exception:
                 pass
+        self._init_resources()
         self.refresh()
+
+    # ---------------- recursos (gráficas)
+    def _build_resources_tab(self):
+        tab = QWidget()
+        outer = QVBoxLayout(tab)
+        outer.setContentsMargins(0, 8, 0, 0)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.NoFrame)
+        content = QWidget()
+        lay = QVBoxLayout(content)
+        lay.setContentsMargins(2, 2, 4, 2)
+        lay.setSpacing(10)
+        self.cpu_graph = ResourceGraph("CPU total", [{"name": "", "color": "#f4aa55"}], max_value=100.0, height=160)
+        lay.addWidget(self.cpu_graph)
+        self.core_graphs = []
+        ncpu = psutil.cpu_count(logical=True) or 1
+        cols = 4 if ncpu >= 4 else max(1, ncpu)
+        grid = QGridLayout()
+        grid.setSpacing(8)
+        palette = ["#f4aa55", "#60a5fa", "#a78bfa", "#34d399", "#f472b6", "#fb923c", "#22d3ee", "#e879f9"]
+        for i in range(ncpu):
+            g = ResourceGraph(f"Núcleo {i + 1}", [{"name": "", "color": palette[i % len(palette)]}],
+                              max_value=100.0, height=86)
+            self.core_graphs.append(g)
+            grid.addWidget(g, i // cols, i % cols)
+        lay.addLayout(grid)
+        self.mem_graph = ResourceGraph("Memoria", [{"name": "RAM", "color": "#60a5fa"},
+                                                    {"name": "Swap", "color": "#f59e0b"}],
+                                       max_value=100.0, height=150)
+        lay.addWidget(self.mem_graph)
+        self.net_graph = ResourceGraph("Red", [{"name": "Bajada", "color": "#34d399"},
+                                                {"name": "Subida", "color": "#60a5fa"}],
+                                       kind="rate", height=140)
+        lay.addWidget(self.net_graph)
+        self.disk_graph = ResourceGraph("Disco", [{"name": "Lectura", "color": "#a78bfa"},
+                                                    {"name": "Escritura", "color": "#f472b6"}],
+                                        kind="rate", height=140)
+        lay.addWidget(self.disk_graph)
+        lay.addStretch(1)
+        scroll.setWidget(content)
+        outer.addWidget(scroll)
+        return tab
+
+    def _init_resources(self):
+        self._prev_net = None
+        self._prev_disk = None
+        self._prev_res_t = time.time()
+        try:
+            psutil.cpu_percent(interval=None, percpu=True)
+        except Exception:
+            pass
+        try:
+            self._prev_net = psutil.net_io_counters()
+        except Exception:
+            pass
+        try:
+            self._prev_disk = psutil.disk_io_counters()
+        except Exception:
+            pass
+        self.res_timer = QTimer(self)
+        self.res_timer.timeout.connect(self.sample_resources)
+        self.res_timer.start(1000)
+
+    def sample_resources(self):
+        try:
+            percpu = psutil.cpu_percent(interval=None, percpu=True) or [0.0]
+            self.cpu_graph.add(0, sum(percpu) / max(1, len(percpu)))
+            for i, g in enumerate(self.core_graphs):
+                if i < len(percpu):
+                    g.add(0, percpu[i])
+            mem = psutil.virtual_memory()
+            swap = psutil.swap_memory()
+            self.mem_graph.add(0, mem.percent)
+            self.mem_graph.add(1, swap.percent)
+            now = time.time()
+            dt = max(0.2, now - (self._prev_res_t or now))
+            net = psutil.net_io_counters()
+            if self._prev_net is not None and net is not None:
+                self.net_graph.add(0, max(0.0, (net.bytes_recv - self._prev_net.bytes_recv) / dt))
+                self.net_graph.add(1, max(0.0, (net.bytes_sent - self._prev_net.bytes_sent) / dt))
+            self._prev_net = net
+            disk = psutil.disk_io_counters()
+            if self._prev_disk is not None and disk is not None:
+                self.disk_graph.add(0, max(0.0, (disk.read_bytes - self._prev_disk.read_bytes) / dt))
+                self.disk_graph.add(1, max(0.0, (disk.write_bytes - self._prev_disk.write_bytes) / dt))
+            self._prev_disk = disk
+            self._prev_res_t = now
+        except Exception:
+            pass
 
     def change_interval(self):
         self.interval_ms = self.cmb_interval.currentData() or 2000
-        self.timer.start(self.interval_ms)
+        if self.timer.isActive():
+            self.timer.start(self.interval_ms)
+        self.settings.setValue("interval_ms", self.interval_ms)
 
     def refresh(self):
         cpu_total = psutil.cpu_percent(interval=None)
@@ -302,10 +567,10 @@ class MonitorWindow(QMainWindow):
         self.card_sys.lbl_sub.setText(f"Carga {load} · {len(psutil.pids())} procesos")
 
         selected_pid = None
-        it = self.table.currentItem()
-        if it:
+        cur = self.table.currentItem()
+        if cur:
             try:
-                selected_pid = int(it.text(0))
+                selected_pid = int(cur.text(0))
             except Exception:
                 selected_pid = None
         scroll_pos = self.table.verticalScrollBar().value()
@@ -315,7 +580,8 @@ class MonitorWindow(QMainWindow):
         self.table.clear()
         rows = []
         for proc in psutil.process_iter(["pid", "name", "username", "cpu_percent", "memory_percent",
-                                         "memory_info", "status", "num_threads", "nice", "cpu_times"]):
+                                         "memory_info", "status", "num_threads", "nice", "cpu_times",
+                                         "ppid", "cmdline"]):
             try:
                 info = proc.info
                 pid = info["pid"]
@@ -332,40 +598,83 @@ class MonitorWindow(QMainWindow):
                 nice = int(nice) if nice is not None else 0
                 ct = info["cpu_times"]
                 cput = float(ct.user + ct.system) if ct is not None else 0.0
-                rows.append((pid, name, user, cpu, mp, rss, status_es, threads, nice, cput))
+                ppid = info["ppid"] or 0
+                cmd = " ".join(info["cmdline"] or [])
+                rows.append((pid, name, user, cpu, mp, rss, status_es, threads, nice, cput, ppid, cmd))
             except (psutil.NoSuchProcess, psutil.AccessDenied, Exception):
                 continue
-        for pid, name, user, cpu, mp, rss, status_es, threads, nice, cput in rows:
+        items = {}
+        ppids = {}
+        for pid, name, user, cpu, mp, rss, status_es, threads, nice, cput, ppid, cmd in rows:
             item = ProcItem(
                 [str(pid), name, user, f"{cpu:.1f}", f"{mp:.1f}", human_size(rss), status_es,
-                 str(threads), str(nice), fmt_cpu_time(cput)],
+                 str(threads), str(nice), fmt_cpu_time(cput), str(ppid)],
                 {0: float(pid), 3: float(cpu), 4: float(mp), 5: float(rss),
-                 7: float(threads), 8: float(nice), 9: float(cput)})
-            for col in (3, 4, 5, 7, 8, 9):
+                 7: float(threads), 8: float(nice), 9: float(cput), 10: float(ppid)})
+            for col in (3, 4, 5, 7, 8, 9, 10):
                 item.setTextAlignment(col, Qt.AlignRight | Qt.AlignVCenter)
             for col in range(10):
                 item.setToolTip(col, item.text(col))
+            item.setToolTip(1, (name + "\n" + cmd).strip())
             item.setData(0, Qt.UserRole, pid)
-            self.table.addTopLevelItem(item)
+            item.setData(0, Qt.UserRole + 1, cmd)
+            items[pid] = item
+            ppids[pid] = ppid
+        if getattr(self, "tree_mode", False):
+            for pid, item in items.items():
+                parent = items.get(ppids.get(pid))
+                if parent is not None and parent is not item:
+                    parent.addChild(item)
+                else:
+                    self.table.addTopLevelItem(item)
+        else:
+            for item in items.values():
+                self.table.addTopLevelItem(item)
         self.table.setSortingEnabled(True)
         self.table.sortByColumn(sort_col if sort_col >= 0 else 3,
                                 sort_order if sort_col >= 0 else Qt.DescendingOrder)
-        if selected_pid is not None:
-            for i in range(self.table.topLevelItemCount()):
-                cand = self.table.topLevelItem(i)
-                if cand.text(0) == str(selected_pid):
-                    self.table.setCurrentItem(cand)
-                    break
+        if getattr(self, "tree_mode", False):
+            self.table.expandAll()
+        if selected_pid is not None and selected_pid in items:
+            self.table.setCurrentItem(items[selected_pid])
         self.table.verticalScrollBar().setValue(scroll_pos)
         paused = " · en pausa" if not self.timer.isActive() else ""
         self.lbl_count.setText(f"{len(rows)} procesos · actualizado {time.strftime('%H:%M:%S')}{paused}")
         self.filter_rows()
 
-    def filter_rows(self):
+    def filter_rows(self, *_):
         q = (self.search.text() or "").strip().lower()
+        only_me = self.btn_only_user.isChecked() if hasattr(self, "btn_only_user") else False
+        me = getattr(self, "_username", "")
+
+        def matches(it):
+            if only_me and it.text(2) != me:
+                return False
+            if not q:
+                return True
+            cmd = str(it.data(0, Qt.UserRole + 1) or "")
+            hay = " ".join([it.text(0), it.text(1), it.text(2), it.text(6), cmd]).lower()
+            return q in hay
+
+        def apply(it):
+            own = matches(it)
+            child_ok = False
+            for i in range(it.childCount()):
+                if apply(it.child(i)):
+                    child_ok = True
+            visible = own or (getattr(self, "tree_mode", False) and child_ok)
+            it.setHidden(not visible)
+            if visible and child_ok:
+                it.setExpanded(True)
+            return visible
+
         for i in range(self.table.topLevelItemCount()):
-            it = self.table.topLevelItem(i)
-            it.setHidden(bool(q) and q not in it.text(1).lower() and q not in it.text(2).lower() and q != it.text(0))
+            apply(self.table.topLevelItem(i))
+
+    def toggle_tree(self, checked):
+        self.tree_mode = bool(checked)
+        self.settings.setValue("tree_mode", "true" if checked else "false")
+        self.refresh()
 
     def selected_pid(self):
         it = self.table.currentItem()
@@ -379,12 +688,15 @@ class MonitorWindow(QMainWindow):
     def toggle_pause(self, paused):
         if paused:
             self.timer.stop()
+            self.res_timer.stop()
             self.btn_pause.setText("Reanudar")
             self.lbl_hint.setText("Actualización en pausa · clic derecho sobre un proceso para acciones")
         else:
             self.timer.start(self.interval_ms)
+            self.res_timer.start(1000)
             self.btn_pause.setText("Pausar")
             self.lbl_hint.setText("Clic derecho sobre un proceso para ver acciones")
+            self.sample_resources()
             self.refresh()
 
     def show_details(self, pid=None, name=None):
@@ -609,6 +921,11 @@ class MonitorWindow(QMainWindow):
     def closeEvent(self, event):
         try:
             self.settings.setValue("geometry", self.saveGeometry())
+            self.settings.setValue("header_state", self.table.header().saveState())
+            self.settings.setValue("interval_ms", int(self.interval_ms))
+            self.settings.setValue("only_user", "true" if self.btn_only_user.isChecked() else "false")
+            self.settings.setValue("tree_mode", "true" if self.tree_mode else "false")
+            self.settings.setValue("search", self.search.text())
         except Exception:
             pass
         super().closeEvent(event)
