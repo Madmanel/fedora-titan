@@ -1,17 +1,22 @@
 #!/usr/bin/python3
 """Monitor de procesos y rendimiento de Titan."""
 import os
+import shlex
+import shutil
+import signal
+import subprocess
 import sys
 import time
 from collections import deque
 
 import psutil
-from PySide6.QtCore import Qt, QTimer, QSize, QRectF
+from PySide6.QtCore import Qt, QTimer, QSize, QRectF, QSettings
 from PySide6.QtGui import QAction, QColor, QPainter, QPen, QLinearGradient, QPainterPath, QFont
 from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit,
     QPushButton, QTreeWidget, QTreeWidgetItem, QHeaderView, QFrame, QMessageBox,
-    QComboBox, QAbstractItemView,
+    QComboBox, QAbstractItemView, QMenu, QDialog, QFormLayout, QDialogButtonBox,
+    QInputDialog,
 )
 
 from titan_common import HOME, accent, fmt_duration, human_size, init_app, is_dark, theme_icon
@@ -102,9 +107,48 @@ class StatCard(QFrame):
             lay.addWidget(self.spark)
 
 
+STATUS_ES = {
+    "running": "Ejecutándose", "sleeping": "Durmiendo", "disk-sleep": "Durmiendo (E/S)",
+    "idle": "Inactivo", "stopped": "Detenido", "tracing-stop": "Depurando",
+    "zombie": "Zombi", "dead": "Terminado", "waking": "Despertando",
+    "wakekill": "Despertando", "parked": "Aparcado",
+}
+
+
+def fmt_cpu_time(sec):
+    try:
+        sec = float(sec)
+    except Exception:
+        return "--"
+    m, s2 = divmod(int(sec), 60)
+    h, m = divmod(m, 60)
+    if h:
+        return f"{h}:{m:02d}:{s2:02d}"
+    return f"{m}:{s2:02d}"
+
+
+class ProcItem(QTreeWidgetItem):
+    """Fila de proceso que ordena numéricamente las columnas que lo necesitan."""
+    def __init__(self, texts, nums):
+        super().__init__(texts)
+        self._nums = nums
+
+    def __lt__(self, other):
+        try:
+            col = self.treeWidget().sortColumn() if self.treeWidget() is not None else 0
+        except Exception:
+            col = 0
+        a = self._nums.get(col)
+        b = other._nums.get(col) if isinstance(other, ProcItem) else None
+        if a is not None and b is not None:
+            return a < b
+        return self.text(col).lower() < other.text(col).lower()
+
+
 class MonitorWindow(QMainWindow):
     def __init__(self):
         super().__init__()
+        self.settings = QSettings("Titan", "Monitor")
         self.setWindowTitle("Monitor de procesos")
         self.setWindowIcon(theme_icon("titan-monitor", "utilities-system-monitor"))
         self.resize(1050, 700)
@@ -170,36 +214,41 @@ class MonitorWindow(QMainWindow):
         self.lbl_count.setStyleSheet(f"color: {dim};")
         bar.addWidget(self.lbl_count)
         bar.addStretch(1)
-        self.btn_details = QPushButton("Detalles")
-        self.btn_details.clicked.connect(self.show_details)
-        bar.addWidget(self.btn_details)
-        self.btn_term = QPushButton("Finalizar")
-        self.btn_term.clicked.connect(lambda: self.signal_process(False))
-        bar.addWidget(self.btn_term)
-        self.btn_kill = QPushButton("Forzar cierre")
-        self.btn_kill.clicked.connect(lambda: self.signal_process(True))
-        bar.addWidget(self.btn_kill)
+        self.lbl_hint = QLabel("Clic derecho sobre un proceso para ver acciones")
+        self.lbl_hint.setStyleSheet(f"color: {dim};")
+        bar.addWidget(self.lbl_hint)
+        self.btn_pause = QPushButton("Pausar")
+        self.btn_pause.setCheckable(True)
+        self.btn_pause.setToolTip("Pausar o reanudar la actualización automática")
+        self.btn_pause.toggled.connect(self.toggle_pause)
+        bar.addWidget(self.btn_pause)
         root.addLayout(bar)
 
         self.table = QTreeWidget()
-        self.table.setColumnCount(7)
-        self.table.setHeaderLabels(["PID", "Proceso", "Usuario", "CPU %", "RAM %", "RAM", "Estado"])
+        self.table.setColumnCount(10)
+        self.table.setHeaderLabels(["PID", "Proceso", "Usuario", "CPU %", "RAM %", "RAM", "Estado",
+                                    "Hilos", "Prioridad", "Tiempo CPU"])
         self.table.setAlternatingRowColors(True)
         self.table.setRootIsDecorated(False)
         self.table.setSortingEnabled(True)
         self.table.setSelectionMode(QAbstractItemView.SingleSelection)
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.table.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.table.customContextMenuRequested.connect(self.process_menu)
         self.table.itemDoubleClicked.connect(lambda *_: self.show_details())
         hdr = self.table.header()
-        hdr.setSectionResizeMode(0, QHeaderView.ResizeToContents)
+        for col in (0, 2, 3, 4, 5, 6, 7, 8, 9):
+            hdr.setSectionResizeMode(col, QHeaderView.ResizeToContents)
         hdr.setSectionResizeMode(1, QHeaderView.Stretch)
-        hdr.setSectionResizeMode(2, QHeaderView.ResizeToContents)
-        hdr.setSectionResizeMode(3, QHeaderView.ResizeToContents)
-        hdr.setSectionResizeMode(4, QHeaderView.ResizeToContents)
-        hdr.setSectionResizeMode(5, QHeaderView.ResizeToContents)
-        hdr.setSectionResizeMode(6, QHeaderView.ResizeToContents)
+        self.table.sortByColumn(3, Qt.DescendingOrder)
         root.addWidget(self.table, 1)
 
+        geo = self.settings.value("geometry")
+        if geo:
+            try:
+                self.restoreGeometry(geo)
+            except Exception:
+                pass
         self.cpu_history = deque([0.0] * 12, maxlen=12)
         self.interval_ms = 2000
         self.timer = QTimer(self)
@@ -259,12 +308,14 @@ class MonitorWindow(QMainWindow):
                 selected_pid = int(it.text(0))
             except Exception:
                 selected_pid = None
+        scroll_pos = self.table.verticalScrollBar().value()
         sort_col = self.table.sortColumn()
         sort_order = self.table.header().sortIndicatorOrder()
         self.table.setSortingEnabled(False)
         self.table.clear()
         rows = []
-        for proc in psutil.process_iter(["pid", "name", "username", "cpu_percent", "memory_percent", "memory_info", "status"]):
+        for proc in psutil.process_iter(["pid", "name", "username", "cpu_percent", "memory_percent",
+                                         "memory_info", "status", "num_threads", "nice", "cpu_times"]):
             try:
                 info = proc.info
                 pid = info["pid"]
@@ -272,23 +323,42 @@ class MonitorWindow(QMainWindow):
                 user = info["username"] or ""
                 cpu = info["cpu_percent"] or 0.0
                 mp = info["memory_percent"] or 0.0
-                rss = info["memory_info"].rss if info["memory_info"] else 0
+                mi = info["memory_info"]
+                rss = mi.rss if mi else 0
                 status = info["status"] or ""
-                rows.append((pid, name, user, cpu, mp, rss, status))
+                status_es = STATUS_ES.get(status, status or "--")
+                threads = info["num_threads"] or 0
+                nice = info["nice"]
+                nice = int(nice) if nice is not None else 0
+                ct = info["cpu_times"]
+                cput = float(ct.user + ct.system) if ct is not None else 0.0
+                rows.append((pid, name, user, cpu, mp, rss, status_es, threads, nice, cput))
             except (psutil.NoSuchProcess, psutil.AccessDenied, Exception):
                 continue
-        for pid, name, user, cpu, mp, rss, status in rows:
-            item = QTreeWidgetItem([str(pid), name, user, f"{cpu:.1f}", f"{mp:.1f}", human_size(rss), status])
-            item.setTextAlignment(3, Qt.AlignRight | Qt.AlignVCenter)
-            item.setTextAlignment(4, Qt.AlignRight | Qt.AlignVCenter)
-            item.setTextAlignment(5, Qt.AlignRight | Qt.AlignVCenter)
+        for pid, name, user, cpu, mp, rss, status_es, threads, nice, cput in rows:
+            item = ProcItem(
+                [str(pid), name, user, f"{cpu:.1f}", f"{mp:.1f}", human_size(rss), status_es,
+                 str(threads), str(nice), fmt_cpu_time(cput)],
+                {0: float(pid), 3: float(cpu), 4: float(mp), 5: float(rss),
+                 7: float(threads), 8: float(nice), 9: float(cput)})
+            for col in (3, 4, 5, 7, 8, 9):
+                item.setTextAlignment(col, Qt.AlignRight | Qt.AlignVCenter)
+            for col in range(10):
+                item.setToolTip(col, item.text(col))
             item.setData(0, Qt.UserRole, pid)
             self.table.addTopLevelItem(item)
-            if selected_pid == pid:
-                self.table.setCurrentItem(item)
         self.table.setSortingEnabled(True)
-        self.table.sortByColumn(sort_col if sort_col >= 0 else 3, sort_order)
-        self.lbl_count.setText(f"{len(rows)} procesos · actualizado {time.strftime('%H:%M:%S')}")
+        self.table.sortByColumn(sort_col if sort_col >= 0 else 3,
+                                sort_order if sort_col >= 0 else Qt.DescendingOrder)
+        if selected_pid is not None:
+            for i in range(self.table.topLevelItemCount()):
+                cand = self.table.topLevelItem(i)
+                if cand.text(0) == str(selected_pid):
+                    self.table.setCurrentItem(cand)
+                    break
+        self.table.verticalScrollBar().setValue(scroll_pos)
+        paused = " · en pausa" if not self.timer.isActive() else ""
+        self.lbl_count.setText(f"{len(rows)} procesos · actualizado {time.strftime('%H:%M:%S')}{paused}")
         self.filter_rows()
 
     def filter_rows(self):
@@ -306,50 +376,242 @@ class MonitorWindow(QMainWindow):
         except Exception:
             return None, None
 
-    def show_details(self):
-        pid, name = self.selected_pid()
+    def toggle_pause(self, paused):
+        if paused:
+            self.timer.stop()
+            self.btn_pause.setText("Reanudar")
+            self.lbl_hint.setText("Actualización en pausa · clic derecho sobre un proceso para acciones")
+        else:
+            self.timer.start(self.interval_ms)
+            self.btn_pause.setText("Pausar")
+            self.lbl_hint.setText("Clic derecho sobre un proceso para ver acciones")
+            self.refresh()
+
+    def show_details(self, pid=None, name=None):
+        if pid is None:
+            pid, name = self.selected_pid()
         if pid is None:
             return
         try:
             p = psutil.Process(pid)
             with p.oneshot():
-                cmd = " ".join(p.cmdline()) or name
-                info = [
-                    f"<b>{name}</b> (PID {pid})",
-                    "",
-                    f"Usuario: {p.username()}",
-                    f"Estado: {p.status()}",
-                    f"CPU: {p.cpu_percent(interval=None):.1f} %",
-                    f"Memoria: {human_size(p.memory_info().rss)} ({p.memory_percent():.1f} %)",
-                    f"Inicio: {time.strftime('%d/%m/%Y %H:%M:%S', time.localtime(p.create_time()))}",
-                    f"Ejecutable: {p.exe() if p.exe() else '--'}",
-                    f"Comando: {cmd}",
+                cmd = " ".join(p.cmdline()) or name or "?"
+                try:
+                    cwd = p.cwd()
+                except Exception:
+                    cwd = "--"
+                try:
+                    exe = p.exe() or "--"
+                except Exception:
+                    exe = "--"
+                ct = p.cpu_times()
+                rows = [
+                    ("Nombre", name or p.name() or "?"),
+                    ("PID", str(pid)),
+                    ("PPID", str(p.ppid())),
+                    ("Usuario", str(p.username())),
+                    ("Estado", STATUS_ES.get(p.status(), p.status())),
+                    ("Hilos", str(p.num_threads())),
+                    ("Prioridad (nice)", str(p.nice())),
+                    ("CPU", f"{p.cpu_percent(interval=None):.1f} %"),
+                    ("Tiempo de CPU", fmt_cpu_time(float(ct.user + ct.system))),
+                    ("Memoria", f"{human_size(p.memory_info().rss)} ({p.memory_percent():.1f} %)"),
+                    ("Memoria virtual", human_size(p.memory_info().vms)),
+                    ("Inicio", time.strftime("%d/%m/%Y %H:%M:%S", time.localtime(p.create_time()))),
+                    ("Ejecutable", exe),
+                    ("Directorio", cwd),
+                    ("Comando", cmd),
                 ]
-            QMessageBox.information(self, "Detalles del proceso", "\n".join(info))
+            dlg = QDialog(self)
+            dlg.setWindowTitle("Detalles del proceso")
+            dlg.setMinimumWidth(520)
+            lay = QVBoxLayout(dlg)
+            lay.setContentsMargins(18, 16, 18, 14)
+            form = QFormLayout()
+            form.setSpacing(8)
+            for label, value in rows:
+                vl = QLabel(str(value))
+                vl.setTextInteractionFlags(Qt.TextSelectableByMouse)
+                vl.setWordWrap(True)
+                form.addRow(label + ":", vl)
+            lay.addLayout(form)
+            btns = QDialogButtonBox(QDialogButtonBox.Close)
+            btns.button(QDialogButtonBox.Close).setText("Cerrar")
+            btns.rejected.connect(dlg.reject)
+            btns.accepted.connect(dlg.accept)
+            lay.addWidget(btns)
+            dlg.exec()
         except Exception as e:
             QMessageBox.warning(self, "Detalles", str(e))
 
-    def signal_process(self, force):
-        pid, name = self.selected_pid()
+    def _check_target(self, pid, name, action):
         if pid is None:
-            return
+            return False
         if pid == os.getpid():
             QMessageBox.information(self, "Monitor", "Ese proceso es el propio monitor.")
-            return
+            return False
+        if pid <= 1:
+            r = QMessageBox.question(
+                self, action,
+                f"«{name}» (PID {pid}) es un proceso del sistema crítico.\n¿Seguro que quieres {action.lower()}?",
+                QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
+            if r != QMessageBox.Yes:
+                return False
+        return True
+
+    def signal_process(self, force, pid=None, name=None, tree=False):
+        if pid is None:
+            pid, name = self.selected_pid()
         action = "Forzar cierre" if force else "Finalizar"
-        if QMessageBox.question(self, action, f"¿{action} «{name}» (PID {pid})?") != QMessageBox.Yes:
+        if tree:
+            action += " árbol"
+        if not self._check_target(pid, name, action):
+            return
+        if tree:
+            msg = f"¿{action} «{name}» (PID {pid}) y todos sus procesos hijos?"
+        else:
+            msg = f"¿{action} «{name}» (PID {pid})?"
+        if QMessageBox.question(self, action, msg) != QMessageBox.Yes:
             return
         try:
-            p = psutil.Process(pid)
-            if force:
-                p.kill()
-            else:
-                p.terminate()
+            root = psutil.Process(pid)
+            targets = [root]
+            if tree:
+                try:
+                    targets += root.children(recursive=True)
+                except Exception:
+                    pass
+            for proc in (reversed(targets) if tree else targets):
+                try:
+                    if force:
+                        proc.kill()
+                    else:
+                        proc.terminate()
+                except psutil.NoSuchProcess:
+                    pass
         except psutil.AccessDenied:
             QMessageBox.warning(self, action, "No hay permisos suficientes para ese proceso.")
         except Exception as e:
             QMessageBox.warning(self, action, str(e))
         QTimer.singleShot(300, self.refresh)
+
+    def pause_process(self, pid, name, resume=False):
+        if pid is None:
+            return
+        if pid == os.getpid() or pid <= 1:
+            self._check_target(pid, name, "Reanudar" if resume else "Pausar")
+            return
+        try:
+            pr = psutil.Process(pid)
+            pr.send_signal(signal.SIGCONT if resume else signal.SIGSTOP)
+        except psutil.AccessDenied:
+            QMessageBox.warning(self, "Pausar", "No hay permisos suficientes para ese proceso.")
+        except Exception as e:
+            QMessageBox.warning(self, "Pausar", str(e))
+        QTimer.singleShot(200, self.refresh)
+
+    def change_priority(self, pid, name):
+        if pid is None:
+            return
+        try:
+            pr = psutil.Process(pid)
+            cur = pr.nice()
+            val, ok = QInputDialog.getInt(
+                self, "Cambiar prioridad",
+                f"Prioridad nice para «{name}» (PID {pid}):\n-20 = máxima, 19 = mínima",
+                cur, -20, 19, 1)
+            if not ok or val == cur:
+                return
+            pr.nice(val)
+        except psutil.AccessDenied:
+            QMessageBox.warning(self, "Prioridad",
+                                "No hay permisos para cambiar la prioridad de ese proceso.\n"
+                                "Sin privilegios solo se puede aumentar el valor nice.")
+        except Exception as e:
+            QMessageBox.warning(self, "Prioridad", str(e))
+        QTimer.singleShot(150, self.refresh)
+
+    def copy_pid(self, pid):
+        if pid is not None:
+            QApplication.clipboard().setText(str(pid))
+            self.lbl_count.setText(f"PID {pid} copiado al portapapeles")
+
+    def copy_command(self, pid):
+        if pid is None:
+            return
+        try:
+            cmd = shlex.join(psutil.Process(pid).cmdline())
+        except Exception:
+            cmd = ""
+        if cmd:
+            QApplication.clipboard().setText(cmd)
+            self.lbl_count.setText("Comando copiado al portapapeles")
+
+    def open_exe_folder(self, pid):
+        if pid is None:
+            return
+        try:
+            exe = psutil.Process(pid).exe()
+        except Exception:
+            exe = ""
+        folder = os.path.dirname(exe) if exe else ""
+        if not folder or not os.path.isdir(folder):
+            QMessageBox.information(self, "Abrir carpeta", "No se pudo localizar el ejecutable del proceso.")
+            return
+        binp = shutil.which("titan-files") or os.path.join(HOME, ".local/share/qt-desktop/bin/titan-files")
+        try:
+            subprocess.Popen([binp, folder], start_new_session=True,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except Exception as e:
+            QMessageBox.warning(self, "Abrir carpeta", str(e))
+
+    def process_menu(self, pos):
+        item = self.table.itemAt(pos)
+        if item is None:
+            return
+        self.table.setCurrentItem(item)
+        pid, name = self.selected_pid()
+        if pid is None:
+            return
+        menu = QMenu(self)
+        menu.addAction(theme_icon("dialog-information", "help-about"), "Detalles",
+                       lambda: self.show_details(pid, name))
+        menu.addSeparator()
+        menu.addAction(theme_icon("process-stop", "process-stop"), "Finalizar",
+                       lambda: self.signal_process(False, pid, name))
+        menu.addAction(theme_icon("window-close", "window-close"), "Forzar cierre",
+                       lambda: self.signal_process(True, pid, name))
+        menu.addAction(theme_icon("window-close", "window-close"), "Finalizar árbol (con hijos)",
+                       lambda: self.signal_process(True, pid, name, tree=True))
+        menu.addSeparator()
+        stopped = False
+        try:
+            stopped = psutil.Process(pid).status() == psutil.STATUS_STOPPED
+        except Exception:
+            pass
+        if stopped:
+            menu.addAction(theme_icon("media-playback-start", "media-playback-start"), "Reanudar proceso",
+                           lambda: self.pause_process(pid, name, True))
+        else:
+            menu.addAction(theme_icon("media-playback-pause", "media-playback-pause"), "Pausar proceso",
+                           lambda: self.pause_process(pid, name, False))
+        menu.addAction(theme_icon("preferences-system", "preferences-system"), "Cambiar prioridad (nice)…",
+                       lambda: self.change_priority(pid, name))
+        menu.addSeparator()
+        menu.addAction(theme_icon("edit-copy", "edit-copy"), f"Copiar PID ({pid})",
+                       lambda: self.copy_pid(pid))
+        menu.addAction(theme_icon("edit-copy", "edit-copy"), "Copiar comando",
+                       lambda: self.copy_command(pid))
+        menu.addAction(theme_icon("folder-open", "folder-open"), "Abrir carpeta del ejecutable",
+                       lambda: self.open_exe_folder(pid))
+        menu.exec(self.table.viewport().mapToGlobal(pos))
+
+    def closeEvent(self, event):
+        try:
+            self.settings.setValue("geometry", self.saveGeometry())
+        except Exception:
+            pass
+        super().closeEvent(event)
 
 
 def main():
