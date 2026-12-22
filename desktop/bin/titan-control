@@ -875,7 +875,7 @@ class AppearanceWindow(QMainWindow):
         f = QFont(); f.setPointSize(19)
         title.setFont(f)
         titlebox.addWidget(title)
-        sub = QLabel("Ajustes del escritorio: apariencia, panel, widget, menú de aplicaciones, ventanas, Wayfire, GTK y sistema.")
+        sub = QLabel("Ajustes del escritorio: apariencia, panel, widget, menú de aplicaciones, ventanas, GTK y sistema.")
         sub.setStyleSheet("color: #85858b;")
         titlebox.addWidget(sub)
         header.addLayout(titlebox, 1)
@@ -910,7 +910,6 @@ class AppearanceWindow(QMainWindow):
             ("Widget de escritorio", "utilities-system-monitor", self.build_tab_widget()),
             ("Menú de aplicaciones", "applications-other", self.build_tab_menu()),
             ("Ventanas", "preferences-system-windows", self.build_tab_windows()),
-            ("Wayfire", "video-display", self.build_tab_wayfire()),
             ("Aplicaciones GTK", "applications-graphics", self.build_tab_gtk()),
             ("Sistema", "computer", self.build_page_system()),
         ]
@@ -1038,14 +1037,13 @@ class AppearanceWindow(QMainWindow):
              ["widget", "conky", "reloj", "fecha", "hora", "metricas", "cpu", "ram", "colores"], 3),
             ("Menú de aplicaciones", "Categorías, aplicaciones visibles y organización del menú.", "applications-other",
              ["menu", "categorias", "aplicaciones", "ocultar", "mover"], 4),
-            ("Ventanas", "Colores de las barras de título de las ventanas.", "preferences-system-windows",
-             ["ventanas", "titulo", "barras", "bordes"], 5),
-            ("Wayfire", "Decoración, efectos, esquinas, rejilla, animaciones y plugins de Wayfire.", "video-display",
-             ["wayfire", "plugins", "efectos", "animaciones", "wobbly", "grid", "esquinas", "decoracion", "rejilla", "teselado"], 6),
+            ("Ventanas y decoración", "Decoración, barra de título, colores, esquinas, sombras, movimiento, teselado y efectos.", "preferences-system-windows",
+             ["ventanas", "decoracion", "titulo", "barras", "bordes", "wayfire", "esquinas", "sombras", "efectos", "animaciones",
+              "wobbly", "grid", "rejilla", "teselado", "mover", "redimensionar"], 5),
             ("Aplicaciones GTK", "Tema, iconos, fuente y variante oscura para apps GTK.", "applications-graphics",
-             ["gtk", "tema", "iconos", "fuente", "oscuro"], 7),
+             ["gtk", "tema", "iconos", "fuente", "oscuro"], 6),
             ("Sistema", "Información del equipo, del escritorio y versiones.", "computer",
-             ["sistema", "informacion", "acerca", "version", "kernel", "equipo"], 8),
+             ["sistema", "informacion", "acerca", "version", "kernel", "equipo"], 7),
         ]
         self._grid_settings = grid
         for i, (name, desc, icon, keys, page) in enumerate(modules):
@@ -1097,8 +1095,8 @@ class AppearanceWindow(QMainWindow):
             any_visible = any_visible or vis
         self.lbl_no_results.setVisible(bool(q) and not any_visible)
         if self._home_settings_title is not None:
-            settings_any = any(vis for w, _ in self._searchables[:8] for vis in [not w.isHidden()])
-            apps_any = any(vis for w, _ in self._searchables[8:] for vis in [not w.isHidden()])
+            settings_any = any(vis for w, _ in self._searchables[:7] for vis in [not w.isHidden()])
+            apps_any = any(vis for w, _ in self._searchables[7:] for vis in [not w.isHidden()])
             self._home_settings_title.setVisible((not q) or settings_any)
             self._home_apps_title.setVisible((not q) or apps_any)
         if q and self.stack.currentIndex() != 0:
@@ -1917,25 +1915,96 @@ class AppearanceWindow(QMainWindow):
         w = QWidget()
         lay = QVBoxLayout(w)
         lay.setContentsMargins(14, 14, 14, 14)
-        lay.setSpacing(12)
+        lay.setSpacing(10)
+        head = QLabel("Ventanas y decoración (Wayfire): todo lo relativo a las ventanas está aquí. "
+                      "Se guarda en ~/.config/wayfire.ini y Wayfire lo aplica al momento.")
+        head.setStyleSheet("color: #6f7680;")
+        head.setWordWrap(True)
+        lay.addWidget(head)
 
-        box = QGroupBox("Barras de título (Titan y Qt Shell)")
-        form = QFormLayout(box)
-        form.setSpacing(10)
-        self.btn_title_active = ColorButton(self.st["title_active_top"], "Barra de título activa")
-        self.btn_title_inactive = ColorButton(self.st["title_inactive_top"], "Barra de título inactiva")
-        self.btn_title_text = ColorButton(self.st["title_text_active"], "Texto del título activo")
-        form.addRow("Barra de título activa:", self.btn_title_active)
-        form.addRow("Barra de título inactiva:", self.btn_title_inactive)
-        form.addRow("Texto del título activo:", self.btn_title_text)
-        note = QLabel("Se aplica al momento a las ventanas sin barra propia (la mayoría de las Qt).\n"
-                      "En modo oscuro se usan colores oscuros fijos; estos vuelven con el modo claro.")
-        note.setStyleSheet("color: #85858b;")
-        note.setWordWrap(True)
-        form.addRow("", note)
-        lay.addWidget(box)
-        lay.addStretch(1)
+        conf = self._wf_read_conf()
+        active_plugins = conf.get("core", {}).get("plugins", "").split()
+        self.wf_widgets = []
+        self.wf_plugin_checks = {}
+        titles = {pl: t for pl, t, d in WF_PLUGINS}
+
+        tabs = QTabWidget()
+        tabs.setDocumentMode(True)
+        groups = [
+            ("Decoración", ["decoration", "rounded-corners"]),
+            ("Mover y redimensionar", ["move", "resize"]),
+            ("Teselado", ["simple-tile"]),
+            ("Efectos", ["animate", "wobbly", "grid"]),
+        ]
+        for tab_title, plugins in groups:
+            page = QWidget()
+            pv = QVBoxLayout(page)
+            pv.setContentsMargins(10, 10, 10, 10)
+            pv.setSpacing(10)
+            for plugin in plugins:
+                meta = self._wf_meta(plugin)
+                if not meta:
+                    continue
+                title = "Decoración de ventanas" if plugin == "decoration" else titles.get(plugin, meta["title"])
+                box = QGroupBox(title)
+                bl = QVBoxLayout(box)
+                bl.setSpacing(8)
+                if plugin != "decoration":
+                    chk = QCheckBox(f"Plugin activo («{plugin}»)")
+                    chk.setChecked((plugin in active_plugins) if active_plugins else True)
+                    chk.setToolTip("Añade o quita el plugin de la lista [core] plugins de wayfire.ini")
+                    self.wf_plugin_checks[plugin] = chk
+                    bl.addWidget(chk)
+                form = QFormLayout()
+                form.setSpacing(8)
+                for opt in meta["options"]:
+                    cur = conf.get(plugin, {}).get(opt["name"], opt["default"])
+                    widget = self._wf_make_widget(plugin, opt, cur)
+                    label_es = WF_LABELS.get(f"{plugin}.{opt['name']}", opt["short"])
+                    widget.setToolTip(label_es)
+                    form.addRow(label_es + ":", widget)
+                    self.wf_widgets.append({"plugin": plugin, "option": opt["name"],
+                                            "type": opt["type"], "widget": widget})
+                bl.addLayout(form)
+                pv.addWidget(box)
+            pv.addStretch(1)
+            scroll = QScrollArea()
+            scroll.setWidgetResizable(True)
+            scroll.setFrameShape(QFrame.NoFrame)
+            scroll.setWidget(page)
+            tabs.addTab(scroll, tab_title)
+        lay.addWidget(tabs, 1)
+        self._sync_title_colors_from_wf_widgets()
         return w
+
+    def _wf_decoration_widget(self, option):
+        for it in getattr(self, "wf_widgets", []):
+            if it["plugin"] == "decoration" and it["option"] == option and it["type"] == "color":
+                return it["widget"]
+        return None
+
+    def _sync_title_colors_from_wf_widgets(self):
+        """Mantiene theme.json/labwc en sintonía con los colores de decoración de Wayfire."""
+        w_act = self._wf_decoration_widget("active_color")
+        w_inact = self._wf_decoration_widget("inactive_color")
+        w_txt = self._wf_decoration_widget("font_color")
+        if w_act is not None:
+            self.st["title_active_top"] = w_act.color().name()
+            self.st["title_active_bottom"] = w_act.color().name()
+        if w_inact is not None:
+            self.st["title_inactive_top"] = w_inact.color().name()
+            self.st["title_inactive_bottom"] = w_inact.color().name()
+        if w_txt is not None:
+            self.st["title_text_active"] = w_txt.color().name()
+            self.st["title_text_inactive"] = QColor("#6e6e73").name()
+
+    def _set_wf_decoration_color(self, option, color):
+        w = self._wf_decoration_widget(option)
+        if w is not None:
+            try:
+                w.set_color(QColor(color))
+            except Exception:
+                pass
 
     # ------------------------------------------------------ Wayfire
     def _wf_read_conf(self):
@@ -2096,87 +2165,6 @@ class AppearanceWindow(QMainWindow):
             return self._wf_format_color(w.color())
         return w.text().strip()
 
-    def build_tab_wayfire(self):
-        w = QWidget()
-        lay = QVBoxLayout(w)
-        lay.setContentsMargins(14, 14, 14, 14)
-        lay.setSpacing(10)
-        head = QLabel("Configuración de Wayfire: se guarda en ~/.config/wayfire.ini y Wayfire la aplica al momento.")
-        head.setStyleSheet("color: #6f7680;")
-        head.setWordWrap(True)
-        lay.addWidget(head)
-        conf = self._wf_read_conf()
-        active_plugins = conf.get("core", {}).get("plugins", "").split()
-        self.wf_widgets = []
-        self.wf_plugin_checks = {}
-        self.wf_nav = QListWidget()
-        self.wf_nav.setFixedWidth(205)
-        self.wf_nav.setIconSize(QSize(18, 18))
-        self.wf_nav.setSpacing(2)
-        self.wf_nav.setStyleSheet(
-            "QListWidget { border: none; background: #f0f3f8; border-radius: 12px; padding: 6px; outline: none; }"
-            "QListWidget::item { height: 34px; padding-left: 8px; border-radius: 9px; }"
-            "QListWidget::item:selected { background: #d8e7ff; color: #14305a; }"
-            "QListWidget::item:hover:!selected { background: #e5ebf4; }")
-        self.wf_stack = QStackedWidget()
-        for plugin, title, desc_es in WF_PLUGINS:
-            meta = self._wf_meta(plugin)
-            if not meta:
-                continue
-            page = QWidget()
-            pl = QVBoxLayout(page)
-            pl.setContentsMargins(0, 0, 6, 0)
-            pl.setSpacing(8)
-            desc = desc_es
-            dl = QLabel(desc)
-            dl.setStyleSheet("color: #6f7680;")
-            dl.setWordWrap(True)
-            pl.addWidget(dl)
-            if plugin != "decoration":
-                chk = QCheckBox(f"Plugin activo («{plugin}»)")
-                chk.setChecked((plugin in active_plugins) if active_plugins else True)
-                chk.setToolTip("Añade o quita el plugin de la lista [core] plugins de wayfire.ini")
-                self.wf_plugin_checks[plugin] = chk
-                pl.addWidget(chk)
-            box = QGroupBox(meta["title"])
-            form = QFormLayout(box)
-            form.setSpacing(8)
-            for opt in meta["options"]:
-                cur = conf.get(plugin, {}).get(opt["name"], opt["default"])
-                widget = self._wf_make_widget(plugin, opt, cur)
-                label_es = WF_LABELS.get(f"{plugin}.{opt['name']}", opt["short"])
-                widget.setToolTip(label_es)
-                form.addRow(label_es + ":", widget)
-                self.wf_widgets.append({"plugin": plugin, "option": opt["name"],
-                                        "type": opt["type"], "widget": widget})
-            pl.addWidget(box)
-            pl.addStretch(1)
-            scroll = QScrollArea()
-            scroll.setWidgetResizable(True)
-            scroll.setFrameShape(QFrame.NoFrame)
-            scroll.setWidget(page)
-            idx = self.wf_stack.addWidget(scroll)
-            icon = "preferences-system-windows" if plugin in ("decoration", "move", "resize") else "video-display"
-            item = QListWidgetItem(theme_icon(icon), title)
-            item.setData(Qt.UserRole, idx)
-            item.setSizeHint(QSize(0, 36))
-            self.wf_nav.addItem(item)
-        self.wf_nav.currentRowChanged.connect(self._wf_nav_changed)
-        if self.wf_nav.count():
-            self.wf_nav.setCurrentRow(0)
-        split = QHBoxLayout()
-        split.setSpacing(10)
-        split.addWidget(self.wf_nav)
-        split.addWidget(self.wf_stack, 1)
-        lay.addLayout(split, 1)
-        return w
-
-    def _wf_nav_changed(self, row):
-        it = self.wf_nav.item(row) if row >= 0 else None
-        idx = it.data(Qt.UserRole) if it is not None else None
-        if idx is not None:
-            self.wf_stack.setCurrentIndex(int(idx))
-
     def apply_wayfire(self):
         if not getattr(self, "wf_widgets", None):
             return
@@ -2302,9 +2290,9 @@ class AppearanceWindow(QMainWindow):
         p = PRESETS[key]
         self.btn_accent.set_color(p["accent"])
         self._set_combo(self.cmb_qt_theme, p["theme"])
-        self.btn_title_active.set_color(p["title_active_top"])
-        self.btn_title_inactive.set_color(p["title_inactive_top"])
-        self.btn_title_text.set_color(p["title_text_active"])
+        self._set_wf_decoration_color("active_color", p["title_active_top"])
+        self._set_wf_decoration_color("inactive_color", p["title_inactive_top"])
+        self._set_wf_decoration_color("font_color", p["title_text_active"])
         pc = QColor(p["panel_color"])
         self.btn_panel.set_color(opaque(pc))
         self.slider_panel_opacity.setValue(max(25, min(100, round(pc.alpha() * 100 / 255))))
@@ -2338,14 +2326,7 @@ class AppearanceWindow(QMainWindow):
         st["font_size"] = int(self.spin_font.value())
         st["wallpaper"] = self.lbl_wallpaper.text().strip() or WALLPAPER_DEFAULT
         st["carousel"] = bool(self.chk_carousel.isChecked())
-        ta = self.btn_title_active.color()
-        ti = self.btn_title_inactive.color()
-        st["title_active_top"] = ta.lighter(103).name()
-        st["title_active_bottom"] = ta.darker(103).name()
-        st["title_inactive_top"] = ti.lighter(103).name()
-        st["title_inactive_bottom"] = ti.darker(103).name()
-        st["title_text_active"] = self.btn_title_text.color().name()
-        st["title_text_inactive"] = QColor("#6e6e73").name()
+        self._sync_title_colors_from_wf_widgets()
         st["panel_visible"] = bool(self.chk_panel_visible.isChecked())
         st["panel_position"] = self.cmb_panel_pos.currentData()
         st["panel_height"] = int(self.spin_panel_height.value())
