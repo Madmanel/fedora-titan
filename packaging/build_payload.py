@@ -1,0 +1,512 @@
+#!/usr/bin/python3
+"""Construye el árbol de instalación de Titan en usr/, listo para el ISO y el RPM."""
+import json
+import os
+import re
+import shutil
+import stat
+import sys
+
+HOME = "/home/manel"
+BUILD = os.path.join(HOME, "Proyectos/fedora-titan-build")
+P = os.path.join(BUILD, "payload")
+QTD = os.path.join(HOME, ".local/share/qt-desktop")
+LOCALBIN = os.path.join(HOME, ".local/bin")
+APPS = os.path.join(HOME, ".local/share/applications")
+ICONS = os.path.join(HOME, ".local/share/icons/hicolor/scalable/apps")
+PY_SITE = "/usr/lib/python3.15/site-packages"
+WAYFIRE_PLUGINS = "/usr/lib64/titan/wayfire"
+WAYFIRE_META = "/usr/share/titan/wayfire/metadata"
+
+
+def d(rel):
+    return os.path.join(P, rel.lstrip("/"))
+
+
+def ensure_dir(path):
+    os.makedirs(path, exist_ok=True)
+
+
+def write(rel, text, mode=0o644):
+    path = d(rel)
+    ensure_dir(os.path.dirname(path))
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(text)
+    os.chmod(path, mode)
+    return path
+
+
+def read(path):
+    with open(path, encoding="utf-8") as fh:
+        return fh.read()
+
+
+def copy_file(src, rel, mode=None):
+    dst = d(rel)
+    ensure_dir(os.path.dirname(dst))
+    shutil.copy2(src, dst)
+    if mode is not None:
+        os.chmod(dst, mode)
+    return dst
+
+
+def copy_tree(src, rel, ignore=None):
+    dst = d(rel)
+    ensure_dir(os.path.dirname(dst))
+    shutil.copytree(src, dst, ignore=ignore, dirs_exist_ok=True)
+    return dst
+
+
+def replace(path, pairs):
+    s = read(path)
+    for old, new in pairs:
+        if old not in s:
+            raise SystemExit(f"NO ENCONTRADO en {path}: {old[:80]!r}")
+        s = s.replace(old, new)
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(s)
+
+
+def replace_required(path, old, new):
+    replace(path, [(old, new)])
+
+
+# ---------------------------------------------------------------------------
+if os.path.isdir(P):
+    shutil.rmtree(P)
+ensure_dir(P)
+
+# 1. Aplicaciones Python y Qt -> /usr/bin
+for name in ("titan-archive", "titan-calculator", "titan-control", "titan-files",
+             "titan-images", "titan-monitor", "titan-notes", "titan-pdf",
+             "titan-screenshot", "titan-stats", "titan-terminal", "titan-volume",
+             "titan-app-remove", "qt-firewall", "qt-net-tray", "qt-software", "qt-webapp"):
+    copy_file(os.path.join(QTD, "bin", name), f"usr/bin/{name}", 0o755)
+copy_file(os.path.join(QTD, "bin", "titan_common.py"), f"{PY_SITE}/titan_common.py", 0o644)
+print("apps copiadas")
+
+# 2. Parches de titan-control
+tc = d("usr/bin/titan-control")
+replace(tc, [
+    ('WALLPAPER_DEFAULT = os.path.join(HOME, ".local/share/backgrounds/Cupertino-Light.png")',
+     'WALLPAPER_DEFAULT = "/usr/share/backgrounds/titan/Cupertino-Light.png"'),
+    ('os.path.join(HOME, ".local/share/qt-desktop/bin/titan-calculator")', '"titan-calculator"'),
+    ('os.path.join(HOME, ".local/share/qt-desktop/bin/titan-notes")', '"titan-notes"'),
+    ('os.path.join(HOME, ".local/bin/lxstore")', '"lxstore"'),
+    ('wrapper = os.path.join(HOME, ".local/bin/qt-shell-labwc")', 'wrapper = "/usr/bin/qt-shell-labwc"'),
+])
+
+# 3. Scripts de sesión / utilidades
+copy_file(os.path.join(LOCALBIN, "titan-logout"), "usr/bin/titan-logout", 0o755)
+
+# carrusel NASA con respaldo al directorio del sistema
+copy_file(os.path.join(LOCALBIN, "titan-nasa-carousel"), "usr/bin/titan-nasa-carousel", 0o755)
+replace(d("usr/bin/titan-nasa-carousel"), [
+    ('IMG_DIR = os.path.join(HOME, "Imágenes/fondos/nasa")',
+     'IMG_DIR = os.path.join(HOME, "Imágenes/fondos/nasa")\n'
+     'SYS_IMG_DIR = "/usr/share/titan/backgrounds/nasa"'),
+])
+s = read(d("usr/bin/titan-nasa-carousel"))
+s = s.replace('    try:\n        names = sorted(n for n in os.listdir(IMG_DIR) if n.lower().endswith(EXTS))\n    except Exception:\n        return []\n    return [os.path.join(IMG_DIR, n) for n in names if os.path.isfile(os.path.join(IMG_DIR, n))]',
+              '    base = IMG_DIR if os.path.isdir(IMG_DIR) else SYS_IMG_DIR\n'
+              '    try:\n        names = sorted(n for n in os.listdir(base) if n.lower().endswith(EXTS))\n    except Exception:\n        return []\n    return [os.path.join(base, n) for n in names if os.path.isfile(os.path.join(base, n))]')
+write("usr/bin/titan-nasa-carousel", s, 0o755)
+
+# lanzador de la Tienda
+write("usr/bin/lxstore", """#!/bin/sh
+# Lanzador de la Tienda (lxstore)
+export PYTHONPATH="/usr/share/lxstore${PYTHONPATH:+:$PYTHONPATH}"
+exec /usr/bin/python3 -m lxstore "$@"
+""", 0o755)
+copy_tree(os.path.join(HOME, ".local/share/lxstore/lxstore"), "usr/share/lxstore/lxstore",
+          ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+print("scripts copiados")
+
+# 4. Shell QML y configuración de labwc
+SHELL_REL = "usr/lib/titan/labwc/shell"
+copy_tree(os.path.join(QTD, "labwc/shell"), SHELL_REL, ignore=shutil.ignore_patterns("*.log", "__pycache__"))
+copy_tree(os.path.join(QTD, "labwc/config"), "usr/lib/titan/labwc/config",
+          ignore=shutil.ignore_patterns("*.log"))
+copy_file(os.path.join(QTD, "labwc/modo.py"), "usr/lib/titan/labwc/modo.py", 0o755)
+replace(d("usr/lib/titan/labwc/modo.py"), [
+    ('night = os.path.join(HOME, ".local/share/backgrounds/Cupertino-Dark.png")',
+     'night = "/usr/share/backgrounds/titan/Cupertino-Dark.png"'),
+])
+
+# Parches QML (rutas de usuario -> comandos del sistema)
+replace(d(f"{SHELL_REL}/Apps.qml"), [
+    ('Quickshell.execDetached([Quickshell.env("HOME") + "/.local/share/qt-desktop/bin/titan-terminal"])',
+     'Quickshell.execDetached(["titan-terminal"])'),
+])
+replace(d(f"{SHELL_REL}/Launcher.qml"), [
+    ('Quickshell.execDetached([Quickshell.env("HOME") + "/.local/share/qt-desktop/bin/titan-app-remove", appId])',
+     'Quickshell.execDetached(["titan-app-remove", appId])'),
+])
+replace(d(f"{SHELL_REL}/QuickSettings.qml"), [
+    ('root.run([Quickshell.env("HOME") + "/.local/share/qt-desktop/bin/titan-volume"])',
+     'root.run(["titan-volume"])'),
+    ('root.run([Quickshell.env("HOME") + "/.local/share/qt-desktop/bin/titan-control"])',
+     'root.run(["titan-control"])'),
+])
+replace(d(f"{SHELL_REL}/SessionMenu.qml"), [
+    ('"/home/manel/.local/bin/titan-logout"', '"titan-logout"'),
+])
+replace(d(f"{SHELL_REL}/TitanConky.qml"), [
+    ('command: ["/usr/bin/python3", Quickshell.env("HOME") + "/.local/share/qt-desktop/bin/titan-stats"]',
+     'command: ["/usr/bin/python3", "/usr/bin/titan-stats"]'),
+])
+replace(d(f"{SHELL_REL}/Theme.qml"), [
+    ('pick("wallpaper", Quickshell.env("HOME") + "/.local/share/backgrounds/Cupertino-Light.png")',
+     'pick("wallpaper", "/usr/share/backgrounds/titan/Cupertino-Light.png")'),
+])
+
+# labwc: rc.xml, menu.xml, autostart
+for rel in ("usr/lib/titan/labwc/config/rc.xml", "usr/lib/titan/labwc/config/menu.xml"):
+    p = d(rel)
+    s = read(p)
+    s = s.replace("/home/manel/.local/share/qt-desktop/bin/", "/usr/bin/")
+    s = s.replace("command=\"qt-shell-labwc", "command=\"/usr/bin/qt-shell-labwc")
+    s = s.replace("/home/manel/.local/bin/", "/usr/bin/")
+    write(rel, s)
+p = d("usr/lib/titan/labwc/config/autostart")
+s = read(p)
+s = s.replace('"$HOME/.local/bin/titan-nasa-carousel"', '/usr/bin/titan-nasa-carousel')
+s = s.replace("qt-shell-labwc panel &", "/usr/bin/qt-shell-labwc panel &")
+s = s.replace("qt-shell-labwc bloquear", "/usr/bin/qt-shell-labwc bloquear")
+s = s.replace('systemctl --user start labwc-session.target', 'systemctl --user start graphical-session.target')
+write("usr/lib/titan/labwc/config/autostart", s, 0o755)
+print("shell y labwc copiados")
+
+# 5. Plugins de Wayfire (redondeo + decoración parcheada)
+copy_file(os.path.join(QTD, "wayfire/decoration/libdecoration.so"),
+          f"{WAYFIRE_PLUGINS}/libdecoration.so", 0o755)
+copy_file("/usr/lib64/wayfire/librounded-corners.so",
+          f"{WAYFIRE_PLUGINS}/librounded-corners.so", 0o755)
+copy_file("/usr/share/wayfire/metadata/rounded-corners.xml",
+          f"{WAYFIRE_META}/rounded-corners.xml", 0o644)
+for sub in ("decoration", "rounded-corners"):
+    src = os.path.join(QTD, "wayfire", sub)
+    if os.path.isdir(src):
+        copy_tree(src, f"usr/src/titan/wayfire/{sub}",
+                  ignore=shutil.ignore_patterns("*.o", "*.so", "config.h", "__pycache__", "build"))
+print("plugins wayfire copiados")
+
+# 6. Iconos y entradas .desktop
+for f in os.listdir(ICONS):
+    if f.endswith(".svg") and (f.startswith("titan-") or f.startswith("qt-") or f == "lxstore.svg"):
+        copy_file(os.path.join(ICONS, f), f"usr/share/icons/hicolor/scalable/apps/{f}", 0o644)
+
+EXECS = {
+    "titan-archive.desktop": "/usr/bin/titan-archive %U",
+    "titan-calculator.desktop": "/usr/bin/titan-calculator",
+    "titan-control.desktop": "/usr/bin/titan-control",
+    "titan-files.desktop": "/usr/bin/titan-files %U",
+    "titan-images.desktop": "/usr/bin/titan-images %U",
+    "titan-monitor.desktop": "/usr/bin/titan-monitor %U",
+    "titan-notes.desktop": "/usr/bin/titan-notes %F",
+    "titan-pdf.desktop": "/usr/bin/titan-pdf %U",
+    "titan-screenshot.desktop": "/usr/bin/titan-screenshot %U",
+    "titan-store.desktop": "/usr/bin/lxstore",
+    "titan-terminal.desktop": "/usr/bin/titan-terminal %U",
+    "titan-volume.desktop": "/usr/bin/titan-volume %U",
+    "qt-firewall.desktop": "/usr/bin/qt-firewall",
+    "qt-net.desktop": "/usr/bin/qt-net-tray --window",
+    "qt-software.desktop": "/usr/bin/qt-software",
+}
+for fn, execline in EXECS.items():
+    src = os.path.join(APPS, fn)
+    s = read(src)
+    s = re.sub(r"^Exec=.*$", "Exec=" + execline, s, flags=re.M)
+    write(f"usr/share/applications/{fn}", s)
+print("iconos y .desktop copiados")
+
+# 7. Tema SDDM brisa y configuración
+copy_tree("/usr/share/sddm/themes/brisa", "usr/share/sddm/themes/brisa")
+write("etc/sddm.conf.d/brisa.conf", "[Theme]\nCurrent=brisa\n")
+
+# 8. Fondos de pantalla
+copy_file(os.path.join(HOME, ".local/share/backgrounds/Cupertino-Light.png"),
+          "usr/share/backgrounds/titan/Cupertino-Light.png")
+copy_file(os.path.join(HOME, ".local/share/backgrounds/Cupertino-Dark.png"),
+          "usr/share/backgrounds/titan/Cupertino-Dark.png")
+copy_tree(os.path.join(HOME, "Imágenes/fondos/nasa"), "usr/share/titan/backgrounds/nasa",
+          ignore=shutil.ignore_patterns("*.tmp"))
+idx = d("usr/share/titan/backgrounds/nasa/index.json")
+if os.path.isfile(idx):
+    write("usr/share/titan/backgrounds/nasa/index.json",
+          read(idx).replace("/home/manel/Imágenes/fondos/nasa", "/usr/share/titan/backgrounds/nasa"))
+print("tema sddm y fondos copiados")
+
+# 9. Configuración por defecto para usuarios nuevos (skel de Titan)
+SKEL = "usr/share/titan/skel"
+theme = json.loads(read(os.path.join(HOME, ".config/qt-shell/theme.json")))
+theme["wallpaper"] = "@HOME@/Imágenes/fondos/nasa/nasa_GSFC_20171208_Archive_e000357.jpg"
+theme.pop("wallpaper_dark", None)
+write(f"{SKEL}/theme.json", json.dumps(theme, indent=2, ensure_ascii=False) + "\n")
+for name in ("widget.json", "menu.json", "nasa-carousel.json", "modo-claro.json", "modo-oscuro.json"):
+    src = os.path.join(HOME, ".config/qt-shell", name)
+    if os.path.isfile(src):
+        write(f"{SKEL}/{name}", read(src))
+write(f"{SKEL}/pinned.json", json.dumps({"pinned": [
+    "titan-files", "titan-terminal", "titan-images", "titan-notes",
+    "titan-calculator", "titan-archive", "titan-store", "titan-control",
+]}, indent=2) + "\n")
+write(f"{SKEL}/launcher.json", json.dumps({"recent": [], "favorites": []}, indent=2) + "\n")
+
+lxqt = read(os.path.join(HOME, ".config/lxqt/lxqt.conf"))
+lxqt = "\n".join(ln for ln in lxqt.splitlines()
+                 if not ln.startswith("__theme_updated__") and not ln.startswith("__userfile__")) + "\n"
+write(f"{SKEL}/lxqt.conf", lxqt)
+
+# Plantilla de wayfire.ini con rutas del sistema
+wf = read(os.path.join(HOME, ".config/wayfire.ini"))
+wf = wf.replace("/home/manel/.local/bin/titan-wayfire-session", "/usr/bin/titan-wayfire-session")
+wf = wf.replace("/home/manel/.local/share/qt-desktop/bin/", "/usr/bin/")
+wf = wf.replace("/home/manel/.local/bin/qt-shell-labwc", "/usr/bin/qt-shell-labwc")
+wf = wf.replace("# Titan · sesión Wayfire (prueba)", "# Titan · sesión Wayfire")
+write("usr/share/titan/wayfire.ini", wf)
+print("skel y wayfire.ini copiados")
+
+# 10. Sesión de escritorio
+write("usr/share/wayland-sessions/titan.desktop", """[Desktop Entry]
+Name=Titan
+Comment=Escritorio Titan (Wayfire + Quickshell)
+Exec=/usr/bin/titan-session
+Type=Application
+DesktopNames=Wayfire;Titan;
+""")
+
+# 11. Scripts de sesión adaptados
+write("usr/bin/qt-shell-labwc", r'''#!/bin/sh
+# Titan: panel y lanzador QML (Quickshell) para Wayfire y labwc.
+#   qt-shell-labwc              arranca la sesión labwc (respaldo interno)
+#   qt-shell-labwc panel        panel; lo relanza si se cae
+#   qt-shell-labwc msg ORDEN    lanzador | ajustes | sesion | calendario | brillo N
+#   qt-shell-labwc captura [zona]
+#   qt-shell-labwc bloquear
+#   qt-shell-labwc modo claro|oscuro|alternar|actual
+BASE="/usr/lib/titan/labwc"
+SHELL_DIR="$BASE/shell"
+STATE="${XDG_STATE_HOME:-$HOME/.local/state}/titan"
+mkdir -p "$STATE" 2>/dev/null || STATE="$HOME/.cache/titan"
+mkdir -p "$STATE" 2>/dev/null || true
+
+case "$1" in
+panel)
+    cd "$HOME"
+    n=0
+    while [ "$n" -lt 5 ]; do
+        t=$(date +%s)
+        quickshell -p "$SHELL_DIR" && exit 0
+        sleep 0.5
+        [ $(( $(date +%s) - t )) -gt 60 ] && n=0
+        n=$((n + 1)); sleep 1
+    done
+    exit 1 ;;
+msg)
+    shift; exec quickshell -p "$SHELL_DIR" ipc call shell "$@" ;;
+modo)
+    exec /usr/bin/python3 "$BASE/modo.py" "$2" ;;
+bloquear)
+    f="${XDG_RUNTIME_DIR:?}/titan-bloqueada"
+    exec 9>"$f.lock"
+    flock -n 9 || exit 0
+    rm -f "$f"
+    setsid "$0" _bloqueo </dev/null >>"$STATE/bloqueo.log" 2>&1 &
+    exec 9>&-
+    i=0
+    while [ ! -e "$f" ] && [ "$i" -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
+    exit 0 ;;
+_bloqueo)
+    n=0
+    while [ "$n" -lt 5 ]; do
+        quickshell --no-color -p "$SHELL_DIR/bloqueo.qml" && { rm -f "$XDG_RUNTIME_DIR/titan-bloqueada"; exit 0; }
+        n=$((n + 1)); sleep 0.5
+    done
+    exec swaylock -c 5b6b8c --indicator-idle-visible ;;
+captura)
+    d="$(xdg-user-dir PICTURES 2>/dev/null || echo "$HOME")"
+    f="$d/Captura $(date '+%F %H-%M-%S').png"
+    if [ "$2" = zona ]; then g="$(slurp)" || exit 0; grim -g "$g" "$f"; else grim "$f"; fi &&
+        notify-send -i camera-photo "Captura guardada" "$f"
+    exit ;;
+esac
+
+# --- Sesión labwc de respaldo (sin argumentos) ---
+/usr/bin/titan-setup-user >/dev/null 2>&1 || true
+LOG="$STATE/session.log"
+[ -f "$LOG" ] && mv -f "$LOG" "$LOG.1"
+export PATH="/usr/bin:/usr/local/bin:$PATH"
+unset WAYLAND_DISPLAY DISPLAY
+export XDG_SESSION_TYPE=wayland
+export XDG_CURRENT_DESKTOP="labwc:wlroots"
+export QT_QPA_PLATFORM="wayland;xcb" QT_QPA_PLATFORMTHEME=lxqt
+export ELECTRON_OZONE_PLATFORM_HINT=wayland MOZ_ENABLE_WAYLAND=1
+export XCURSOR_THEME="${XCURSOR_THEME:-breeze_cursors}" XCURSOR_SIZE="${XCURSOR_SIZE:-24}"
+
+LAYOUT="$(localectl status 2>/dev/null | sed -n 's/^ *X11 Layout: *//p')"
+VARIANT="$(localectl status 2>/dev/null | sed -n 's/^ *X11 Variant: *//p')"
+export XKB_DEFAULT_LAYOUT="${LAYOUT:-es}"
+[ -n "$VARIANT" ] && export XKB_DEFAULT_VARIANT="$VARIANT"
+
+for c in /sys/class/drm/card[0-9]; do
+    [ "$(cat "$c/device/boot_vga" 2>/dev/null)" = 1 ] || continue
+    ls -d "$c/$(basename "$c")"-* >/dev/null 2>&1 && export WLR_DRM_DEVICES="/dev/dri/$(basename "$c")"
+    break
+done
+exec labwc -C "$BASE/config" >"$LOG" 2>&1
+''', 0o755)
+
+write("usr/bin/titan-wayfire-session", r'''#!/bin/sh
+# Arranque de la sesión Titan sobre Wayfire (lo lanza el autostart de Wayfire)
+export PATH="/usr/bin:/usr/local/bin:$PATH"
+export XDG_CURRENT_DESKTOP="Wayfire"
+export XDG_SESSION_TYPE="wayland"
+export QT_QPA_PLATFORM="wayland;xcb"
+export QT_QPA_PLATFORMTHEME="lxqt"
+export ELECTRON_OZONE_PLATFORM_HINT="wayland"
+export MOZ_ENABLE_WAYLAND=1
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+export XCURSOR_THEME="${XCURSOR_THEME:-breeze_cursors}"
+export XCURSOR_SIZE="${XCURSOR_SIZE:-24}"
+export WAYFIRE_PLUGIN_PATH="/usr/lib64/titan/wayfire${WAYFIRE_PLUGIN_PATH:+:$WAYFIRE_PLUGIN_PATH}"
+export WAYFIRE_PLUGIN_XML_PATH="/usr/share/titan/wayfire/metadata${WAYFIRE_PLUGIN_XML_PATH:+:$WAYFIRE_PLUGIN_XML_PATH}"
+
+dbus-update-activation-environment --systemd WAYLAND_DISPLAY DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE QT_QPA_PLATFORMTHEME QT_QPA_PLATFORM XDG_RUNTIME_DIR >/dev/null 2>&1
+systemctl --user start graphical-session.target >/dev/null 2>&1 || true
+
+# Shell de Titan (fondo, widget, lanzador, hot corner, notificaciones...)
+(sleep 0.4; /usr/bin/qt-shell-labwc panel >/dev/null 2>&1) &
+
+# PolicyKit, bloqueo/suspensión y carrusel de fondos NASA
+/usr/libexec/lxqt-policykit-agent >/dev/null 2>&1 &
+swayidle -w timeout 600 'wlopm --off "*"' resume 'wlopm --on "*"' before-sleep '/usr/bin/qt-shell-labwc bloquear' >/dev/null 2>&1 &
+/usr/bin/titan-nasa-carousel --daemon >/dev/null 2>&1 &
+exit 0
+''', 0o755)
+
+write("usr/bin/titan-session", r'''#!/bin/sh
+# Sesión Titan: Wayfire + Quickshell
+export PATH="/usr/bin:/usr/local/bin:$PATH"
+export XDG_CURRENT_DESKTOP="Wayfire"
+export XDG_SESSION_TYPE="wayland"
+export QT_QPA_PLATFORM="wayland;xcb"
+export QT_QPA_PLATFORMTHEME="lxqt"
+export ELECTRON_OZONE_PLATFORM_HINT="wayland"
+export MOZ_ENABLE_WAYLAND=1
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+export XCURSOR_THEME="${XCURSOR_THEME:-breeze_cursors}"
+export XCURSOR_SIZE="${XCURSOR_SIZE:-24}"
+export WAYFIRE_PLUGIN_PATH="/usr/lib64/titan/wayfire${WAYFIRE_PLUGIN_PATH:+:$WAYFIRE_PLUGIN_PATH}"
+export WAYFIRE_PLUGIN_XML_PATH="/usr/share/titan/wayfire/metadata${WAYFIRE_PLUGIN_XML_PATH:+:$WAYFIRE_PLUGIN_XML_PATH}"
+
+# Valores por defecto para el usuario (solo crea lo que falte)
+/usr/bin/titan-setup-user >/dev/null 2>&1 || true
+
+LAYOUT="$(localectl status 2>/dev/null | sed -n 's/^ *X11 Layout: *//p')"
+VARIANT="$(localectl status 2>/dev/null | sed -n 's/^ *X11 Variant: *//p')"
+export XKB_DEFAULT_LAYOUT="${LAYOUT:-es}"
+[ -n "$VARIANT" ] && export XKB_DEFAULT_VARIANT="$VARIANT"
+
+for c in /sys/class/drm/card[0-9]; do
+    [ "$(cat "$c/device/boot_vga" 2>/dev/null)" = 1 ] || continue
+    ls -d "$c/$(basename "$c")"-* >/dev/null 2>&1 && export WLR_DRM_DEVICES="/dev/dri/$(basename "$c")"
+    break
+done
+exec wayfire
+''', 0o755)
+
+write("usr/bin/titan-setup-user", r'''#!/usr/bin/python3
+"""Crea la configuración inicial de Titan en el home del usuario (solo lo que falte)."""
+import json
+import os
+
+HOME = os.path.expanduser("~")
+SKEL = "/usr/share/titan/skel"
+CFG = os.path.join(HOME, ".config")
+QT = os.path.join(CFG, "qt-shell")
+
+
+def ensure(path):
+    os.makedirs(path, exist_ok=True)
+
+
+def write_if_missing(path, content):
+    if not os.path.exists(path):
+        ensure(os.path.dirname(path))
+        tmp = path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as fh:
+            fh.write(content)
+        os.replace(tmp, path)
+
+
+ensure(QT)
+for name in ("theme.json", "widget.json", "menu.json", "pinned.json",
+             "nasa-carousel.json", "modo-claro.json", "launcher.json"):
+    src = os.path.join(SKEL, name)
+    if os.path.isfile(src):
+        with open(src, encoding="utf-8") as fh:
+            data = fh.read().replace("@HOME@", HOME)
+        write_if_missing(os.path.join(QT, name), data)
+
+# Carpetas personales con nombres en español (Titan las usa así)
+DIRS = {"DESKTOP": "Escritorio", "DOCUMENTS": "Documentos", "DOWNLOAD": "Descargas",
+        "MUSIC": "Música", "PICTURES": "Imágenes", "VIDEOS": "Vídeos",
+        "TEMPLATES": "Plantillas", "PUBLICSHARE": "Público"}
+for name in DIRS.values():
+    ensure(os.path.join(HOME, name))
+ud = os.path.join(CFG, "user-dirs.dirs")
+if not os.path.exists(ud):
+    ensure(CFG)
+    lines = [f'XDG_{k}_DIR="$HOME/{v}"' for k, v in DIRS.items()]
+    with open(ud, "w", encoding="utf-8") as fh:
+        fh.write("\n".join(lines) + "\n")
+
+# Fondos NASA
+fondos = os.path.join(HOME, "Imágenes", "fondos")
+ensure(fondos)
+link = os.path.join(fondos, "nasa")
+if not os.path.lexists(link) and os.path.isdir("/usr/share/titan/backgrounds/nasa"):
+    try:
+        os.symlink("/usr/share/titan/backgrounds/nasa", link)
+    except OSError:
+        pass
+
+# Configuración de Qt/LXQt y Wayfire por defecto
+lxqt = os.path.join(CFG, "lxqt", "lxqt.conf")
+if not os.path.exists(lxqt) and os.path.isfile(os.path.join(SKEL, "lxqt.conf")):
+    ensure(os.path.dirname(lxqt))
+    with open(os.path.join(SKEL, "lxqt.conf"), encoding="utf-8") as fh:
+        content = fh.read()
+    with open(lxqt, "w", encoding="utf-8") as fh:
+        fh.write(content)
+
+wf = os.path.join(CFG, "wayfire.ini")
+if not os.path.exists(wf) and os.path.isfile("/usr/share/titan/wayfire.ini"):
+    ensure(CFG)
+    with open("/usr/share/titan/wayfire.ini", encoding="utf-8") as fh:
+        content = fh.read()
+    with open(wf, "w", encoding="utf-8") as fh:
+        fh.write(content)
+
+# Si el fondo por defecto ya no existe, usar el del sistema
+theme_path = os.path.join(QT, "theme.json")
+try:
+    with open(theme_path, encoding="utf-8") as fh:
+        data = json.load(fh)
+    wp = data.get("wallpaper", "")
+    if wp and not os.path.exists(wp):
+        fallback = os.path.join(HOME, "Imágenes/fondos/nasa/nasa_GSFC_20171208_Archive_e000357.jpg")
+        alt = "/usr/share/titan/backgrounds/nasa/nasa_GSFC_20171208_Archive_e000357.jpg"
+        data["wallpaper"] = fallback if os.path.exists(fallback) else alt
+        tmp = theme_path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump(data, fh, indent=2, ensure_ascii=False)
+            fh.write("\n")
+        os.replace(tmp, theme_path)
+except Exception:
+    pass
+''', 0o755)
+
+print("scripts de sesión escritos")
+print("PAYLOAD LISTO en", P)

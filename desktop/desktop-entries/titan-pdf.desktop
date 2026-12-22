@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Visor de PDF
+Comment=Lector de documentos PDF
+Exec=/usr/bin/titan-pdf %U
+Icon=titan-pdf
+Terminal=false
+Categories=Office;Viewer;
+Keywords=pdf;documento;lector;visor;
+StartupNotify=true
+MimeType=application/pdf;
+StartupWMClass=titan-pdf

@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Red
+Name[en]=Network
+Comment=Redes Wi-Fi y conexiones
+Exec=/usr/bin/qt-net-tray --window
+Icon=qt-net
+Terminal=false
+Categories=Network;Settings;
+Keywords=red;wifi;network;internet;
+StartupNotify=true

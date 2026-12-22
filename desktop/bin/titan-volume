@@ -1,0 +1,288 @@
+#!/usr/bin/python3
+"""Control de volumen de Titan (PipeWire / wpctl)."""
+import re
+import subprocess
+import sys
+
+from PySide6.QtCore import Qt, QTimer, QSize
+from PySide6.QtGui import QColor, QFont, QIcon
+from PySide6.QtWidgets import (
+    QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QLabel,
+    QSlider, QPushButton, QComboBox, QFrame, QSizePolicy,
+)
+
+from titan_common import accent, init_app, is_dark, theme_icon
+
+
+def run(cmd):
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=3).stdout
+    except Exception:
+        return ""
+
+
+def parse_status():
+    out = run(["wpctl", "status"])
+    sinks, sources = [], []
+    section = None
+    for raw in out.splitlines():
+        s = re.sub(r"^[\s│├└─]+", "", raw).strip()
+        if s.startswith("Sinks:"):
+            section = "sinks"; continue
+        if s.startswith("Sources:"):
+            section = "sources"; continue
+        if re.match(r"^(Devices|Filters|Streams|Clients|Default Configured Devices):", s):
+            section = None; continue
+        if section not in ("sinks", "sources"):
+            continue
+        mvol = re.search(r"\[vol:\s*([0-9.]+)\]", s)
+        vol = float(mvol.group(1)) if mvol else 0.0
+        s = re.sub(r"\s*\[vol:[^\]]+\]\s*$", "", s).strip()
+        m = re.match(r"^(\*)?\s*(\d+)\.\s+(.*)$", s)
+        if not m:
+            continue
+        star, sid, name = m.groups()
+        name = re.sub(r"\s+", " ", name).strip()
+        item = {"id": int(sid), "name": name, "default": bool(star), "vol": vol}
+        (sinks if section == "sinks" else sources).append(item)
+    return sinks, sources
+
+
+def get_volume(target):
+    out = run(["wpctl", "get-volume", target])
+    m = re.search(r"Volume:\s*([0-9.]+)", out)
+    vol = float(m.group(1)) if m else 0.0
+    muted = "MUTED" in out.upper()
+    return vol, muted
+
+
+class Slider(QSlider):
+    def __init__(self, parent=None):
+        super().__init__(Qt.Horizontal, parent)
+        self.setRange(0, 100)
+        self.setMinimumHeight(30)
+        self.setCursor(Qt.PointingHandCursor)
+
+
+class VolumeWindow(QMainWindow):
+    def __init__(self):
+        super().__init__()
+        self.setWindowTitle("Control de volumen")
+        self.setWindowIcon(theme_icon("titan-volume", "audio-volume-high"))
+        self.setFixedSize(430, 440)
+        self._updating = False
+        self._dragging_out = False
+        self._dragging_in = False
+        self.debug = False
+        self.dark = is_dark()
+        self.accent = accent()
+        self._build_ui()
+        self.timer = QTimer(self)
+        self.timer.timeout.connect(self.refresh)
+        self.timer.start(900)
+        self.reload_devices()
+
+    def _build_ui(self):
+        dark = self.dark
+        bg = "#171922" if dark else "#f3f5fa"
+        card = "#222633" if dark else "#ffffff"
+        fg = "#f2f5fb" if dark else "#1d1d1f"
+        dim = "#9aa5b8" if dark else "#6d7582"
+        line = "#353c4d" if dark else "#dbe2ee"
+        acc = self.accent.name()
+        self.setStyleSheet(
+            f"QMainWindow {{ background: {bg}; }} QWidget {{ color: {fg}; font-size: 10pt; }}"
+            f"QFrame#card {{ background: {card}; border: 1px solid {line}; border-radius: 16px; }}"
+            f"QComboBox {{ background: {card}; border: 1px solid {line}; border-radius: 8px; padding: 6px 8px; }}"
+            f"QPushButton {{ background: {card}; border: 1px solid {line}; border-radius: 10px; padding: 8px 12px; }}"
+            f"QPushButton:hover {{ border-color: {acc}; }}"
+            f"QPushButton#mute {{ font-size: 16pt; padding: 4px 12px; }}"
+            f"QSlider::groove:horizontal {{ height: 8px; background: {line}; border-radius: 4px; }}"
+            f"QSlider::sub-page:horizontal {{ background: {acc}; border-radius: 4px; }}"
+            f"QSlider::handle:horizontal {{ width: 20px; margin: -7px 0; border-radius: 10px; background: #ffffff; border: 2px solid {acc}; }}")
+        central = QWidget()
+        self.setCentralWidget(central)
+        root = QVBoxLayout(central)
+        root.setContentsMargins(16, 14, 16, 14)
+        root.setSpacing(12)
+
+        title = QLabel("Control de volumen")
+        f = QFont(); f.setPointSize(15)
+        title.setFont(f)
+        root.addWidget(title)
+
+        # ---- Salida
+        out_card = QFrame(); out_card.setObjectName("card")
+        ol = QVBoxLayout(out_card)
+        ol.setContentsMargins(16, 12, 16, 14)
+        ol.setSpacing(8)
+        row = QHBoxLayout()
+        lbl = QLabel("Salida")
+        lbl.setStyleSheet(f"color: {dim};")
+        row.addWidget(lbl)
+        row.addStretch(1)
+        self.cmb_out = QComboBox()
+        self.cmb_out.setMinimumWidth(220)
+        self.cmb_out.activated.connect(self.out_device_changed)
+        row.addWidget(self.cmb_out)
+        ol.addLayout(row)
+        brow = QHBoxLayout()
+        brow.setSpacing(10)
+        self.btn_out_mute = QPushButton()
+        self.btn_out_mute.setObjectName("mute")
+        self.btn_out_mute.setFixedSize(52, 44)
+        self.btn_out_mute.setIconSize(QSize(24, 24))
+        self.btn_out_mute.clicked.connect(self.toggle_out_mute)
+        brow.addWidget(self.btn_out_mute)
+        self.slider_out = Slider()
+        self.slider_out.valueChanged.connect(self.out_slider_changed)
+        self.slider_out.sliderPressed.connect(lambda: setattr(self, "_dragging_out", True))
+        self.slider_out.sliderReleased.connect(self.out_slider_released)
+        brow.addWidget(self.slider_out, 1)
+        self.lbl_out = QLabel("0 %")
+        self.lbl_out.setFixedWidth(52)
+        self.lbl_out.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        f2 = QFont(); f2.setPointSize(13)
+        self.lbl_out.setFont(f2)
+        brow.addWidget(self.lbl_out)
+        ol.addLayout(brow)
+        root.addWidget(out_card)
+
+        # ---- Entrada
+        in_card = QFrame(); in_card.setObjectName("card")
+        il = QVBoxLayout(in_card)
+        il.setContentsMargins(16, 12, 16, 14)
+        il.setSpacing(8)
+        row2 = QHBoxLayout()
+        lbl2 = QLabel("Micrófono")
+        lbl2.setStyleSheet(f"color: {dim};")
+        row2.addWidget(lbl2)
+        row2.addStretch(1)
+        self.lbl_in_name = QLabel("")
+        self.lbl_in_name.setStyleSheet(f"color: {dim};")
+        row2.addWidget(self.lbl_in_name)
+        il.addLayout(row2)
+        brow2 = QHBoxLayout()
+        brow2.setSpacing(10)
+        self.btn_in_mute = QPushButton()
+        self.btn_in_mute.setObjectName("mute")
+        self.btn_in_mute.setFixedSize(52, 44)
+        self.btn_in_mute.setIconSize(QSize(22, 22))
+        self.btn_in_mute.clicked.connect(self.toggle_in_mute)
+        brow2.addWidget(self.btn_in_mute)
+        self.slider_in = Slider()
+        self.slider_in.valueChanged.connect(self.in_slider_changed)
+        self.slider_in.sliderPressed.connect(lambda: setattr(self, "_dragging_in", True))
+        self.slider_in.sliderReleased.connect(self.in_slider_released)
+        brow2.addWidget(self.slider_in, 1)
+        self.lbl_in = QLabel("0 %")
+        self.lbl_in.setFixedWidth(52)
+        self.lbl_in.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        self.lbl_in.setFont(f2)
+        brow2.addWidget(self.lbl_in)
+        il.addLayout(brow2)
+        root.addWidget(in_card)
+
+        self.lbl_status = QLabel("")
+        self.lbl_status.setStyleSheet(f"color: {dim}; font-size: 9pt;")
+        root.addWidget(self.lbl_status)
+        root.addStretch(1)
+
+    def reload_devices(self, *_):
+        sinks, sources = parse_status()
+        self._sinks = sinks
+        self._sources = sources
+        self._updating = True
+        self.cmb_out.blockSignals(True)
+        self.cmb_out.clear()
+        default_idx = 0
+        for i, s in enumerate(sinks):
+            self.cmb_out.addItem(s["name"], s["id"])
+            if s["default"]:
+                default_idx = i
+        if sinks:
+            self.cmb_out.setCurrentIndex(default_idx)
+        self.cmb_out.blockSignals(False)
+        self._out_id = self.cmb_out.currentData()
+        default_src = next((s for s in sources if s["default"]), sources[0] if sources else None)
+        self._in_id = default_src["id"] if default_src else None
+        self.lbl_in_name.setText(default_src["name"] if default_src else "Sin micrófono")
+        self._updating = False
+        self.refresh()
+
+    def out_device_changed(self, *_):
+        sid = self.cmb_out.currentData()
+        if sid is not None:
+            run(["wpctl", "set-default", str(sid)])
+            self._out_id = sid
+            self.refresh()
+
+    def refresh(self):
+        if not hasattr(self, "_sinks"):
+            return
+        sinks, sources = parse_status()
+        # refrescar lista si cambian dispositivos
+        if [s["id"] for s in sinks] != [s["id"] for s in self._sinks]:
+            self.reload_devices()
+            return
+        if self._out_id is not None:
+            vol, muted = get_volume(str(self._out_id))
+            if not self._dragging_out:
+                self._updating = True
+                self.slider_out.setValue(int(round(vol * 100)))
+                self._updating = False
+            self.lbl_out.setText(f"{round(vol * 100)} %")
+            icon_name = "audio-volume-muted" if muted else ("audio-volume-high" if vol > 0.5 else "audio-volume-low")
+            self.btn_out_mute.setIcon(theme_icon(icon_name, "audio-volume-high"))
+            self.btn_out_mute.setToolTip("Activar sonido" if muted else "Silenciar")
+        if self._in_id is not None:
+            vol, muted = get_volume(str(self._in_id))
+            if not self._dragging_in:
+                self._updating = True
+                self.slider_in.setValue(int(round(vol * 100)))
+                self._updating = False
+            self.lbl_in.setText(f"{round(vol * 100)} %")
+            self.btn_in_mute.setIcon(theme_icon("microphone-disabled-symbolic" if muted else "microphone-symbolic", "audio-input-microphone"))
+            self.btn_in_mute.setToolTip("Activar micrófono" if muted else "Silenciar micrófono")
+
+    def out_slider_changed(self, value):
+        if self._updating or self._out_id is None:
+            return
+        self.lbl_out.setText(f"{value} %")
+        run(["wpctl", "set-volume", str(self._out_id), f"{value}%"])
+
+    def out_slider_released(self):
+        self._dragging_out = False
+        self.out_slider_changed(self.slider_out.value())
+
+    def in_slider_changed(self, value):
+        if self._updating or self._in_id is None:
+            return
+        self.lbl_in.setText(f"{value} %")
+        run(["wpctl", "set-volume", str(self._in_id), f"{value}%"])
+
+    def in_slider_released(self):
+        self._dragging_in = False
+        self.in_slider_changed(self.slider_in.value())
+
+    def toggle_out_mute(self):
+        if self._out_id is not None:
+            run(["wpctl", "set-mute", str(self._out_id), "toggle"])
+            QTimer.singleShot(120, self.refresh)
+
+    def toggle_in_mute(self):
+        if self._in_id is not None:
+            run(["wpctl", "set-mute", str(self._in_id), "toggle"])
+            QTimer.singleShot(120, self.refresh)
+
+
+def main():
+    app = QApplication(sys.argv)
+    init_app(app, "titan-volume", "titan-volume")
+    w = VolumeWindow()
+    w.show()
+    return app.exec()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

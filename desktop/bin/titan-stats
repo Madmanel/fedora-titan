@@ -1,0 +1,116 @@
+#!/usr/bin/python3
+"""Métricas del escritorio Titan para el widget nativo (una línea JSON cada 2 s)."""
+import json
+import os
+import time
+
+import psutil
+
+
+def human(n):
+    try:
+        n = float(n)
+    except Exception:
+        return "--"
+    for unit in ("B", "KB", "MB", "GB", "TB"):
+        if abs(n) < 1024 or unit == "TB":
+            return (f"{n:.0f} {unit}" if unit == "B" else f"{n:.1f} {unit}")
+        n /= 1024.0
+
+
+def net_bytes():
+    rx = tx = 0
+    try:
+        with open("/proc/net/dev", encoding="utf-8") as fh:
+            for line in fh.readlines()[2:]:
+                if ":" not in line:
+                    continue
+                name, data = line.split(":", 1)
+                if name.strip() == "lo":
+                    continue
+                parts = data.split()
+                rx += int(parts[0])
+                tx += int(parts[8])
+    except Exception:
+        pass
+    return rx, tx
+
+
+def main():
+    psutil.cpu_percent(interval=None)
+    for p in psutil.process_iter():
+        try:
+            p.cpu_percent(None)
+        except Exception:
+            pass
+    last_t = time.time()
+    last_rx, last_tx = net_bytes()
+    while True:
+        time.sleep(2.0)
+        try:
+            cpu = psutil.cpu_percent(interval=None)
+            mem = psutil.virtual_memory()
+            disk = psutil.disk_usage("/")
+            now = time.time()
+            rx, tx = net_bytes()
+            dt = max(0.1, now - last_t)
+            down = max(0.0, (rx - last_rx) / dt / 1024.0)
+            up = max(0.0, (tx - last_tx) / dt / 1024.0)
+            last_t, last_rx, last_tx = now, rx, tx
+
+            bat = psutil.sensors_battery()
+            has_bat = bat is not None
+            bat_pct = round(bat.percent) if has_bat else 0
+            bat_plugged = bool(getattr(bat, "power_plugged", False)) if has_bat else False
+
+            temp = None
+            try:
+                temps = psutil.sensors_temperatures() or {}
+                for key in ("coretemp", "k10temp", "acpitz", "cpu_thermal"):
+                    if temps.get(key):
+                        temp = temps[key][0].current
+                        break
+                if temp is None:
+                    for entries in temps.values():
+                        if entries:
+                            temp = entries[0].current
+                            break
+            except Exception:
+                pass
+
+            top_name, top_cpu = "", 0.0
+            for p in psutil.process_iter(["pid", "name", "cpu_percent"]):
+                try:
+                    c = p.info.get("cpu_percent") or 0.0
+                    if c > top_cpu:
+                        top_cpu = c
+                        top_name = p.info.get("name") or "?"
+                except Exception:
+                    continue
+
+            data = {
+                "cpu": round(cpu, 1),
+                "mem_text": f"{human(mem.used)}/{human(mem.total)}",
+                "mem_pct": round(mem.percent),
+                "disk_text": f"{human(disk.used)}/{human(disk.total)}",
+                "disk_pct": round(disk.percent),
+                "down": f"{down:.1f}",
+                "up": f"{up:.1f}",
+                "has_bat": has_bat,
+                "bat_pct": bat_pct,
+                "bat_plugged": bat_plugged,
+                "has_temp": temp is not None,
+                "temp": round(temp, 1) if temp is not None else 0,
+                "top_name": top_name,
+                "top_cpu": round(top_cpu, 1),
+            }
+            print(json.dumps(data), flush=True)
+        except Exception:
+            print(json.dumps({"cpu": 0, "mem_text": "--", "mem_pct": 0, "disk_text": "--",
+                              "disk_pct": 0, "down": "0", "up": "0", "has_bat": False,
+                              "bat_pct": 0, "bat_plugged": False, "has_temp": False,
+                              "temp": 0, "top_name": "--", "top_cpu": 0}), flush=True)
+
+
+if __name__ == "__main__":
+    main()

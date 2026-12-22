@@ -1,0 +1,448 @@
+#!/usr/bin/python3
+"""
+qt-net-tray — NetworkManager tray applet and connection window written in Qt (PySide6).
+Replaces the GTK nm-applet / nm-connection-editor for a pure-Qt desktop.
+Uses nmcli (NetworkManager CLI) underneath for reliable connection handling.
+"""
+import os
+import sys
+import shutil
+import subprocess
+
+from PySide6.QtCore import Qt, QProcess, QTimer, QSize
+from PySide6.QtGui import QAction, QIcon, QFont
+from PySide6.QtNetwork import QLocalServer, QLocalSocket
+from PySide6.QtWidgets import (
+    QApplication, QSystemTrayIcon, QMenu, QWidget, QVBoxLayout, QHBoxLayout,
+    QLabel, QListWidget, QListWidgetItem, QPushButton, QInputDialog, QLineEdit,
+    QMessageBox, QCheckBox, QFrame, QSizePolicy,
+)
+
+APP_NAME = "qt-net-tray"
+SERVER_NAME = f"{APP_NAME}-{os.getuid()}"
+ENV = dict(os.environ, LC_ALL="C", LANG="C")
+
+
+def run_nmcli(args, timeout=20):
+    try:
+        p = subprocess.run(["nmcli"] + args, capture_output=True, text=True,
+                           timeout=timeout, env=ENV)
+        return p.returncode, p.stdout, p.stderr
+    except Exception as e:
+        return 1, "", str(e)
+
+
+def split_terse(line):
+    """Split nmcli -t output honouring backslash escapes."""
+    out, cur, esc = [], [], False
+    for ch in line:
+        if esc:
+            cur.append(ch); esc = False
+        elif ch == "\\":
+            esc = True
+        elif ch == ":":
+            out.append("".join(cur)); cur = []
+        else:
+            cur.append(ch)
+    out.append("".join(cur))
+    return out
+
+
+def unescape(s):
+    return s.replace("\\:", ":").replace("\\\\", "\\")
+
+
+class NetClient:
+    @staticmethod
+    def devices():
+        rc, out, _ = run_nmcli(["-t", "-f", "DEVICE,TYPE,STATE,CONNECTION", "device"])
+        res = []
+        if rc == 0:
+            for line in out.splitlines():
+                parts = split_terse(line)
+                if len(parts) >= 4:
+                    res.append({
+                        "device": unescape(parts[0]), "type": parts[1],
+                        "state": parts[2], "connection": unescape(parts[3]),
+                    })
+        return res
+
+    @staticmethod
+    def wifi_enabled():
+        rc, out, _ = run_nmcli(["-t", "radio", "wifi"])
+        return out.strip() == "enabled"
+
+    @staticmethod
+    def wifi_device():
+        for d in NetClient.devices():
+            if d["type"] == "wifi":
+                return d["device"]
+        return None
+
+    @staticmethod
+    def scan(force=False):
+        dev = NetClient.wifi_device()
+        if force and dev:
+            run_nmcli(["device", "wifi", "rescan"], timeout=10)
+        networks = []
+        rc, out, _ = run_nmcli(["-t", "-f", "IN-USE,SSID,SIGNAL,SECURITY,DEVICE", "device", "wifi", "list", "--rescan", "no"])
+        if rc != 0:
+            return networks
+        best = {}
+        for line in out.splitlines():
+            parts = split_terse(line)
+            if len(parts) < 5:
+                continue
+            in_use, ssid, signal, security, dev = parts[0], unescape(parts[1]), parts[2], parts[3], parts[4]
+            if not ssid:
+                continue
+            try:
+                sig = int(signal)
+            except ValueError:
+                sig = 0
+            cand = {"in_use": in_use.strip() == "*", "ssid": ssid, "signal": sig,
+                    "security": "" if security in ("", "--") else security, "device": dev}
+            if ssid not in best or sig > best[ssid]["signal"]:
+                best[ssid] = cand
+        networks = sorted(best.values(), key=lambda n: (not n["in_use"], -n["signal"]))
+        return networks
+
+    @staticmethod
+    def active_primary():
+        for d in NetClient.devices():
+            if d["type"] in ("wifi", "ethernet") and d["state"] in ("connected", "connected (externally)"):
+                return d
+        return None
+
+    @staticmethod
+    def ip_of(dev):
+        rc, out, _ = run_nmcli(["-g", "IP4.ADDRESS", "device", "show", dev])
+        return out.strip().split("|")[0] if rc == 0 else ""
+
+    @staticmethod
+    def icon_for(state, wifi_connected=False, signal=0):
+        if not state:
+            return "network-wireless-0"
+        t = state["type"]
+        if t == "wifi":
+            return "network-wireless"
+        if t == "ethernet":
+            return "network-wired"
+        return "network-wireless"
+
+
+class NetworkWindow(QWidget):
+    def __init__(self, app):
+        super().__init__()
+        self.app = app
+        self.setWindowTitle("Red")
+        self.setWindowIcon(QIcon.fromTheme("network-wireless"))
+        self.resize(460, 520)
+        self.setMinimumSize(400, 420)
+
+        root = QVBoxLayout(self)
+        root.setContentsMargins(16, 16, 16, 16)
+        root.setSpacing(10)
+
+        top = QHBoxLayout()
+        self.status_label = QLabel("Comprobando…")
+        f = QFont(); f.setPointSize(13); f.setBold(True)
+        self.status_label.setFont(f)
+        top.addWidget(self.status_label)
+        top.addStretch(1)
+        self.wifi_check = QCheckBox("Wi-Fi")
+        self.wifi_check.toggled.connect(self.toggle_wifi)
+        top.addWidget(self.wifi_check)
+        root.addLayout(top)
+
+        self.detail_label = QLabel("")
+        self.detail_label.setStyleSheet("color: #6e6e73;")
+        self.detail_label.setWordWrap(True)
+        root.addWidget(self.detail_label)
+
+        self.listw = QListWidget()
+        self.listw.setAlternatingRowColors(False)
+        self.listw.setSelectionMode(QListWidget.SingleSelection)
+        self.listw.setIconSize(QSize(24, 24))
+        self.listw.itemDoubleClicked.connect(lambda *_: self.connect_selected())
+        root.addWidget(self.listw, 1)
+
+        btns = QHBoxLayout()
+        self.btn_connect = QPushButton("Conectar")
+        self.btn_connect.clicked.connect(self.connect_selected)
+        self.btn_disconnect = QPushButton("Desconectar")
+        self.btn_disconnect.clicked.connect(self.disconnect_current)
+        self.btn_refresh = QPushButton("Actualizar")
+        self.btn_refresh.clicked.connect(self.refresh)
+        self.btn_other = QPushButton("Otra red…")
+        self.btn_other.clicked.connect(self.connect_other)
+        btns.addWidget(self.btn_connect)
+        btns.addWidget(self.btn_disconnect)
+        btns.addStretch(1)
+        btns.addWidget(self.btn_other)
+        btns.addWidget(self.btn_refresh)
+        root.addLayout(btns)
+
+        self.refresh()
+
+    def refresh(self):
+        self._updating = True
+        self.wifi_check.setChecked(NetClient.wifi_enabled())
+        self._updating = False
+        state = NetClient.active_primary()
+        if state:
+            ip = NetClient.ip_of(state["device"])
+            self.status_label.setText(f"Conectado: {state['connection'] or state['device']}")
+            extra = f"Tipo: {'Wi-Fi' if state['type']=='wifi' else 'Ethernet'} · Interfaz: {state['device']}"
+            if ip:
+                extra += f" · IP: {ip}"
+            self.detail_label.setText(extra)
+        else:
+            self.status_label.setText("Sin conexión")
+            self.detail_label.setText("No hay ninguna conexión activa.")
+        self.listw.clear()
+        if not self.wifi_check.isChecked():
+            it = QListWidgetItem("Wi-Fi desactivado")
+            it.setFlags(Qt.NoItemFlags)
+            self.listw.addItem(it)
+            return
+        for n in NetClient.scan(force=False):
+            prefix = "● " if n["in_use"] else "    "
+            sec = f"  🔒 {n['security']}" if n["security"] else "  (abierta)"
+            it = QListWidgetItem(prefix + n["ssid"] + sec + f"   {n['signal']}%")
+            it.setData(Qt.UserRole, n)
+            # Papirus signal icons
+            level = min(100, max(0, n["signal"]))
+            step = min((0, 20, 40, 60, 80, 100), key=lambda v: abs(v - level))
+            icon_name = f"network-wireless-{step}" if step > 0 else "network-wireless-0"
+            it.setIcon(QIcon.fromTheme(icon_name, QIcon.fromTheme("network-wireless")))
+            if n["in_use"]:
+                f = it.font(); f.setBold(True); it.setFont(f)
+            self.listw.addItem(it)
+        if self.listw.count() == 0:
+            it = QListWidgetItem("No se han encontrado redes Wi-Fi")
+            it.setFlags(Qt.NoItemFlags)
+            self.listw.addItem(it)
+
+    def _busy(self, text):
+        self.detail_label.setText(text)
+        QApplication.processEvents()
+
+    def toggle_wifi(self, checked):
+        if getattr(self, "_updating", False):
+            return
+        run_nmcli(["radio", "wifi", "on" if checked else "off"])
+        self.app.refresh_tray()
+        QTimer.singleShot(700, self.refresh)
+
+    def connect_selected(self):
+        it = self.listw.currentItem()
+        if not it:
+            return
+        n = it.data(Qt.UserRole)
+        if not n:
+            return
+        self.connect_to(n["ssid"], n["security"])
+
+    def disconnect_current(self):
+        state = NetClient.active_primary()
+        if not state:
+            return
+        run_nmcli(["device", "disconnect", state["device"]], timeout=20)
+        self.app.refresh_tray()
+        QTimer.singleShot(700, self.refresh)
+
+    def connect_other(self):
+        ssid, ok = QInputDialog.getText(self, "Otra red", "Nombre de la red (SSID):")
+        if not ok or not ssid.strip():
+            return
+        self.connect_to(ssid.strip(), "WPA2")
+
+    def connect_to(self, ssid, security):
+        psk = None
+        if security:
+            psk, ok = QInputDialog.getText(self, f"Conectar a {ssid}", "Contraseña:",
+                                           QLineEdit.Password)
+            if not ok:
+                return
+            if not psk:
+                QMessageBox.warning(self, "Contraseña vacía", "Se necesita una contraseña para esta red.")
+                return
+        args = ["-w", "45", "device", "wifi", "connect", ssid]
+        if psk is not None:
+            args += ["password", psk]
+        self.app.run_async(args, f"Conectando a {ssid}…", self.refresh)
+
+
+class NetTrayApp(QApplication):
+    def __init__(self, argv):
+        super().__init__(argv)
+        self.setApplicationName(APP_NAME)
+        self.setQuitOnLastWindowClosed(False)
+        self.setWindowIcon(QIcon.fromTheme("network-wireless"))
+        self.window = None
+        self.proc = None
+
+        self.tray = QSystemTrayIcon(QIcon.fromTheme("network-wireless"), self)
+        self.tray.setToolTip("Red")
+        self.menu = QMenu()
+        self.menu.aboutToShow.connect(self.build_menu)
+        self.tray.setContextMenu(self.menu)
+        self.tray.activated.connect(self.on_activated)
+        self.tray.show()
+        self.refresh_tray()
+
+        self.timer = QTimer(self)
+        self.timer.setInterval(12000)
+        self.timer.timeout.connect(self.refresh_tray)
+        self.timer.start()
+
+        self.server = QLocalServer(self)
+        if self.server.listen(SERVER_NAME):
+            self.server.newConnection.connect(self.on_new_connection)
+
+    def on_new_connection(self):
+        while self.server.hasPendingConnections():
+            sock = self.server.nextPendingConnection()
+            data = bytes(sock.readAll()).decode(errors="ignore")
+            sock.disconnectFromServer()
+            if "show" in data:
+                self.show_window()
+
+    def on_activated(self, reason):
+        if reason in (QSystemTrayIcon.Trigger, QSystemTrayIcon.DoubleClick):
+            self.show_window()
+
+    def show_window(self):
+        if self.window is None:
+            self.window = NetworkWindow(self)
+        self.window.refresh()
+        self.window.show()
+        self.window.raise_()
+        self.window.activateWindow()
+
+    def run_async(self, args, message, on_done=None):
+        if self.proc is not None and self.proc.state() != QProcess.NotRunning:
+            return
+        self.tray.showMessage("Red", message, QIcon.fromTheme("network-wireless"), 2500)
+        env = dict(os.environ, LC_ALL="C", LANG="C")
+        self.proc = QProcess(self)
+        self.proc.setProcessEnvironment(__import__("PySide6.QtCore", fromlist=["QProcessEnvironment"]).QProcessEnvironment())
+        qenv = self.proc.processEnvironment()
+        for k, v in env.items():
+            qenv.insert(k, v)
+        self.proc.setProcessEnvironment(qenv)
+        self.proc.finished.connect(lambda code, status: self._proc_done(code, on_done))
+        self.proc.start("nmcli", args)
+
+    def _proc_done(self, code, on_done=None):
+        if code != 0 and self.proc is not None:
+            err = bytes(self.proc.readAllStandardError()).decode(errors="ignore").strip()
+            self.tray.showMessage("Red", "No se pudo completar la operación.\n" + err[:200],
+                                  QSystemTrayIcon.MessageIcon.Warning, 4000)
+        self.refresh_tray()
+        if on_done:
+            on_done()
+
+    def build_menu(self):
+        self.menu.clear()
+        state = NetClient.active_primary()
+        if state:
+            title = self.menu.addAction(QIcon.fromTheme("network-wireless" if state["type"] == "wifi" else "network-wired"),
+                                        f"Conectado: {state['connection'] or state['device']}")
+            title.setEnabled(False)
+            act = self.menu.addAction("Desconectar")
+            act.triggered.connect(self._disconnect)
+            if state["type"] == "wifi":
+                act2 = self.menu.addAction("Desactivar Wi-Fi")
+                act2.triggered.connect(lambda: self._radio(False))
+        else:
+            title = self.menu.addAction(QIcon.fromTheme("network-wireless-0"), "Sin conexión")
+            title.setEnabled(False)
+            if not NetClient.wifi_enabled():
+                act = self.menu.addAction("Activar Wi-Fi")
+                act.triggered.connect(lambda: self._radio(True))
+        self.menu.addSeparator()
+        if NetClient.wifi_enabled():
+            nets = NetClient.scan(force=False)
+            if nets:
+                for n in nets[:10]:
+                    label = ("● " if n["in_use"] else "   ") + n["ssid"] + ("  🔒" if n["security"] else "")
+                    a = self.menu.addAction(QIcon.fromTheme("network-wireless"), label)
+                    if n["in_use"]:
+                        a.triggered.connect(self._disconnect)
+                    else:
+                        a.triggered.connect(lambda checked=False, s=n["ssid"], sec=n["security"]: self._connect(s, sec))
+            else:
+                a = self.menu.addAction("No hay redes Wi-Fi")
+                a.setEnabled(False)
+        self.menu.addSeparator()
+        a = self.menu.addAction(QIcon.fromTheme("view-refresh"), "Actualizar")
+        a.triggered.connect(self._rescan)
+        a = self.menu.addAction(QIcon.fromTheme("preferences-system-network"), "Configuración de red…")
+        a.triggered.connect(self.show_window)
+        a = self.menu.addAction(QIcon.fromTheme("application-exit"), "Salir")
+        a.triggered.connect(self.quit)
+
+    def _radio(self, on):
+        run_nmcli(["radio", "wifi", "on" if on else "off"])
+        QTimer.singleShot(500, self.refresh_tray)
+
+    def _rescan(self):
+        run_nmcli(["device", "wifi", "rescan"], timeout=10)
+        QTimer.singleShot(1500, self.refresh_tray)
+
+    def _disconnect(self):
+        state = NetClient.active_primary()
+        if state:
+            run_nmcli(["device", "disconnect", state["device"]], timeout=20)
+            QTimer.singleShot(700, self.refresh_tray)
+
+    def _connect(self, ssid, security):
+        psk = None
+        if security:
+            psk, ok = QInputDialog.getText(None, f"Conectar a {ssid}", "Contraseña:", QLineEdit.Password)
+            if not ok:
+                return
+            if not psk:
+                return
+        args = ["-w", "45", "device", "wifi", "connect", ssid]
+        if psk is not None:
+            args += ["password", psk]
+        self.run_async(args, f"Conectando a {ssid}…", None)
+
+    def refresh_tray(self):
+        state = NetClient.active_primary()
+        if state:
+            icon_name = "network-wired" if state["type"] == "ethernet" else "network-wireless"
+            self.tray.setIcon(QIcon.fromTheme(icon_name))
+            self.tray.setToolTip(f"Red — {state['connection'] or state['device']}")
+        else:
+            self.tray.setIcon(QIcon.fromTheme("network-wireless-0"))
+            self.tray.setToolTip("Red — sin conexión")
+        if self.window is not None and self.window.isVisible():
+            self.window.refresh()
+
+
+def main():
+    if shutil.which("nmcli") is None:
+        print("nmcli no está disponible", file=sys.stderr)
+        return 1
+    want_window = "--window" in sys.argv or "-w" in sys.argv
+    # Single-instance: if another instance is running, ask it to show the window.
+    sock = QLocalSocket()
+    sock.connectToServer(SERVER_NAME)
+    if sock.waitForConnected(250):
+        sock.write(b"show\n")
+        sock.flush()
+        sock.waitForBytesWritten(250)
+        sock.disconnectFromServer()
+        return 0
+    app = NetTrayApp(sys.argv)
+    if want_window:
+        app.show_window()
+    return app.exec()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,244 @@
+#!/usr/bin/python3
+"""Visor de PDF de Titan."""
+import os
+import sys
+
+from PySide6.QtCore import Qt, QSize, QPointF, QSettings
+from PySide6.QtGui import QAction, QKeySequence
+from PySide6.QtPdf import QPdfDocument, QPdfBookmarkModel
+from PySide6.QtPdfWidgets import QPdfView
+from PySide6.QtWidgets import (
+    QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QToolBar,
+    QLineEdit, QSpinBox, QLabel, QSplitter, QTreeView, QFileDialog, QMessageBox,
+    QListWidget, QListWidgetItem, QStyle,
+)
+
+from titan_common import HOME, init_app, theme_icon
+
+
+class PdfWindow(QMainWindow):
+    def __init__(self, path=None):
+        super().__init__()
+        self.setWindowIcon(theme_icon("titan-pdf", "application-pdf"))
+        self.resize(1040, 740)
+        self.setMinimumSize(700, 480)
+        self.settings = QSettings("Titan", "Pdf")
+        self.path = None
+        self.doc = QPdfDocument(self)
+
+        central = QWidget()
+        self.setCentralWidget(central)
+        root = QVBoxLayout(central)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(0)
+
+        tb = QToolBar("PDF")
+        tb.setMovable(False)
+        tb.setIconSize(QSize(18, 18))
+        tb.setToolButtonStyle(Qt.ToolButtonIconOnly)
+        self.addToolBar(tb)
+        def act(icon, text, shortcut, slot):
+            a = QAction(theme_icon(icon, "application-pdf"), text, self)
+            if shortcut:
+                a.setShortcut(QKeySequence(shortcut))
+            a.triggered.connect(slot)
+            tb.addAction(a)
+            return a
+        act("document-open", "Abrir", "Ctrl+O", self.open_dialog)
+        tb.addSeparator()
+        act("go-previous", "Página anterior", "Ctrl+Left", lambda: self.step_page(-1))
+        self.spin_page = QSpinBox()
+        self.spin_page.setMinimum(1)
+        self.spin_page.setMaximum(1)
+        self.spin_page.setSuffix(" / 1")
+        self.spin_page.valueChanged.connect(self.page_spin_changed)
+        tb.addWidget(self.spin_page)
+        act("go-next", "Página siguiente", "Ctrl+Right", lambda: self.step_page(1))
+        tb.addSeparator()
+        act("zoom-out", "Alejar", "Ctrl+-", lambda: self.zoom(1 / 1.2))
+        act("zoom-in", "Acercar", "Ctrl+=", lambda: self.zoom(1.2))
+        act("zoom-fit-best", "Ajustar ancho", "Ctrl+0", self.fit_width)
+        act("zoom-original", "Ajustar página", "Ctrl+1", self.fit_page)
+        tb.addSeparator()
+        self.search = QLineEdit()
+        self.search.setPlaceholderText("Buscar en el PDF…")
+        self.search.setClearButtonEnabled(True)
+        self.search.setMaximumWidth(230)
+        self.search.returnPressed.connect(self.do_search)
+        tb.addWidget(self.search)
+        self.btn_next_match = act("go-down-search", "Siguiente coincidencia", "F3", self.next_match)
+        self.lbl_search = QLabel("")
+        self.lbl_search.setStyleSheet("padding: 0 6px; color: palette(mid);")
+        tb.addWidget(self.lbl_search)
+
+        splitter = QSplitter()
+        root.addWidget(splitter, 1)
+        self.sidebar = QListWidget()
+        self.sidebar.setFixedWidth(170)
+        self.sidebar.setIconSize(QSize(120, 150))
+        self.sidebar.itemClicked.connect(self.sidebar_clicked)
+        splitter.addWidget(self.sidebar)
+
+        self.view = QPdfView()
+        self.view.setDocument(self.doc)
+        self.view.setPageMode(QPdfView.PageMode.MultiPage)
+        self.view.setZoomMode(QPdfView.ZoomMode.FitToWidth)
+        self.view.setPageSpacing(10)
+        splitter.addWidget(self.view)
+        splitter.setStretchFactor(1, 1)
+        splitter.setSizes([170, 870])
+
+        self.status = QLabel("Abre un PDF para empezar")
+        self.status.setStyleSheet("padding: 4px 10px; color: palette(mid);")
+        self.statusBar().addWidget(self.status, 1)
+
+        self.doc.pageCountChanged.connect(self.update_page_count)
+        self.doc.statusChanged.connect(self.doc_status)
+        self.doc.passwordRequired.connect(self.ask_password)
+        self.view.pageNavigator().currentPageChanged.connect(self.page_changed)
+        self.matches = []
+        self.match_idx = -1
+
+        geo = self.settings.value("geometry")
+        if geo:
+            self.restoreGeometry(geo)
+        if path and os.path.isfile(path):
+            self.load_file(path)
+
+    def open_dialog(self):
+        start = os.path.dirname(self.path) if self.path else HOME
+        path, _ = QFileDialog.getOpenFileName(self, "Abrir PDF", start, "Documentos PDF (*.pdf);;Todos (*)")
+        if path:
+            self.load_file(path)
+
+    def load_file(self, path):
+        self.matches = []
+        self.match_idx = -1
+        self.lbl_search.setText("")
+        self.path = path
+        self.doc.close()
+        self.doc.load(path)
+        self.setWindowTitle(f"{os.path.basename(path)} — Visor de PDF")
+        self.settings.setValue("lastDir", os.path.dirname(path))
+        self.update_page_count(self.doc.pageCount())
+
+    def doc_status(self, status):
+        if status == QPdfDocument.Status.Error:
+            QMessageBox.warning(self, "Visor de PDF", "No se pudo abrir el archivo PDF.")
+        elif status == QPdfDocument.Status.Ready:
+            self.fit_width()
+            self.populate_sidebar()
+
+    def ask_password(self):
+        from PySide6.QtWidgets import QInputDialog
+        pw, ok = QInputDialog.getText(self, "PDF protegido", "Contraseña del documento:", QLineEdit.Password)
+        if ok and pw:
+            self.doc.setPassword(pw)
+
+    def update_page_count(self, count):
+        count = max(1, int(count))
+        self.spin_page.blockSignals(True)
+        self.spin_page.setMaximum(count)
+        self.spin_page.setSuffix(f" / {count}")
+        self.spin_page.blockSignals(False)
+        if self.path:
+            pages = max(0, self.doc.pageCount())
+            self.status.setText(f"{os.path.basename(self.path)}  ·  {pages} páginas  ·  {int(os.path.getsize(self.path) / 1024)} KB")
+
+    def populate_sidebar(self):
+        self.sidebar.clear()
+        pages = max(0, self.doc.pageCount())
+        for i in range(pages):
+            label = self.doc.pageLabel(i) or str(i + 1)
+            item = QListWidgetItem(f"Página {label}")
+            item.setData(Qt.UserRole, i)
+            item.setTextAlignment(Qt.AlignHCenter)
+            self.sidebar.addItem(item)
+        if self.sidebar.count():
+            self.sidebar.setCurrentRow(0)
+
+    def sidebar_clicked(self, item):
+        page = item.data(Qt.UserRole)
+        if page is not None:
+            self.view.pageNavigator().jump(int(page), QPointF(0, 0), 1.0)
+
+    def page_changed(self, page):
+        self.spin_page.blockSignals(True)
+        self.spin_page.setValue(int(page) + 1)
+        self.spin_page.blockSignals(False)
+        if 0 <= page < self.sidebar.count():
+            self.sidebar.blockSignals(True)
+            self.sidebar.setCurrentRow(int(page))
+            self.sidebar.blockSignals(False)
+
+    def page_spin_changed(self, val):
+        self.view.pageNavigator().jump(val - 1, QPointF(0, 0), 1.0)
+
+    def step_page(self, delta):
+        nav = self.view.pageNavigator()
+        cur = int(nav.currentPage())
+        target = max(0, min(max(0, self.doc.pageCount() - 1), cur + delta))
+        nav.jump(target, QPointF(0, 0), 1.0)
+
+    def zoom(self, factor):
+        if self.view.zoomMode() != QPdfView.ZoomMode.Custom:
+            self.view.setZoomMode(QPdfView.ZoomMode.Custom)
+        self.view.setZoomFactor(max(0.1, min(8.0, self.view.zoomFactor() * factor)))
+
+    def fit_width(self):
+        self.view.setZoomMode(QPdfView.ZoomMode.FitToWidth)
+
+    def fit_page(self):
+        self.view.setZoomMode(QPdfView.ZoomMode.FitInView)
+
+    def do_search(self):
+        term = self.search.text().strip()
+        self.matches = []
+        self.match_idx = -1
+        if not term or self.doc.pageCount() <= 0:
+            self.lbl_search.setText("")
+            return
+        # Búsqueda de texto página a página con la API de QtPdf
+        try:
+            low = term.lower()
+            for idx in range(self.doc.pageCount()):
+                sel = self.doc.getAllText(idx)
+                page_text = sel.text() if sel is not None else ""
+                if not page_text:
+                    continue
+                pos = page_text.lower().find(low)
+                while pos >= 0:
+                    self.matches.append(idx)
+                    pos = page_text.lower().find(low, pos + max(1, len(low)))
+        except Exception:
+            self.matches = []
+        if self.matches:
+            self.match_idx = 0
+            self.view.pageNavigator().jump(self.matches[0], QPointF(0, 0), 1.0)
+            self.lbl_search.setText(f"1 / {len(self.matches)}")
+        else:
+            self.lbl_search.setText("Sin resultados")
+
+    def next_match(self):
+        if not self.matches:
+            return
+        self.match_idx = (self.match_idx + 1) % len(self.matches)
+        self.view.pageNavigator().jump(self.matches[self.match_idx], QPointF(0, 0), 1.0)
+        self.lbl_search.setText(f"{self.match_idx + 1} / {len(self.matches)}")
+
+    def closeEvent(self, event):
+        self.settings.setValue("geometry", self.saveGeometry())
+        event.accept()
+
+
+def main():
+    app = QApplication(sys.argv)
+    init_app(app, "titan-pdf", "titan-pdf")
+    path = sys.argv[1] if len(sys.argv) > 1 else None
+    w = PdfWindow(path)
+    w.show()
+    return app.exec()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

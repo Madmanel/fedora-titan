@@ -1,0 +1,10 @@
+# Se ejecuta al arrancar labwc (sh)
+dbus-update-activation-environment --systemd WAYLAND_DISPLAY DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE QT_QPA_PLATFORMTHEME QT_QPA_PLATFORM
+# Necesario para que arranquen los portales (diálogos de archivos, compartir pantalla)
+systemctl --user start labwc-session.target
+qt-shell-labwc panel &
+/usr/libexec/lxqt-policykit-agent &
+# Apaga la pantalla a los 10 min y bloquea antes de suspender
+swayidle -w timeout 600 'wlopm --off "*"' resume 'wlopm --on "*"' before-sleep 'qt-shell-labwc bloquear' &
+# Carrusel de fondos NASA
+"$HOME/.local/bin/titan-nasa-carousel" --daemon >/dev/null 2>&1 &

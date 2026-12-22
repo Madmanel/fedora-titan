@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Control de volumen
+Comment=Control de volumen y micrófono
+Exec=/usr/bin/titan-volume %U
+Icon=titan-volume
+Terminal=false
+Categories=AudioVideo;
+Keywords=volumen;sonido;microfono;altavoz;
+StartupNotify=true

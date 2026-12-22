@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Paquetes
+Comment=Gestor de paquetes y actualizaciones
+Exec=/usr/bin/qt-software
+Icon=qt-software
+Terminal=false
+Categories=System;PackageManager;Settings;
+Keywords=software;paquetes;dnf;actualizar;instalar;
+StartupNotify=true

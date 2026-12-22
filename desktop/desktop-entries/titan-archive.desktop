@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Compresor de archivos
+Comment=Gestor de archivos comprimidos (7-Zip)
+Exec=/usr/bin/titan-archive %U
+Icon=titan-archive
+Terminal=false
+Categories=Utility;Archiving;Compression;
+Keywords=zip;7z;tar;comprimir;extraer;archivo;
+StartupNotify=true

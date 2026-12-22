@@ -1,0 +1,897 @@
+#!/usr/bin/python3
+"""Archivos — gestor de archivos de Titan, inspirado en GNOME Files."""
+import os
+import shutil
+import sys
+import time
+from datetime import datetime
+
+from PySide6.QtCore import (
+    Qt, QDir, QModelIndex, QSize, QSettings, QSortFilterProxyModel, QStandardPaths, QUrl,
+    QRect, QRectF, QPointF, QEvent, QThreadPool, QRunnable, QObject, Signal,
+)
+from PySide6.QtGui import (
+    QAction, QDesktopServices, QIcon, QKeySequence, QPainter, QPainterPath, QColor, QPen,
+    QFontMetrics, QPalette, QImage, QImageReader, QPixmap,
+)
+from PySide6.QtWidgets import (
+    QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QSplitter,
+    QToolBar, QLineEdit, QListWidget, QListWidgetItem, QListView, QTreeView,
+    QStackedWidget, QFileDialog, QInputDialog, QMessageBox, QMenu, QLabel,
+    QStyle, QAbstractItemView, QStyledItemDelegate, QStyleOptionViewItem, QToolButton, QFrame,
+    QSlider,
+)
+try:
+    from PySide6.QtWidgets import QFileSystemModel
+except ImportError:
+    from PySide6.QtGui import QFileSystemModel
+
+from titan_common import HOME, human_size, icon_for, init_app, open_path, theme_icon, accent, is_dark
+
+IMAGE_EXT = {".png", ".jpg", ".jpeg", ".jfif", ".webp", ".gif", ".bmp", ".svg", ".ico",
+             ".avif", ".tif", ".tiff", ".pdf"}
+THUMB_EXTS = {e[1:] for e in IMAGE_EXT}
+THUMB_ROLE = Qt.UserRole + 100
+THUMB_SIZE = 256
+ICON_MIN, ICON_MAX, ICON_DEFAULT, ICON_STEP = 32, 160, 64, 8
+TRASH_FILES = os.path.join(HOME, ".local/share/Trash/files")
+TRASH_INFO = os.path.join(HOME, ".local/share/Trash/info")
+
+
+class NameFilterProxy(QSortFilterProxyModel):
+    def __init__(self):
+        super().__init__()
+        self.query = ""
+        self.setDynamicSortFilter(True)
+
+    def set_query(self, text):
+        self.query = (text or "").strip().lower()
+        self.invalidateFilter()
+
+    def filterAcceptsRow(self, row, parent):
+        if not self.query:
+            return True
+        idx = self.sourceModel().index(row, 0, parent)
+        name = self.sourceModel().fileName(idx).lower()
+        return self.query in name
+
+
+class ThumbTask(QRunnable):
+    """Carga y escala una miniatura fuera del hilo de la interfaz."""
+    def __init__(self, loader, path):
+        super().__init__()
+        self.loader = loader
+        self.path = path
+
+    def run(self):
+        img = QImage()
+        try:
+            reader = QImageReader(self.path)
+            reader.setAutoTransform(True)
+            size = reader.size()
+            if size.isValid() and (size.width() > THUMB_SIZE or size.height() > THUMB_SIZE):
+                size.scale(THUMB_SIZE, THUMB_SIZE, Qt.KeepAspectRatio)
+                reader.setScaledSize(size)
+            img = reader.read()
+            if not img.isNull() and (img.width() > THUMB_SIZE or img.height() > THUMB_SIZE):
+                img = img.scaled(THUMB_SIZE, THUMB_SIZE, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+        except Exception:
+            img = QImage()
+        self.loader.thumbReady.emit(self.path, img)
+
+
+class ThumbnailLoader(QObject):
+    """Miniaturas de imágenes en segundo plano con caché por ruta y modificación."""
+    thumbReady = Signal(str, QImage)
+    changed = Signal()
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.cache = {}    # ruta -> (mtime_ns, tamaño, QIcon)
+        self.failed = {}   # ruta -> (mtime_ns, tamaño)
+        self.pending = set()
+        self.max_cache = 600
+        self.pool = QThreadPool()
+        self.pool.setMaxThreadCount(3)
+        self.thumbReady.connect(self._store)
+
+    @staticmethod
+    def key(path):
+        try:
+            st = os.stat(path)
+            return st.st_mtime_ns, st.st_size
+        except OSError:
+            return None
+
+    def get(self, path):
+        k = self.key(path)
+        if k is None:
+            return None
+        entry = self.cache.get(path)
+        if entry is not None and entry[0] == k[0] and entry[1] == k[1]:
+            return entry[2]
+        if self.failed.get(path) == k:
+            return None
+        if path not in self.pending:
+            self.pending.add(path)
+            self.pool.start(ThumbTask(self, path))
+        return None
+
+    def _store(self, path, img):
+        self.pending.discard(path)
+        k = self.key(path)
+        if k is None:
+            return
+        if img.isNull():
+            self.failed[path] = k
+            return
+        if len(self.cache) >= self.max_cache:
+            for old in list(self.cache)[:self.max_cache // 4]:
+                self.cache.pop(old, None)
+        self.cache[path] = (k[0], k[1], QIcon(QPixmap.fromImage(img)))
+        self.changed.emit()
+
+
+class FileModel(QFileSystemModel):
+    """QFileSystemModel con iconos temáticos y miniaturas de imágenes."""
+    EXT_ICONS = {
+        "png": "image-x-generic", "jpg": "image-x-generic", "jpeg": "image-x-generic",
+        "webp": "image-x-generic", "gif": "image-x-generic", "bmp": "image-x-generic",
+        "svg": "image-x-generic", "ico": "image-x-generic", "avif": "image-x-generic",
+        "pdf": "application-pdf", "txt": "text-x-generic", "md": "text-x-generic",
+        "log": "text-x-generic", "json": "text-x-generic", "xml": "text-x-generic",
+        "zip": "package-x-generic", "7z": "package-x-generic", "tar": "package-x-generic",
+        "gz": "package-x-generic", "xz": "package-x-generic", "rar": "package-x-generic",
+        "mp3": "audio-x-generic", "flac": "audio-x-generic", "ogg": "audio-x-generic",
+        "wav": "audio-x-generic", "mp4": "video-x-generic", "mkv": "video-x-generic",
+        "webm": "video-x-generic", "avi": "video-x-generic",
+        "py": "text-x-script", "sh": "text-x-script", "html": "text-html",
+    }
+
+    def __init__(self, thumbs, parent=None):
+        super().__init__(parent)
+        self.thumbs = thumbs
+
+    def data(self, index, role=Qt.DecorationRole):
+        if index.isValid() and index.column() == 0 and role in (Qt.DecorationRole, THUMB_ROLE):
+            info = self.fileInfo(index)
+            if info.isDir():
+                return False if role == THUMB_ROLE else theme_icon("folder", "folder")
+            ext = info.suffix().lower()
+            if ext in THUMB_EXTS:
+                icon = self.thumbs.get(info.absoluteFilePath())
+                if role == THUMB_ROLE:
+                    return icon is not None
+                if icon is not None:
+                    return icon
+                name = "application-pdf" if ext == "pdf" else "image-x-generic"
+                return theme_icon(name, "text-x-generic")
+            if role == THUMB_ROLE:
+                return False
+            if info.isExecutable():
+                return theme_icon("application-x-executable", "application-x-executable")
+            name = self.EXT_ICONS.get(ext, "text-x-generic")
+            return theme_icon(name, "text-x-generic")
+        return super().data(index, role)
+
+
+class ZoomListView(QListView):
+    """Vista de iconos con zoom mediante Ctrl + rueda del ratón."""
+    zoomRequested = Signal(int)
+
+    def wheelEvent(self, event):
+        if event.modifiers() & Qt.ControlModifier:
+            delta = event.angleDelta().y()
+            if delta:
+                self.zoomRequested.emit(1 if delta > 0 else -1)
+                event.accept()
+                return
+        super().wheelEvent(event)
+
+
+class IconDelegate(QStyledItemDelegate):
+    def __init__(self, parent=None, icon_size=ICON_DEFAULT):
+        super().__init__(parent)
+        self.acc = accent()
+        self.dark = is_dark()
+        self.icon_size = icon_size
+
+    @staticmethod
+    def cell_size(icon_size):
+        return max(96, icon_size + 58), icon_size + 52
+
+    def sizeHint(self, option, index):
+        w, h = self.cell_size(self.icon_size)
+        return QSize(w, h)
+
+    def paint(self, painter, option, index):
+        painter.save()
+        painter.setRenderHint(QPainter.Antialiasing, True)
+        painter.setRenderHint(QPainter.SmoothPixmapTransform, True)
+        rect = option.rect.adjusted(4, 4, -4, -4)
+        selected = bool(option.state & QStyle.State_Selected)
+        hover = bool(option.state & QStyle.State_MouseOver)
+        if selected:
+            bg = QColor(self.acc)
+            bg.setAlpha(48 if not self.dark else 80)
+        elif hover:
+            bg = QColor(255, 255, 255, 26) if self.dark else QColor(0, 0, 0, 14)
+        else:
+            bg = QColor(0, 0, 0, 0)
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(bg)
+        painter.drawRoundedRect(rect, 12, 12)
+        if selected:
+            border = QColor(self.acc)
+            border.setAlpha(190)
+            painter.setPen(QPen(border, 1.4))
+            painter.setBrush(Qt.NoBrush)
+            painter.drawRoundedRect(rect.adjusted(0, 0, -1, -1), 12, 12)
+        icon = index.data(Qt.DecorationRole)
+        name = str(index.data(Qt.DisplayRole) or "")
+        s = self.icon_size
+        icon_rect = QRect(rect.center().x() - s // 2, rect.top() + 10, s, s)
+        is_thumb = bool(index.data(THUMB_ROLE))
+        if isinstance(icon, QIcon) and not icon.isNull():
+            if is_thumb:
+                pm = icon.pixmap(icon_rect.size())
+                if not pm.isNull():
+                    dpr = pm.devicePixelRatio() or 1.0
+                    tw, th = int(pm.width() / dpr), int(pm.height() / dpr)
+                    tw, th = min(tw, s), min(th, s)
+                    target = QRectF(icon_rect.center().x() - tw / 2, icon_rect.center().y() - th / 2, tw, th)
+                    radius = 8 if s >= 48 else 5
+                    path = QPainterPath()
+                    path.addRoundedRect(target, radius, radius)
+                    painter.save()
+                    painter.setClipPath(path)
+                    painter.drawPixmap(target.toRect(), pm)
+                    painter.restore()
+                    painter.setBrush(Qt.NoBrush)
+                    painter.setPen(QPen(QColor(255, 255, 255, 40) if self.dark else QColor(0, 0, 0, 32), 1))
+                    painter.drawRoundedRect(target.adjusted(0.5, 0.5, -0.5, -0.5), radius, radius)
+            else:
+                icon.paint(painter, icon_rect, Qt.AlignCenter, QIcon.Normal,
+                           QIcon.Selected if selected else QIcon.Off)
+        text_rect = QRect(rect.left() + 6, rect.top() + 10 + s + 4, rect.width() - 12, 30)
+        font = painter.font()
+        font.setPointSize(9)
+        painter.setFont(font)
+        fm = QFontMetrics(font)
+        painter.setPen(QColor("#ffffff") if self.dark else QColor("#1d1d1f"))
+        if fm.horizontalAdvance(name) <= text_rect.width():
+            painter.drawText(text_rect, Qt.AlignHCenter | Qt.AlignTop, name)
+        else:
+            line1, line2 = self.split_name(name, fm, text_rect.width())
+            lh = fm.height()
+            painter.drawText(QRect(text_rect.left(), text_rect.top(), text_rect.width(), lh),
+                             Qt.AlignHCenter | Qt.AlignTop, line1)
+            if line2:
+                painter.drawText(QRect(text_rect.left(), text_rect.top() + lh, text_rect.width(), lh),
+                                 Qt.AlignHCenter | Qt.AlignTop, line2)
+        painter.restore()
+
+    @staticmethod
+    def split_name(name, fm, width):
+        """Parte un nombre largo en dos líneas (por palabras o por caracteres)."""
+        words = name.split()
+        if len(words) > 1:
+            line1, line2 = "", ""
+            for w in words:
+                if line2:
+                    line2 += " " + w
+                elif line1 and fm.horizontalAdvance(line1 + " " + w) > width:
+                    line2 = w
+                else:
+                    line1 = (line1 + " " + w).strip()
+            if line2:
+                return fm.elidedText(line1, Qt.ElideRight, width), fm.elidedText(line2, Qt.ElideRight, width)
+        # Una sola palabra (o nombres con guiones bajos): partir cerca de la mitad
+        cut = len(name) // 2
+        for i in range(len(name) // 2, min(len(name) - 1, len(name) // 2 + 10)):
+            if name[i] in "_- .":
+                cut = i + 1
+                break
+        line1, line2 = name[:cut], name[cut:]
+        while len(line1) > 1 and fm.horizontalAdvance(line1) > width:
+            line1 = line1[:-1]
+            line2 = name[len(line1):]
+        return fm.elidedText(line1, Qt.ElideRight, width), fm.elidedText(line2, Qt.ElideRight, width)
+
+
+class FilesWindow(QMainWindow):
+    def __init__(self, start_path=None):
+        super().__init__()
+        self.settings = QSettings("Titan", "Files")
+        self.setWindowIcon(theme_icon("titan-files", "system-file-manager"))
+        self.resize(1080, 700)
+        self.setMinimumSize(800, 540)
+        self.history = []
+        self.future = []
+        self.current_path = ""
+        self.acc = accent()
+        self.dark = is_dark()
+        try:
+            self.icon_size = int(self.settings.value("icon_size", ICON_DEFAULT))
+        except Exception:
+            self.icon_size = ICON_DEFAULT
+        self.icon_size = max(ICON_MIN, min(ICON_MAX, self.icon_size))
+        self.thumbs = ThumbnailLoader(self)
+
+        bg = "#181a21" if self.dark else "#f5f7fb"
+        header_bg = "#20232c" if self.dark else "#ffffff"
+        side_bg = "#1e2128" if self.dark else "#eef2f8"
+        fg = "#f0f3fa" if self.dark else "#1d1d1f"
+        dim = "#98a3b8" if self.dark else "#6e7684"
+        line = "#303644" if self.dark else "#d9e1ec"
+        acc = self.acc.name()
+        self.setStyleSheet(
+            f"QMainWindow {{ background: {bg}; color: {fg}; }}"
+            f"QWidget {{ color: {fg}; }}"
+            f"QFrame#header {{ background: {header_bg}; border-bottom: 1px solid {line}; }}"
+            f"QToolButton {{ background: transparent; border: none; border-radius: 9px; padding: 6px; }}"
+            f"QToolButton:hover {{ background: {line}; }}"
+            f"QToolButton:pressed {{ background: {acc}; }}"
+            f"QSlider {{ background: transparent; }}"
+            f"QSlider::groove:horizontal {{ height: 4px; border-radius: 2px; background: {line}; }}"
+            f"QSlider::sub-page:horizontal {{ background: {acc}; border-radius: 2px; }}"
+            f"QSlider::handle:horizontal {{ width: 14px; height: 14px; margin: -5px 0; border-radius: 7px; background: {acc}; }}"
+            f"QLineEdit {{ background: {header_bg}; color: {fg}; border: 1px solid {line};"
+            f" border-radius: 10px; padding: 6px 11px; selection-background-color: {acc}; }}"
+            f"QLineEdit:focus {{ border-color: {acc}; }}"
+            f"QFrame#sidebar {{ background: {side_bg}; }}"
+            f"QListWidget {{ background: transparent; border: none; outline: none; padding: 4px 6px; }}"
+            f"QListWidget::item {{ height: 34px; padding-left: 8px; border-radius: 9px; color: {fg}; }}"
+            f"QListWidget::item:hover {{ background: rgba(128,128,128,0.14); }}"
+            f"QListWidget::item:selected {{ background: {acc}; color: #ffffff; }}"
+            f"QLabel#contentTitle {{ padding: 12px 16px 4px 16px; font-size: 16pt; color: {fg}; }}"
+            f"QLabel#statusText {{ padding: 4px 12px; color: {dim}; }}"
+            f"QListView {{ background: transparent; border: none; outline: none; }}"
+            f"QTreeView {{ background: {header_bg}; alternate-background-color: {bg}; border: 1px solid {line};"
+            f" border-radius: 12px; outline: none; padding: 4px; }}"
+            f"QTreeView::item {{ height: 34px; padding-left: 4px; border-radius: 7px; }}"
+            f"QTreeView::item:hover {{ background: rgba(128,128,128,0.12); }}"
+            f"QTreeView::item:selected {{ background: {acc}; color: #ffffff; }}"
+            f"QHeaderView::section {{ background: transparent; color: {dim}; border: none; padding: 6px; }}")
+
+        self.model = FileModel(self.thumbs, self)
+        self.model.setRootPath("")
+        self.model.setFilter(QDir.NoDotAndDotDot | QDir.AllEntries)
+        self.model.setReadOnly(False)
+        self.proxy = NameFilterProxy()
+        self.proxy.setSourceModel(self.model)
+
+        central = QWidget()
+        self.setCentralWidget(central)
+        root = QVBoxLayout(central)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(0)
+
+        # ------------------------------- cabecera
+        header = QFrame()
+        header.setObjectName("header")
+        hl = QHBoxLayout(header)
+        hl.setContentsMargins(14, 10, 14, 10)
+        hl.setSpacing(6)
+
+        def make_action(icon, text, shortcut, slot):
+            a = QAction(theme_icon(icon, icon), text, self)
+            if shortcut:
+                a.setShortcut(QKeySequence(shortcut))
+            a.triggered.connect(slot)
+            self.addAction(a)
+            return a
+
+        self.act_back = make_action("go-previous", "Atrás", "Alt+Left", self.go_back)
+        self.act_fwd = make_action("go-next", "Adelante", "Alt+Right", self.go_forward)
+        self.act_up = make_action("go-up", "Subir", "Alt+Up", self.go_up)
+        self.act_home = make_action("go-home", "Inicio", "Alt+Home", lambda: self.navigate(HOME))
+        self.act_new = make_action("folder-new", "Nueva carpeta", "Ctrl+Shift+N", self.new_folder)
+        self.act_hidden = make_action("view-hidden", "Mostrar archivos ocultos", "Ctrl+H", self.toggle_hidden)
+        self.act_hidden.setCheckable(True)
+        self.act_view = make_action("view-grid", "Cambiar vista", "Ctrl+1", self.toggle_view)
+        self.act_zoom_in = make_action("zoom-in", "Ampliar iconos", None, lambda: self.step_zoom(1))
+        self.act_zoom_in.setShortcuts([QKeySequence(QKeySequence.StandardKey.ZoomIn), QKeySequence("Ctrl+=")])
+        self.act_zoom_out = make_action("zoom-out", "Reducir iconos", None, lambda: self.step_zoom(-1))
+        self.act_zoom_out.setShortcuts([QKeySequence(QKeySequence.StandardKey.ZoomOut), QKeySequence("Ctrl+-")])
+        self.act_zoom_reset = make_action("zoom-original", "Tamaño normal de iconos", "Ctrl+0", self.reset_zoom)
+
+        def tool_btn(action):
+            b = QToolButton()
+            b.setDefaultAction(action)
+            b.setFixedSize(34, 34)
+            b.setIconSize(QSize(18, 18))
+            return b
+
+        for a in (self.act_back, self.act_fwd, self.act_up, self.act_home):
+            hl.addWidget(tool_btn(a))
+        hl.addSpacing(4)
+        self.pathbar = QLineEdit()
+        self.pathbar.setPlaceholderText("Ruta…")
+        self.pathbar.setClearButtonEnabled(True)
+        self.pathbar.returnPressed.connect(self.path_entered)
+        hl.addWidget(self.pathbar, 1)
+        self.search = QLineEdit()
+        self.search.setPlaceholderText("Buscar en esta carpeta…")
+        self.search.setClearButtonEnabled(True)
+        self.search.setFixedWidth(210)
+        self.search.textChanged.connect(self.on_search)
+        hl.addWidget(self.search)
+        hl.addSpacing(4)
+        hl.addWidget(tool_btn(self.act_new))
+        hl.addWidget(tool_btn(self.act_hidden))
+        hl.addWidget(tool_btn(self.act_view))
+        hl.addSpacing(2)
+        self.btn_zoom_out = QToolButton()
+        self.btn_zoom_out.setIcon(theme_icon("zoom-out", "zoom-out"))
+        self.btn_zoom_out.setToolTip("Reducir iconos (Ctrl+-)")
+        self.btn_zoom_out.setFixedSize(30, 30)
+        self.btn_zoom_out.setIconSize(QSize(16, 16))
+        self.btn_zoom_out.setAutoRepeat(True)
+        self.btn_zoom_out.clicked.connect(lambda: self.step_zoom(-1))
+        self.zoom_slider = QSlider(Qt.Horizontal)
+        self.zoom_slider.setRange(ICON_MIN, ICON_MAX)
+        self.zoom_slider.setSingleStep(ICON_STEP)
+        self.zoom_slider.setPageStep(ICON_STEP * 2)
+        self.zoom_slider.setFixedWidth(88)
+        self.zoom_slider.setFocusPolicy(Qt.NoFocus)
+        self.zoom_slider.setToolTip("Tamaño de los iconos")
+        self.zoom_slider.setValue(self.icon_size)
+        self.zoom_slider.valueChanged.connect(self.set_icon_size)
+        self.btn_zoom_in = QToolButton()
+        self.btn_zoom_in.setIcon(theme_icon("zoom-in", "zoom-in"))
+        self.btn_zoom_in.setToolTip("Ampliar iconos (Ctrl++)")
+        self.btn_zoom_in.setFixedSize(30, 30)
+        self.btn_zoom_in.setIconSize(QSize(16, 16))
+        self.btn_zoom_in.setAutoRepeat(True)
+        self.btn_zoom_in.clicked.connect(lambda: self.step_zoom(1))
+        self.zoom_widgets = (self.btn_zoom_out, self.zoom_slider, self.btn_zoom_in)
+        for w in self.zoom_widgets:
+            hl.addWidget(w)
+        root.addWidget(header)
+
+        # ------------------------------- cuerpo
+        splitter = QSplitter()
+        splitter.setHandleWidth(1)
+        root.addWidget(splitter, 1)
+
+        side_wrap = QFrame()
+        side_wrap.setObjectName("sidebar")
+        side_wrap.setFixedWidth(205)
+        sl = QVBoxLayout(side_wrap)
+        sl.setContentsMargins(0, 0, 0, 0)
+        sl.setSpacing(0)
+        lbl_places = QLabel("Lugares")
+        lbl_places.setStyleSheet(f"padding: 12px 14px 2px 14px; color: {dim}; font-size: 10pt;")
+        sl.addWidget(lbl_places)
+        self.sidebar = QListWidget()
+        self.sidebar.setIconSize(QSize(20, 20))
+        self.sidebar.setFrameShape(QListWidget.NoFrame)
+        self.sidebar.setSpacing(1)
+        sl.addWidget(self.sidebar, 1)
+        splitter.addWidget(side_wrap)
+        self._build_places()
+        self.sidebar.itemClicked.connect(self.place_clicked)
+
+        content_wrap = QWidget()
+        cl = QVBoxLayout(content_wrap)
+        cl.setContentsMargins(0, 0, 0, 0)
+        cl.setSpacing(0)
+        self.lbl_title = QLabel("")
+        self.lbl_title.setObjectName("contentTitle")
+        cl.addWidget(self.lbl_title)
+        self.stack = QStackedWidget()
+        cl.addWidget(self.stack, 1)
+        splitter.addWidget(content_wrap)
+        splitter.setStretchFactor(1, 1)
+        splitter.setSizes([205, 875])
+
+        self.icon_view = ZoomListView()
+        self.icon_view.setViewMode(QListView.IconMode)
+        self.icon_view.setIconSize(QSize(self.icon_size, self.icon_size))
+        self.icon_view.setGridSize(QSize(*IconDelegate.cell_size(self.icon_size)))
+        self.icon_view.setResizeMode(QListView.Adjust)
+        self.icon_view.setMovement(QListView.Static)
+        self.icon_view.setUniformItemSizes(True)
+        self.icon_view.setMouseTracking(True)
+        self.icon_view.setSelectionMode(QAbstractItemView.ExtendedSelection)
+        self.icon_view.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.icon_view.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.icon_view.customContextMenuRequested.connect(self.view_menu)
+        self.icon_view.doubleClicked.connect(self.item_activated)
+        self.icon_view.activated.connect(self.item_activated)
+        self.icon_view.zoomRequested.connect(self.step_zoom)
+        self.delegate = IconDelegate(self.icon_view, self.icon_size)
+        self.icon_view.setItemDelegate(self.delegate)
+
+        self.list_view = QTreeView()
+        self.list_view.setRootIsDecorated(False)
+        self.list_view.setItemsExpandable(False)
+        self.list_view.setAlternatingRowColors(True)
+        self.list_view.setIconSize(QSize(24, 24))
+        self.list_view.setUniformRowHeights(True)
+        self.list_view.setSelectionMode(QAbstractItemView.ExtendedSelection)
+        self.list_view.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.list_view.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.list_view.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.list_view.customContextMenuRequested.connect(self.view_menu)
+        self.list_view.doubleClicked.connect(self.item_activated)
+        self.list_view.setColumnWidth(0, 330)
+        self.list_view.setColumnWidth(1, 110)
+        self.list_view.setColumnWidth(2, 140)
+        self.list_view.setColumnHidden(2, True)
+        self.list_view.setColumnWidth(3, 170)
+
+        for v in (self.icon_view, self.list_view):
+            v.setModel(self.proxy)
+            v.selectionModel().selectionChanged.connect(self.selection_changed)
+
+        self.stack.addWidget(self.icon_view)
+        self.stack.addWidget(self.list_view)
+        self.thumbs.changed.connect(self._thumbs_changed)
+
+        self.status = QLabel("")
+        self.status.setObjectName("statusText")
+        self.statusBar().addWidget(self.status, 1)
+        self.proxy.rowsInserted.connect(lambda *a: self.update_status())
+        self.proxy.rowsRemoved.connect(lambda *a: self.update_status())
+        self.proxy.modelReset.connect(lambda *a: self.update_status())
+        self.model.directoryLoaded.connect(lambda *a: self.update_status())
+
+        # atajos
+        for seq, fn in (("F2", self.rename_selected), ("Delete", self.trash_selected),
+                        ("Shift+Delete", self.delete_selected), ("Ctrl+F", self.search.setFocus),
+                        ("Ctrl+L", self.focus_path)):
+            a = QAction(self)
+            a.setShortcut(QKeySequence(seq))
+            a.triggered.connect(fn)
+            self.addAction(a)
+        self.act_back.setEnabled(False)
+        self.act_fwd.setEnabled(False)
+        self.apply_view_mode(self.settings.value("view", "icons"))
+        geo = self.settings.value("geometry")
+        if geo:
+            self.restoreGeometry(geo)
+        self.navigate(os.path.abspath(os.path.expanduser(start_path)) if start_path else HOME)
+
+    # ------------------------------- lugares
+    def _build_places(self):
+        places = [
+            ("Inicio", HOME, "user-home"),
+            ("Escritorio", os.path.join(HOME, "Escritorio"), "folder-desktop"),
+            ("Documentos", os.path.join(HOME, "Documentos"), "folder-documents"),
+            ("Descargas", os.path.join(HOME, "Descargas"), "folder-download"),
+            ("Imágenes", os.path.join(HOME, "Imágenes"), "folder-pictures"),
+            ("Música", os.path.join(HOME, "Música"), "folder-music"),
+            ("Vídeos", os.path.join(HOME, "Vídeos"), "folder-videos"),
+        ]
+        for name, path, icon in places:
+            if not os.path.exists(path):
+                alt = os.path.join(HOME, "Desktop" if name == "Escritorio" else name)
+                if os.path.exists(alt):
+                    path = alt
+            it = QListWidgetItem(icon_for(icon, 20, "folder"), name)
+            it.setData(Qt.UserRole, path)
+            it.setSizeHint(QSize(0, 36))
+            self.sidebar.addItem(it)
+        it = QListWidgetItem(icon_for("user-trash", 20, "user-trash"), "Papelera")
+        it.setData(Qt.UserRole, TRASH_FILES)
+        it.setSizeHint(QSize(0, 36))
+        self.sidebar.addItem(it)
+        it = QListWidgetItem(icon_for("drive-harddisk", 20, "drive-harddisk"), "Sistema")
+        it.setData(Qt.UserRole, "/")
+        it.setSizeHint(QSize(0, 36))
+        self.sidebar.addItem(it)
+
+    def place_clicked(self, item):
+        self.navigate(item.data(Qt.UserRole))
+
+    # ------------------------------- navegación
+    def navigate(self, path, record=True):
+        path = os.path.abspath(os.path.expanduser(path))
+        if not os.path.isdir(path):
+            if os.path.isfile(path):
+                path = os.path.dirname(path)
+            else:
+                return
+        if record and self.current_path and path != self.current_path:
+            self.history.append(self.current_path)
+            self.future.clear()
+        self.current_path = path
+        src = self.model.index(path)
+        root_idx = self.proxy.mapFromSource(src)
+        self.icon_view.setRootIndex(root_idx)
+        self.list_view.setRootIndex(root_idx)
+        self.list_view.expand(root_idx)
+        self.pathbar.setText(path)
+        self.pathbar.setCursorPosition(0)
+        self.search.blockSignals(True)
+        self.search.clear()
+        self.search.blockSignals(False)
+        self.proxy.set_query("")
+        self.setWindowTitle(f"{os.path.basename(path) or path} — Archivos")
+        if hasattr(self, "lbl_title"):
+            self.lbl_title.setText(os.path.basename(path) or path)
+        self.act_back.setEnabled(bool(self.history))
+        self.act_fwd.setEnabled(bool(self.future))
+        self.update_status()
+        for i in range(self.sidebar.count()):
+            it = self.sidebar.item(i)
+            if os.path.normpath(it.data(Qt.UserRole)) == os.path.normpath(path):
+                self.sidebar.setCurrentItem(it)
+                break
+
+    def go_back(self):
+        if self.history:
+            self.future.append(self.current_path)
+            self.navigate(self.history.pop(), record=False)
+
+    def go_forward(self):
+        if self.future:
+            self.history.append(self.current_path)
+            self.navigate(self.future.pop(), record=False)
+
+    def go_up(self):
+        parent = os.path.dirname(self.current_path)
+        if parent and parent != self.current_path:
+            self.navigate(parent)
+
+    def path_entered(self):
+        raw = self.pathbar.text().strip()
+        if not raw:
+            return
+        path = os.path.expanduser(raw)
+        if not os.path.isabs(path):
+            path = os.path.join(self.current_path, path)
+        if os.path.isfile(path):
+            open_path(path)
+            self.pathbar.setText(self.current_path)
+        elif os.path.isdir(path):
+            self.navigate(path)
+        else:
+            self.pathbar.setText(self.current_path)
+
+    def focus_path(self):
+        self.pathbar.setFocus()
+        self.pathbar.selectAll()
+
+    def on_search(self, text):
+        self.proxy.set_query(text)
+        self.update_status()
+
+    def toggle_hidden(self, checked):
+        flags = QDir.NoDotAndDotDot | QDir.AllEntries
+        if not checked:
+            flags |= QDir.Hidden
+        self.model.setFilter(flags)
+
+    def toggle_view(self):
+        mode = "list" if self.stack.currentIndex() == 0 else "icons"
+        self.apply_view_mode(mode)
+
+    def apply_view_mode(self, mode):
+        if mode == "list":
+            self.stack.setCurrentIndex(1)
+            self.act_view.setIcon(theme_icon("view-list", "view-list"))
+        else:
+            self.stack.setCurrentIndex(0)
+            self.act_view.setIcon(theme_icon("view-grid", "view-grid"))
+        for w in getattr(self, "zoom_widgets", ()):
+            w.setVisible(mode != "list")
+        self.settings.setValue("view", mode)
+
+    # ------------------------------- miniaturas y zoom
+    def _thumbs_changed(self):
+        self.icon_view.viewport().update()
+        self.list_view.viewport().update()
+
+    def step_zoom(self, delta):
+        self.set_icon_size(self.icon_size + int(delta) * ICON_STEP)
+
+    def reset_zoom(self):
+        self.set_icon_size(ICON_DEFAULT)
+
+    def set_icon_size(self, size):
+        try:
+            size = int(size)
+        except Exception:
+            return
+        size = max(ICON_MIN, min(ICON_MAX, round(size / ICON_STEP) * ICON_STEP))
+        slider = getattr(self, "zoom_slider", None)
+        if slider is not None and slider.value() != size:
+            slider.blockSignals(True)
+            slider.setValue(size)
+            slider.blockSignals(False)
+        if size == getattr(self, "icon_size", None):
+            return
+        self.icon_size = size
+        if hasattr(self, "delegate"):
+            self.delegate.icon_size = size
+            self.icon_view.setIconSize(QSize(size, size))
+            cw, ch = IconDelegate.cell_size(size)
+            self.icon_view.setGridSize(QSize(cw, ch))
+            self.icon_view.viewport().update()
+        self.settings.setValue("icon_size", size)
+
+    # ------------------------------- acciones
+    def current_view(self):
+        return self.list_view if self.stack.currentIndex() == 1 else self.icon_view
+
+    def selected_indexes(self):
+        v = self.current_view()
+        return [self.proxy.mapToSource(i) for i in v.selectionModel().selectedIndexes() if i.column() == 0]
+
+    def selected_paths(self):
+        return [self.model.filePath(i) for i in self.selected_indexes()]
+
+    def item_activated(self, proxy_idx):
+        src = self.proxy.mapToSource(proxy_idx)
+        path = self.model.filePath(src)
+        if not path:
+            return
+        if os.path.isdir(path):
+            self.navigate(path)
+        else:
+            open_path(path)
+
+    def selection_changed(self, *args):
+        self.update_status()
+
+    def update_status(self):
+        v = self.current_view()
+        count = v.model().rowCount(v.rootIndex()) if v.model() else 0
+        sel = len(self.selected_paths())
+        extra = f" · {sel} seleccionados" if sel else ""
+        self.status.setText(f"{count} elementos{extra}")
+
+    def new_folder(self):
+        name, ok = QInputDialog.getText(self, "Nueva carpeta", "Nombre de la carpeta:", text="Nueva carpeta")
+        if not ok:
+            return
+        name = name.strip()
+        if not name:
+            return
+        path = os.path.join(self.current_path, name)
+        try:
+            os.makedirs(path, exist_ok=False)
+        except FileExistsError:
+            QMessageBox.warning(self, "Nueva carpeta", "Ya existe un archivo o carpeta con ese nombre.")
+        except Exception as e:
+            QMessageBox.critical(self, "Nueva carpeta", str(e))
+
+    def rename_selected(self):
+        paths = self.selected_paths()
+        if len(paths) != 1:
+            return
+        old = paths[0]
+        name, ok = QInputDialog.getText(self, "Cambiar nombre", "Nuevo nombre:", text=os.path.basename(old))
+        if not ok:
+            return
+        name = name.strip()
+        if not name or name == os.path.basename(old):
+            return
+        new = os.path.join(os.path.dirname(old), name)
+        try:
+            os.rename(old, new)
+        except Exception as e:
+            QMessageBox.critical(self, "Cambiar nombre", str(e))
+
+    def _trash_one(self, path):
+        os.makedirs(TRASH_FILES, exist_ok=True)
+        os.makedirs(TRASH_INFO, exist_ok=True)
+        base = os.path.basename(path)
+        dest = os.path.join(TRASH_FILES, base)
+        n = 1
+        stem, ext = os.path.splitext(base)
+        while os.path.exists(dest):
+            dest = os.path.join(TRASH_FILES, f"{stem}.{n}{ext}")
+            n += 1
+        info_name = os.path.basename(dest) + ".trashinfo"
+        with open(os.path.join(TRASH_INFO, info_name), "w", encoding="utf-8") as fh:
+            fh.write("[Trash Info]\n")
+            fh.write("Path=" + path + "\n")
+            fh.write("DeletionDate=" + datetime.now().strftime("%Y-%m-%dT%H:%M:%S") + "\n")
+        shutil.move(path, dest)
+
+    def trash_selected(self):
+        paths = self.selected_paths()
+        if not paths:
+            return
+        errors = []
+        for p in paths:
+            try:
+                self._trash_one(p)
+            except Exception as e:
+                errors.append(f"{os.path.basename(p)}: {e}")
+        if errors:
+            QMessageBox.warning(self, "Mover a la papelera", "\n".join(errors))
+
+    def delete_selected(self):
+        paths = self.selected_paths()
+        if not paths:
+            return
+        names = "\n".join(os.path.basename(p) for p in paths[:8])
+        if QMessageBox.question(self, "Eliminar permanentemente",
+                                f"¿Eliminar permanentemente estos {len(paths)} elementos?\n\n{names}\n\nNo se podrán recuperar.") != QMessageBox.Yes:
+            return
+        errors = []
+        for p in paths:
+            try:
+                if os.path.isdir(p) and not os.path.islink(p):
+                    shutil.rmtree(p)
+                else:
+                    os.remove(p)
+            except Exception as e:
+                errors.append(f"{os.path.basename(p)}: {e}")
+        if errors:
+            QMessageBox.warning(self, "Eliminar", "\n".join(errors))
+
+    def show_properties(self):
+        paths = self.selected_paths()
+        if len(paths) != 1:
+            return
+        p = paths[0]
+        try:
+            st = os.stat(p)
+            is_dir = os.path.isdir(p)
+            if is_dir:
+                try:
+                    total = 0
+                    for base, dirs, files in os.walk(p):
+                        for f in files:
+                            try:
+                                total += os.path.getsize(os.path.join(base, f))
+                            except OSError:
+                                pass
+                    size = human_size(total)
+                except Exception:
+                    size = "--"
+            else:
+                size = human_size(st.st_size)
+            info = [
+                f"<b>{os.path.basename(p)}</b>",
+                "",
+                f"Tipo: {'Carpeta' if is_dir else 'Archivo'}",
+                f"Ubicación: {os.path.dirname(p)}",
+                f"Tamaño: {size}",
+                f"Modificado: {datetime.fromtimestamp(st.st_mtime).strftime('%d/%m/%Y %H:%M')}",
+                f"Permisos: {oct(st.st_mode & 0o777)[2:]}",
+            ]
+            QMessageBox.information(self, "Propiedades", "\n".join(info))
+        except Exception as e:
+            QMessageBox.critical(self, "Propiedades", str(e))
+
+    def view_menu(self, pos):
+        v = self.current_view()
+        idx = v.indexAt(pos)
+        if idx.isValid() and not v.selectionModel().isSelected(idx):
+            v.setCurrentIndex(idx)
+        menu = QMenu(self)
+        paths = self.selected_paths()
+        if paths:
+            menu.addAction(theme_icon("document-open", "document-open"), "Abrir", lambda: self.item_activated(v.currentIndex()))
+            menu.addAction(theme_icon("edit-rename", "edit-rename"), "Cambiar nombre", self.rename_selected)
+            menu.addAction(theme_icon("user-trash", "user-trash"), "Mover a la papelera", self.trash_selected)
+            menu.addAction(theme_icon("edit-delete", "edit-delete"), "Eliminar permanentemente", self.delete_selected)
+            menu.addSeparator()
+            menu.addAction("Copiar ruta", lambda: QApplication.clipboard().setText("\n".join(paths)))
+            menu.addAction("Propiedades", self.show_properties)
+        menu.addAction(theme_icon("folder-new", "folder-new"), "Nueva carpeta", self.new_folder)
+        menu.exec(v.viewport().mapToGlobal(pos))
+
+    def closeEvent(self, event):
+        self.settings.setValue("geometry", self.saveGeometry())
+        event.accept()
+
+
+def main():
+    app = QApplication(sys.argv)
+    init_app(app, "titan-files", "titan-files")
+    path = sys.argv[1] if len(sys.argv) > 1 else None
+    w = FilesWindow(path)
+    w.show()
+    return app.exec()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

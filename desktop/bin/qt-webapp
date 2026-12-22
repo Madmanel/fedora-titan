@@ -1,0 +1,179 @@
+#!/usr/bin/python3
+"""
+qt-webapp — small Qt WebEngine wrapper used to run AI chat web apps as native Qt windows.
+Replaces Electron/Chromium based desktop wrappers (e.g. Claude Desktop) with a Qt app.
+"""
+import os
+import sys
+import argparse
+
+from PySide6.QtCore import Qt, QUrl, QSize, QStandardPaths
+from PySide6.QtGui import QIcon, QAction, QKeySequence
+from PySide6.QtWidgets import (
+    QApplication, QMainWindow, QToolBar, QStatusBar, QMessageBox, QFileDialog, QLabel,
+)
+from PySide6.QtWebEngineCore import QWebEngineProfile, QWebEnginePage, QWebEngineSettings
+from PySide6.QtWebEngineWidgets import QWebEngineView
+
+
+CHROME_UA = ("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) "
+             "Chrome/134.0.0.0 Safari/537.36")
+
+
+class WebWindow(QMainWindow):
+    def __init__(self, args):
+        super().__init__()
+        self.args = args
+        self.setWindowTitle(args.title)
+        self.setWindowIcon(QIcon.fromTheme(args.icon))
+        self.resize(1180, 820)
+        self.setMinimumSize(480, 360)
+
+        data_dir = os.path.join(os.path.expanduser("~/.local/share/qt-webapps"), args.profile)
+        os.makedirs(data_dir, exist_ok=True)
+        self.profile = QWebEngineProfile(args.profile, self)
+        self.profile.setPersistentStoragePath(os.path.join(data_dir, "storage"))
+        self.profile.setCachePath(os.path.join(data_dir, "cache"))
+        self.profile.setPersistentCookiesPolicy(QWebEngineProfile.PersistentCookiesPolicy.ForcePersistentCookies)
+        self.profile.setHttpUserAgent(CHROME_UA)
+        try:
+            self.profile.setHttpAcceptLanguage("es-ES,es;q=0.9,en;q=0.8")
+        except Exception:
+            pass
+
+        self.view = QWebEngineView(self)
+        self.page = QWebEnginePage(self.profile, self.view)
+        self.view.setPage(self.page)
+        s = self.view.settings()
+        s.setAttribute(QWebEngineSettings.WebAttribute.JavascriptEnabled, True)
+        s.setAttribute(QWebEngineSettings.WebAttribute.JavascriptCanOpenWindows, True)
+        s.setAttribute(QWebEngineSettings.WebAttribute.LocalStorageEnabled, True)
+        s.setAttribute(QWebEngineSettings.WebAttribute.PluginsEnabled, True)
+        s.setAttribute(QWebEngineSettings.WebAttribute.FullScreenSupportEnabled, True)
+        s.setAttribute(QWebEngineSettings.WebAttribute.ScrollAnimatorEnabled, True)
+        self.setCentralWidget(self.view)
+
+        tb = QToolBar("Navegación", self)
+        tb.setMovable(False)
+        tb.setIconSize(QSize(18, 18))
+        tb.setToolButtonStyle(Qt.ToolButtonTextBesideIcon if False else Qt.ToolButtonIconOnly)
+        self.addToolBar(tb)
+
+        self.act_back = QAction(QIcon.fromTheme("go-previous"), "Atrás", self)
+        self.act_back.setShortcut(QKeySequence("Alt+Left"))
+        self.act_back.triggered.connect(self.view.back)
+        tb.addAction(self.act_back)
+
+        self.act_fwd = QAction(QIcon.fromTheme("go-next"), "Adelante", self)
+        self.act_fwd.setShortcut(QKeySequence("Alt+Right"))
+        self.act_fwd.triggered.connect(self.view.forward)
+        tb.addAction(self.act_fwd)
+
+        self.act_reload = QAction(QIcon.fromTheme("view-refresh"), "Recargar", self)
+        self.act_reload.setShortcut(QKeySequence.StandardKey.Refresh)
+        self.act_reload.triggered.connect(self.view.reload)
+        tb.addAction(self.act_reload)
+
+        self.act_home = QAction(QIcon.fromTheme("go-home"), args.title, self)
+        self.act_home.triggered.connect(lambda: self.view.setUrl(QUrl(args.url)))
+        tb.addAction(self.act_home)
+
+        tb.addSeparator()
+        # Title label on the toolbar
+        self.title_label = QLabel(args.title)
+        self.title_label.setStyleSheet("font-weight: 600; padding: 0 8px;")
+        tb.addWidget(self.title_label)
+        tb.addSeparator()
+
+        act_zoom_out = QAction(QIcon.fromTheme("zoom-out"), "Alejar", self)
+        act_zoom_out.setShortcut(QKeySequence.ZoomOut)
+        act_zoom_out.triggered.connect(lambda: self.view.setZoomFactor(max(0.5, self.view.zoomFactor() - 0.1)))
+        tb.addAction(act_zoom_out)
+        act_zoom_in = QAction(QIcon.fromTheme("zoom-in"), "Acercar", self)
+        act_zoom_in.setShortcut(QKeySequence.ZoomIn)
+        act_zoom_in.triggered.connect(lambda: self.view.setZoomFactor(min(2.5, self.view.zoomFactor() + 0.1)))
+        tb.addAction(act_zoom_in)
+
+        act_clear = QAction(QIcon.fromTheme("edit-clear"), "Borrar datos de navegación", self)
+        act_clear.triggered.connect(self.clear_data)
+        tb.addAction(act_clear)
+
+        act_full = QAction(QIcon.fromTheme("view-fullscreen"), "Pantalla completa", self)
+        act_full.setShortcut(QKeySequence(Qt.Key_F11))
+        act_full.triggered.connect(self.toggle_fullscreen)
+        tb.addAction(act_full)
+
+        self.status = QStatusBar(self)
+        self.setStatusBar(self.status)
+        self.view.loadStarted.connect(lambda: self.status.showMessage("Cargando…"))
+        self.view.loadProgress.connect(lambda p: self.status.showMessage(f"Cargando… {p}%"))
+        self.view.loadFinished.connect(self.on_loaded)
+        self.view.titleChanged.connect(lambda t: self.setWindowTitle(t or args.title))
+        self.view.urlChanged.connect(lambda u: self.status.showMessage(u.toString(), 4000))
+
+        # Handle new window requests inside the same view (keeps OAuth flows working)
+        self.page.newWindowRequested.connect(self.on_new_window)
+
+        if getattr(args, "app_mode", False):
+            tb.hide()
+            self.status.hide()
+        self.view.setUrl(QUrl(args.url))
+        self.view.setFocus()
+
+    def on_new_window(self, request):
+        req = request.requestedUrl()
+        if req.isValid():
+            self.view.setUrl(req)
+        request.accept()
+
+    def on_loaded(self, ok):
+        self.status.showMessage("Listo" if ok else "No se pudo cargar la página", 3000)
+
+    def clear_data(self):
+        if QMessageBox.question(self, self.args.title,
+                                "¿Cerrar sesión y borrar los datos guardados de esta app?") != QMessageBox.Yes:
+            return
+        self.profile.clearAllVisitedLinks()
+        self.profile.cookieStore().deleteAllCookies()
+        self.profile.clearHttpCache()
+        self.profile.clearAllVisitedLinks()
+        self.profile.clearHttpCache()
+        try:
+            self.profile.clearAllVisitedLinks()
+            self.profile.clearAllCookies()
+        except Exception:
+            pass
+        self.view.load(QUrl(self.args.url))
+
+    def toggle_fullscreen(self):
+        if self.isFullScreen():
+            self.showNormal()
+        else:
+            self.showFullScreen()
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--name", required=True)
+    ap.add_argument("--title", default=None)
+    ap.add_argument("--url", required=True)
+    ap.add_argument("--profile", required=True)
+    ap.add_argument("--icon", default="applications-internet")
+    ap.add_argument("--app-mode", action="store_true")
+    args = ap.parse_args()
+    if not args.title:
+        args.title = args.name
+
+    # Chromium flags for Wayland / avoid GPU sandbox issues in containers/VM
+    os.environ.setdefault("QTWEBENGINE_CHROMIUM_FLAGS", "--disable-gpu-sandbox")
+    app = QApplication(sys.argv)
+    app.setApplicationName(f"qt-webapp-{args.profile}")
+    app.setApplicationDisplayName(args.title)
+    app.setWindowIcon(QIcon.fromTheme(args.icon))
+    w = WebWindow(args)
+    w.show()
+    return app.exec()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

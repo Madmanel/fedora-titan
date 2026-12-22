@@ -1,0 +1,242 @@
+#!/usr/bin/python3
+"""
+qt-firewall — small Qt (PySide6) front-end for firewalld.
+Replaces the GTK firewall-config with a pure-Qt, minimal firewall manager.
+Uses firewall-cmd; privileged changes trigger the Qt polkit agent automatically.
+"""
+import os
+import subprocess
+import sys
+import xml.etree.ElementTree as ET
+
+from PySide6.QtCore import Qt, QProcess, QSize
+from PySide6.QtGui import QIcon, QFont
+from PySide6.QtWidgets import (
+    QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QLabel,
+    QPushButton, QListWidget, QListWidgetItem, QPlainTextEdit, QSplitter,
+    QMessageBox, QInputDialog, QLineEdit, QAbstractItemView, QFrame,
+)
+
+ENV = dict(os.environ, LC_ALL="C", LANG="C")
+
+
+def fw(args, timeout=10):
+    try:
+        p = subprocess.run(["firewall-cmd"] + args, capture_output=True, text=True,
+                           timeout=timeout, env=ENV)
+        return p.returncode, p.stdout.strip(), p.stderr.strip()
+    except Exception as e:
+        return 1, "", str(e)
+
+
+class FirewallWindow(QMainWindow):
+    def __init__(self):
+        super().__init__()
+        self.setWindowTitle("Cortafuegos")
+        self.setWindowIcon(QIcon.fromTheme("qt-firewall"))
+        self.resize(760, 520)
+        self.setMinimumSize(600, 420)
+        self.proc = None
+        self.zone = "public"
+        self.panic = False
+
+        central = QWidget()
+        self.setCentralWidget(central)
+        root = QVBoxLayout(central)
+        root.setContentsMargins(16, 16, 16, 14)
+        root.setSpacing(10)
+
+        head = QHBoxLayout()
+        t = QLabel("Cortafuegos")
+        f = QFont(); f.setPointSize(15); f.setBold(True)
+        t.setFont(f)
+        head.addWidget(t)
+        head.addStretch(1)
+        self.state_label = QLabel("")
+        self.state_label.setStyleSheet("color: #6e6e73;")
+        head.addWidget(self.state_label)
+        root.addLayout(head)
+
+        self.info = QLabel("")
+        self.info.setWordWrap(True)
+        root.addWidget(self.info)
+
+        split = QSplitter(Qt.Horizontal)
+        root.addWidget(split, 1)
+
+        left = QWidget()
+        lv = QVBoxLayout(left); lv.setContentsMargins(0, 0, 0, 0); lv.setSpacing(6)
+        zl = QLabel("Servicios permitidos (zona predeterminada)")
+        zl.setStyleSheet("font-weight: 600;")
+        lv.addWidget(zl)
+        self.services = QListWidget()
+        self.services.setSelectionMode(QAbstractItemView.ExtendedSelection)
+        self.services.setIconSize(QSize(18, 18))
+        lv.addWidget(self.services, 1)
+        split.addWidget(left)
+
+        right = QWidget()
+        rv = QVBoxLayout(right); rv.setContentsMargins(0, 0, 0, 0); rv.setSpacing(6)
+        rl = QLabel("Detalles de la zona")
+        rl.setStyleSheet("font-weight: 600;")
+        rv.addWidget(rl)
+        self.details = QPlainTextEdit()
+        self.details.setReadOnly(True)
+        mono = QFont("Monospace"); mono.setStyleHint(QFont.Monospace); mono.setPointSize(9)
+        self.details.setFont(mono)
+        rv.addWidget(self.details, 1)
+        split.addWidget(right)
+        split.setSizes([260, 440])
+
+        btns = QHBoxLayout()
+        self.btn_add = QPushButton("Añadir servicio…")
+        self.btn_add.setIcon(QIcon.fromTheme("list-add"))
+        self.btn_add.clicked.connect(self.add_service)
+        self.btn_remove = QPushButton("Quitar servicio")
+        self.btn_remove.setIcon(QIcon.fromTheme("list-remove"))
+        self.btn_remove.clicked.connect(self.remove_services)
+        self.btn_panic = QPushButton("Activar modo pánico")
+        self.btn_panic.setIcon(QIcon.fromTheme("dialog-warning"))
+        self.btn_panic.clicked.connect(self.toggle_panic)
+        self.btn_reload = QPushButton("Recargar")
+        self.btn_reload.setIcon(QIcon.fromTheme("view-refresh"))
+        self.btn_reload.clicked.connect(self.reload_firewall)
+        btns.addWidget(self.btn_add)
+        btns.addWidget(self.btn_remove)
+        btns.addStretch(1)
+        btns.addWidget(self.btn_panic)
+        btns.addWidget(self.btn_reload)
+        root.addLayout(btns)
+
+        self.status = QLabel("")
+        self.status.setStyleSheet("color: #6e6e73;")
+        root.addWidget(self.status)
+
+        self.refresh()
+
+    def refresh(self):
+        # Everything shown here is read from local configuration files so that
+        # opening the app never triggers a polkit authentication dialog.
+        running = subprocess.run(["pgrep", "-x", "firewalld"], capture_output=True).returncode == 0
+        if not running:
+            self.state_label.setText("firewalld no está en ejecución")
+            self.info.setText("El servicio firewalld no está activo.")
+            self.services.clear()
+            self.details.setPlainText("")
+            return
+        self.state_label.setText("firewalld activo")
+        zone = "public"
+        try:
+            for line in open("/etc/firewalld/firewalld.conf", encoding="utf-8", errors="ignore"):
+                if line.strip().startswith("DefaultZone="):
+                    zone = line.strip().split("=", 1)[1] or "public"
+        except Exception:
+            pass
+        self.zone = zone
+        if self.panic:
+            self.info.setText(f"⚠ Modo pánico activado: todo el tráfico está bloqueado. Zona: {self.zone}")
+            self.btn_panic.setText("Desactivar modo pánico")
+        else:
+            self.info.setText(f"Zona predeterminada: {self.zone}")
+            self.btn_panic.setText("Activar modo pánico")
+        xfile = None
+        for cand in (f"/etc/firewalld/zones/{self.zone}.xml", f"/usr/lib/firewalld/zones/{self.zone}.xml"):
+            if os.path.exists(cand):
+                xfile = cand
+                break
+        svcs = []
+        if xfile:
+            try:
+                root = ET.parse(xfile).getroot()
+                short = root.findtext("short") or self.zone
+                desc = root.findtext("description") or ""
+                svcs = [e.get("name") for e in root.findall("service") if e.get("name")]
+                ports = [e.get("port") + "/" + e.get("protocol", "") for e in root.findall("port") if e.get("port")]
+                ifaces = [e.get("name") for e in root.findall("interface") if e.get("name")]
+                lines = [f"{self.zone} (default zone)", f"  descripción: {short}"]
+                if desc:
+                    lines.append(f"  {desc}")
+                lines += [
+                    f"  servicios: {' '.join(svcs)}",
+                    f"  puertos: {' '.join(ports)}",
+                    f"  interfaces: {' '.join(ifaces)}",
+                    f"  archivo: {xfile}",
+                ]
+                self.details.setPlainText("\n".join(lines))
+            except Exception as e:
+                self.details.setPlainText(f"No se pudo leer {xfile}: {e}")
+        else:
+            self.details.setPlainText(f"No se encontró la configuración XML de la zona «{self.zone}».")
+        self.services.clear()
+        icon = QIcon.fromTheme("network-server")
+        for sv in sorted(svcs):
+            self.services.addItem(QListWidgetItem(icon, sv))
+        self.status.setText(f"{len(svcs)} servicios permitidos en «{self.zone}» (configuración persistente)")
+
+    def run_fw(self, args, status_text):
+        if self.proc is not None and self.proc.state() != QProcess.NotRunning:
+            return
+        self.status.setText(status_text + "…")
+        for b in (self.btn_add, self.btn_remove, self.btn_panic, self.btn_reload):
+            b.setEnabled(False)
+        self.proc = QProcess(self)
+        self.proc.setProcessChannelMode(QProcess.MergedChannels)
+        self._done = lambda code, status: self._finished(code, status)
+        self.proc.finished.connect(self._done)
+        self.proc.start("firewall-cmd", args)
+
+    def _finished(self, code, status):
+        out = bytes(self.proc.readAllStandardOutput()).decode(errors="replace").strip() if self.proc else ""
+        if code == 0:
+            self.status.setText("Hecho")
+        else:
+            self.status.setText("No se pudo completar la operación")
+            if out:
+                QMessageBox.warning(self, "Cortafuegos", out[:500] or "Operación cancelada o no autorizada.")
+        self.refresh()
+
+    def add_service(self):
+        svc, ok = QInputDialog.getText(self, "Añadir servicio",
+                                       "Servicio (ej.: http, https, samba, mdns):")
+        if not ok or not svc.strip():
+            return
+        self.run_fw([f"--zone={self.zone}", "--add-service=" + svc.strip()],
+                    f"Añadiendo servicio {svc.strip()}")
+
+    def remove_services(self):
+        names = [it.text() for it in self.services.selectedItems()]
+        if not names:
+            return
+        if QMessageBox.question(self, "Quitar servicio",
+                                "¿Quitar " + ", ".join(names) + " de la zona «" + self.zone + "»?") != QMessageBox.Yes:
+            return
+        args = []
+        for n in names:
+            args += [f"--zone={self.zone}", "--remove-service=" + n]
+        self.run_fw(args, "Quitando servicios")
+
+    def toggle_panic(self):
+        target = "no" if self.panic else "yes"
+        msg = ("¿Desactivar el modo pánico?" if self.panic else
+               "¿Activar el modo pánico? Se bloqueará todo el tráfico de red.")
+        if QMessageBox.question(self, "Modo pánico", msg) != QMessageBox.Yes:
+            return
+        self.panic = (target == "yes")
+        self.run_fw(["--panic-on" if target == "yes" else "--panic-off"],
+                    "Cambiando modo pánico")
+
+    def reload_firewall(self):
+        self.run_fw(["--reload"], "Recargando configuración")
+
+
+def main():
+    app = QApplication(sys.argv)
+    app.setApplicationName("qt-firewall")
+    app.setWindowIcon(QIcon.fromTheme("qt-firewall"))
+    w = FirewallWindow()
+    w.show()
+    return app.exec()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

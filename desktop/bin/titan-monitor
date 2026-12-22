@@ -1,0 +1,364 @@
+#!/usr/bin/python3
+"""Monitor de procesos y rendimiento de Titan."""
+import os
+import sys
+import time
+from collections import deque
+
+import psutil
+from PySide6.QtCore import Qt, QTimer, QSize, QRectF
+from PySide6.QtGui import QAction, QColor, QPainter, QPen, QLinearGradient, QPainterPath, QFont
+from PySide6.QtWidgets import (
+    QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit,
+    QPushButton, QTreeWidget, QTreeWidgetItem, QHeaderView, QFrame, QMessageBox,
+    QComboBox, QAbstractItemView,
+)
+
+from titan_common import HOME, accent, fmt_duration, human_size, init_app, is_dark, theme_icon
+
+
+class Sparkline(QWidget):
+    def __init__(self, color, parent=None):
+        super().__init__(parent)
+        self.setMinimumHeight(40)
+        self.setMaximumHeight(48)
+        self.color = QColor(color)
+        self.values = deque([0.0] * 60, maxlen=60)
+
+    def push(self, v):
+        self.values.append(max(0.0, min(100.0, float(v))))
+        self.update()
+
+    def paintEvent(self, event):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing, True)
+        w, h = self.width(), self.height()
+        pts = list(self.values)
+        if len(pts) < 2:
+            return
+        step = w / max(1, len(pts) - 1)
+        path = QPainterPath()
+        path.moveTo(0, h)
+        for i, v in enumerate(pts):
+            x = i * step
+            y = h - (v / 100.0) * (h - 6) - 3
+            path.lineTo(x, y)
+        path.lineTo(w, h)
+        path.closeSubpath()
+        g = QLinearGradient(0, 0, 0, h)
+        c = QColor(self.color)
+        g.setColorAt(0.0, QColor(c.red(), c.green(), c.blue(), 110))
+        g.setColorAt(1.0, QColor(c.red(), c.green(), c.blue(), 0))
+        p.fillPath(path, g)
+        line = QPainterPath()
+        first = True
+        for i, v in enumerate(pts):
+            x = i * step
+            y = h - (v / 100.0) * (h - 6) - 3
+            if first:
+                line.moveTo(x, y); first = False
+            else:
+                line.lineTo(x, y)
+        p.setPen(QPen(self.color, 2))
+        p.setBrush(Qt.NoBrush)
+        p.drawPath(line)
+        p.end()
+
+
+class StatCard(QFrame):
+    def __init__(self, title, color, show_graph=True, parent=None):
+        super().__init__(parent)
+        self.setObjectName("statCard")
+        dark = is_dark()
+        bg = "#20232c" if dark else "#ffffff"
+        bd = "#343a48" if dark else "#d8e0eb"
+        fg = "#f1f4fa" if dark else "#1d1d1f"
+        dim = "#9aa5b8" if dark else "#6e7681"
+        self.setStyleSheet(
+            f"QFrame#statCard {{ background: {bg}; border: 1px solid {bd}; border-radius: 14px; }}")
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(16, 12, 16, 12)
+        lay.setSpacing(2)
+        top = QHBoxLayout()
+        dot = QLabel("●")
+        dot.setStyleSheet(f"color: {color}; font-size: 11pt;")
+        self.lbl_title = QLabel(title)
+        self.lbl_title.setStyleSheet(f"color: {dim}; font-size: 10pt;")
+        top.addWidget(dot)
+        top.addWidget(self.lbl_title)
+        top.addStretch(1)
+        lay.addLayout(top)
+        self.lbl_value = QLabel("--")
+        f = QFont(); f.setPointSize(19)
+        self.lbl_value.setFont(f)
+        self.lbl_value.setStyleSheet(f"color: {fg};")
+        lay.addWidget(self.lbl_value)
+        self.lbl_sub = QLabel("")
+        self.lbl_sub.setStyleSheet(f"color: {dim}; font-size: 9pt;")
+        lay.addWidget(self.lbl_sub)
+        self.spark = None
+        if show_graph:
+            self.spark = Sparkline(color)
+            lay.addWidget(self.spark)
+
+
+class MonitorWindow(QMainWindow):
+    def __init__(self):
+        super().__init__()
+        self.setWindowTitle("Monitor de procesos")
+        self.setWindowIcon(theme_icon("titan-monitor", "utilities-system-monitor"))
+        self.resize(1050, 700)
+        self.setMinimumSize(760, 520)
+        self.accent = accent()
+        self.acc_name = self.accent.name()
+        self.dark = is_dark()
+        bg = "#15171e" if self.dark else "#f4f6fa"
+        fg = "#eef2fa" if self.dark else "#1d1d1f"
+        dim = "#98a3b8" if self.dark else "#6f7785"
+        card = "#20232c" if self.dark else "#ffffff"
+        line = "#2c3240" if self.dark else "#d9e1ec"
+        self.setStyleSheet(
+            f"QMainWindow {{ background: {bg}; }}"
+            f"QWidget {{ color: {fg}; }}"
+            f"QLineEdit, QComboBox {{ background: {card}; border: 1px solid {line}; border-radius: 8px; padding: 6px 8px; }}"
+            f"QPushButton {{ background: {card}; border: 1px solid {line}; border-radius: 8px; padding: 6px 12px; }}"
+            f"QPushButton:hover {{ border-color: {self.acc_name}; }}"
+            f"QTreeWidget {{ background: {card}; alternate-background-color: {'#1b1e26' if self.dark else '#f7f9fc'};"
+            f" border: 1px solid {line}; border-radius: 12px; outline: none; }}"
+            f"QTreeWidget::item {{ padding: 3px 2px; }}"
+            f"QTreeWidget::item:selected {{ background: {self.acc_name}; color: white; }}"
+            f"QHeaderView::section {{ background: {card}; color: {dim}; border: none; padding: 6px; }}")
+
+        central = QWidget()
+        self.setCentralWidget(central)
+        root = QVBoxLayout(central)
+        root.setContentsMargins(16, 12, 16, 10)
+        root.setSpacing(12)
+
+        header = QHBoxLayout()
+        title = QLabel("Monitor de procesos")
+        f = QFont(); f.setPointSize(17)
+        title.setFont(f)
+        header.addWidget(title)
+        header.addStretch(1)
+        self.search = QLineEdit()
+        self.search.setPlaceholderText("Filtrar procesos…")
+        self.search.setClearButtonEnabled(True)
+        self.search.setFixedWidth(220)
+        self.search.textChanged.connect(self.filter_rows)
+        header.addWidget(self.search)
+        self.cmb_interval = QComboBox()
+        for label, ms in (("1 s", 1000), ("2 s", 2000), ("5 s", 5000)):
+            self.cmb_interval.addItem(label, ms)
+        self.cmb_interval.setCurrentIndex(1)
+        self.cmb_interval.currentIndexChanged.connect(self.change_interval)
+        header.addWidget(self.cmb_interval)
+        root.addLayout(header)
+
+        cards = QHBoxLayout()
+        cards.setSpacing(10)
+        self.card_cpu = StatCard("CPU", "#f4aa55")
+        self.card_ram = StatCard("Memoria RAM", "#60a5fa")
+        self.card_disk = StatCard("Disco (/)", "#a78bfa", show_graph=False)
+        self.card_sys = StatCard("Sistema", "#34d399", show_graph=False)
+        for c in (self.card_cpu, self.card_ram, self.card_disk, self.card_sys):
+            cards.addWidget(c, 1)
+        root.addLayout(cards)
+
+        bar = QHBoxLayout()
+        self.lbl_count = QLabel("")
+        self.lbl_count.setStyleSheet(f"color: {dim};")
+        bar.addWidget(self.lbl_count)
+        bar.addStretch(1)
+        self.btn_details = QPushButton("Detalles")
+        self.btn_details.clicked.connect(self.show_details)
+        bar.addWidget(self.btn_details)
+        self.btn_term = QPushButton("Finalizar")
+        self.btn_term.clicked.connect(lambda: self.signal_process(False))
+        bar.addWidget(self.btn_term)
+        self.btn_kill = QPushButton("Forzar cierre")
+        self.btn_kill.clicked.connect(lambda: self.signal_process(True))
+        bar.addWidget(self.btn_kill)
+        root.addLayout(bar)
+
+        self.table = QTreeWidget()
+        self.table.setColumnCount(7)
+        self.table.setHeaderLabels(["PID", "Proceso", "Usuario", "CPU %", "RAM %", "RAM", "Estado"])
+        self.table.setAlternatingRowColors(True)
+        self.table.setRootIsDecorated(False)
+        self.table.setSortingEnabled(True)
+        self.table.setSelectionMode(QAbstractItemView.SingleSelection)
+        self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.table.itemDoubleClicked.connect(lambda *_: self.show_details())
+        hdr = self.table.header()
+        hdr.setSectionResizeMode(0, QHeaderView.ResizeToContents)
+        hdr.setSectionResizeMode(1, QHeaderView.Stretch)
+        hdr.setSectionResizeMode(2, QHeaderView.ResizeToContents)
+        hdr.setSectionResizeMode(3, QHeaderView.ResizeToContents)
+        hdr.setSectionResizeMode(4, QHeaderView.ResizeToContents)
+        hdr.setSectionResizeMode(5, QHeaderView.ResizeToContents)
+        hdr.setSectionResizeMode(6, QHeaderView.ResizeToContents)
+        root.addWidget(self.table, 1)
+
+        self.cpu_history = deque([0.0] * 12, maxlen=12)
+        self.interval_ms = 2000
+        self.timer = QTimer(self)
+        self.timer.timeout.connect(self.refresh)
+        self.timer.start(self.interval_ms)
+        psutil.cpu_percent(interval=None)
+        for p in psutil.process_iter():
+            try:
+                p.cpu_percent(None)
+            except Exception:
+                pass
+        self.refresh()
+
+    def change_interval(self):
+        self.interval_ms = self.cmb_interval.currentData() or 2000
+        self.timer.start(self.interval_ms)
+
+    def refresh(self):
+        cpu_total = psutil.cpu_percent(interval=None)
+        self.cpu_history.append(cpu_total)
+        self.card_cpu.lbl_value.setText(f"{cpu_total:.1f} %")
+        try:
+            freq = psutil.cpu_freq()
+            fsub = f"{psutil.cpu_count(logical=True)} hilos"
+            if freq and freq.current:
+                fsub += f" · {freq.current/1000:.1f} GHz"
+        except Exception:
+            fsub = f"{psutil.cpu_count(logical=True)} hilos"
+        self.card_cpu.lbl_sub.setText(fsub)
+        if self.card_cpu.spark:
+            self.card_cpu.spark.push(cpu_total)
+
+        mem = psutil.virtual_memory()
+        self.card_ram.lbl_value.setText(f"{mem.percent:.0f} %")
+        self.card_ram.lbl_sub.setText(f"{human_size(mem.used)} de {human_size(mem.total)} · swap {human_size(psutil.swap_memory().used)}")
+        if self.card_ram.spark:
+            self.card_ram.spark.push(mem.percent)
+
+        try:
+            du = psutil.disk_usage("/")
+            self.card_disk.lbl_value.setText(f"{du.percent:.0f} %")
+            self.card_disk.lbl_sub.setText(f"{human_size(du.used)} de {human_size(du.total)} libres {human_size(du.free)}")
+        except Exception:
+            pass
+        up = time.time() - psutil.boot_time()
+        try:
+            load = " · ".join(f"{x:.1f}" for x in os.getloadavg())
+        except Exception:
+            load = "--"
+        self.card_sys.lbl_value.setText(fmt_duration(up))
+        self.card_sys.lbl_sub.setText(f"Carga {load} · {len(psutil.pids())} procesos")
+
+        selected_pid = None
+        it = self.table.currentItem()
+        if it:
+            try:
+                selected_pid = int(it.text(0))
+            except Exception:
+                selected_pid = None
+        sort_col = self.table.sortColumn()
+        sort_order = self.table.header().sortIndicatorOrder()
+        self.table.setSortingEnabled(False)
+        self.table.clear()
+        rows = []
+        for proc in psutil.process_iter(["pid", "name", "username", "cpu_percent", "memory_percent", "memory_info", "status"]):
+            try:
+                info = proc.info
+                pid = info["pid"]
+                name = info["name"] or "?"
+                user = info["username"] or ""
+                cpu = info["cpu_percent"] or 0.0
+                mp = info["memory_percent"] or 0.0
+                rss = info["memory_info"].rss if info["memory_info"] else 0
+                status = info["status"] or ""
+                rows.append((pid, name, user, cpu, mp, rss, status))
+            except (psutil.NoSuchProcess, psutil.AccessDenied, Exception):
+                continue
+        for pid, name, user, cpu, mp, rss, status in rows:
+            item = QTreeWidgetItem([str(pid), name, user, f"{cpu:.1f}", f"{mp:.1f}", human_size(rss), status])
+            item.setTextAlignment(3, Qt.AlignRight | Qt.AlignVCenter)
+            item.setTextAlignment(4, Qt.AlignRight | Qt.AlignVCenter)
+            item.setTextAlignment(5, Qt.AlignRight | Qt.AlignVCenter)
+            item.setData(0, Qt.UserRole, pid)
+            self.table.addTopLevelItem(item)
+            if selected_pid == pid:
+                self.table.setCurrentItem(item)
+        self.table.setSortingEnabled(True)
+        self.table.sortByColumn(sort_col if sort_col >= 0 else 3, sort_order)
+        self.lbl_count.setText(f"{len(rows)} procesos · actualizado {time.strftime('%H:%M:%S')}")
+        self.filter_rows()
+
+    def filter_rows(self):
+        q = (self.search.text() or "").strip().lower()
+        for i in range(self.table.topLevelItemCount()):
+            it = self.table.topLevelItem(i)
+            it.setHidden(bool(q) and q not in it.text(1).lower() and q not in it.text(2).lower() and q != it.text(0))
+
+    def selected_pid(self):
+        it = self.table.currentItem()
+        if not it:
+            return None, None
+        try:
+            return int(it.text(0)), it.text(1)
+        except Exception:
+            return None, None
+
+    def show_details(self):
+        pid, name = self.selected_pid()
+        if pid is None:
+            return
+        try:
+            p = psutil.Process(pid)
+            with p.oneshot():
+                cmd = " ".join(p.cmdline()) or name
+                info = [
+                    f"<b>{name}</b> (PID {pid})",
+                    "",
+                    f"Usuario: {p.username()}",
+                    f"Estado: {p.status()}",
+                    f"CPU: {p.cpu_percent(interval=None):.1f} %",
+                    f"Memoria: {human_size(p.memory_info().rss)} ({p.memory_percent():.1f} %)",
+                    f"Inicio: {time.strftime('%d/%m/%Y %H:%M:%S', time.localtime(p.create_time()))}",
+                    f"Ejecutable: {p.exe() if p.exe() else '--'}",
+                    f"Comando: {cmd}",
+                ]
+            QMessageBox.information(self, "Detalles del proceso", "\n".join(info))
+        except Exception as e:
+            QMessageBox.warning(self, "Detalles", str(e))
+
+    def signal_process(self, force):
+        pid, name = self.selected_pid()
+        if pid is None:
+            return
+        if pid == os.getpid():
+            QMessageBox.information(self, "Monitor", "Ese proceso es el propio monitor.")
+            return
+        action = "Forzar cierre" if force else "Finalizar"
+        if QMessageBox.question(self, action, f"¿{action} «{name}» (PID {pid})?") != QMessageBox.Yes:
+            return
+        try:
+            p = psutil.Process(pid)
+            if force:
+                p.kill()
+            else:
+                p.terminate()
+        except psutil.AccessDenied:
+            QMessageBox.warning(self, action, "No hay permisos suficientes para ese proceso.")
+        except Exception as e:
+            QMessageBox.warning(self, action, str(e))
+        QTimer.singleShot(300, self.refresh)
+
+
+def main():
+    app = QApplication(sys.argv)
+    init_app(app, "titan-monitor", "titan-monitor")
+    w = MonitorWindow()
+    w.show()
+    return app.exec()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

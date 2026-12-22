@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Cortafuegos
+Comment=Configuración básica de firewalld
+Exec=/usr/bin/qt-firewall
+Icon=qt-firewall
+Terminal=false
+Categories=System;Security;
+Keywords=firewall;cortafuegos;firewalld;
+StartupNotify=true

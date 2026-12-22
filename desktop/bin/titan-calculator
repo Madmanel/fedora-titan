@@ -1,0 +1,278 @@
+#!/usr/bin/python3
+"""Calculadora básica de Titan."""
+import ast
+import json
+import operator
+import os
+import re
+import sys
+
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QFont, QIcon, QKeySequence, QShortcut
+from PySide6.QtWidgets import (
+    QApplication, QMainWindow, QWidget, QVBoxLayout, QGridLayout,
+    QLineEdit, QLabel, QPushButton, QSizePolicy,
+)
+
+HOME = os.path.expanduser("~")
+THEME = os.path.join(HOME, ".config/qt-shell/theme.json")
+
+BINOPS = {
+    ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul,
+    ast.Div: operator.truediv, ast.Mod: operator.mod, ast.Pow: operator.pow,
+}
+UNARY = {ast.UAdd: operator.pos, ast.USub: operator.neg}
+
+
+def load_theme():
+    try:
+        with open(THEME, encoding="utf-8") as fh:
+            return json.load(fh)
+    except Exception:
+        return {}
+
+
+def normalize(expr):
+    return expr.replace("×", "*").replace("÷", "/").replace("−", "-").replace(",", ".")
+
+
+def evaluate(expr):
+    tree = ast.parse(normalize(expr), mode="eval")
+
+    def ev(node):
+        if isinstance(node, ast.Expression):
+            return ev(node.body)
+        if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)):
+            return node.value
+        if isinstance(node, ast.UnaryOp) and type(node.op) in UNARY:
+            return UNARY[type(node.op)](ev(node.operand))
+        if isinstance(node, ast.BinOp) and type(node.op) in BINOPS:
+            return BINOPS[type(node.op)](ev(node.left), ev(node.right))
+        raise ValueError("no permitido")
+
+    return ev(tree)
+
+
+def fmt_number(v):
+    if isinstance(v, bool):
+        return str(v)
+    if abs(v) < 1e-12:
+        return "0"
+    if float(v).is_integer() and abs(v) < 1e15:
+        return str(int(v))
+    return format(v, ".12g")
+
+
+class Calculator(QMainWindow):
+    def __init__(self):
+        super().__init__()
+        self.setWindowTitle("Calculadora")
+        self.setWindowIcon(QIcon.fromTheme("titan-calculator", QIcon.fromTheme("accessories-calculator")))
+        self.resize(330, 500)
+        self.setMinimumSize(290, 430)
+        self.expr = ""
+        self.just_evaluated = False
+        theme = load_theme()
+        accent = theme.get("accent", "#007aff")
+        dark = theme.get("mode") == "dark"
+        self.bg = "#1f1f23" if dark else "#f5f6f8"
+        self.card = "#2a2a30" if dark else "#ffffff"
+        self.fg = "#f5f5f7" if dark else "#1d1d1f"
+        self.dim = "#9a9aa0" if dark else "#6e6e73"
+        self.btn_bg = "#33333a" if dark else "#ffffff"
+        self.btn_hover = "#3d3d46" if dark else "#eef3fb"
+        self.num_bg = "#3a3a42" if dark else "#f1f3f7"
+        self.accent = accent
+
+        central = QWidget()
+        self.setCentralWidget(central)
+        root = QVBoxLayout(central)
+        root.setContentsMargins(14, 14, 14, 14)
+        root.setSpacing(10)
+
+        self.display = QLineEdit("0")
+        self.display.setReadOnly(True)
+        self.display.setFocusPolicy(Qt.NoFocus)
+        self.display.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        self.display.setMinimumHeight(72)
+        self.display.setStyleSheet(
+            f"QLineEdit {{ background: {self.card}; color: {self.fg}; border: 1px solid rgba(128,128,128,0.25);"
+            f" border-radius: 14px; padding: 8px 14px; font-size: 28px; font-weight: 400; }}")
+        root.addWidget(self.display)
+
+        self.preview = QLabel("")
+        self.preview.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        self.preview.setStyleSheet(f"color: {self.dim}; font-size: 13px; padding-right: 6px;")
+        self.preview.setMinimumHeight(20)
+        root.addWidget(self.preview)
+
+        grid = QGridLayout()
+        grid.setSpacing(8)
+        root.addLayout(grid, 1)
+
+        buttons = [
+            ("C", "clear"), ("⌫", "back"), ("%", "percent"), ("÷", "÷"),
+            ("7", "7"), ("8", "8"), ("9", "9"), ("×", "×"),
+            ("4", "4"), ("5", "5"), ("6", "6"), ("−", "−"),
+            ("1", "1"), ("2", "2"), ("3", "3"), ("+", "+"),
+            ("±", "negate"), ("0", "0"), (".", "."), ("=", "="),
+        ]
+        for i, (text, action) in enumerate(buttons):
+            b = QPushButton(text)
+            b.setFocusPolicy(Qt.NoFocus)
+            b.setMinimumHeight(52)
+            b.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+            if action in ("÷", "×", "−", "+", "="):
+                b.setStyleSheet(
+                    f"QPushButton {{ background: {self.accent}; color: white; border: none; border-radius: 13px;"
+                    f" font-size: 20px; font-weight: 400; }}"
+                    f"QPushButton:pressed {{ background: {self.btn_hover}; color: {self.fg}; }}")
+            elif action in ("C", "back", "percent", "negate"):
+                b.setStyleSheet(
+                    f"QPushButton {{ background: {self.btn_bg}; color: {self.accent}; border: 1px solid rgba(128,128,128,0.22);"
+                    f" border-radius: 13px; font-size: 18px; font-weight: 400; }}"
+                    f"QPushButton:hover {{ background: {self.btn_hover}; }}")
+            else:
+                b.setStyleSheet(
+                    f"QPushButton {{ background: {self.num_bg}; color: {self.fg}; border: 1px solid rgba(128,128,128,0.18);"
+                    f" border-radius: 13px; font-size: 19px; font-weight: 400; }}"
+                    f"QPushButton:hover {{ background: {self.btn_hover}; }}")
+            b.clicked.connect(lambda checked=False, a=action: self.press(a))
+            grid.addWidget(b, i // 4, i % 4)
+
+        central.setStyleSheet(f"background: {self.bg};")
+        self.setFocusPolicy(Qt.StrongFocus)
+        for key, action in (
+            ("Ctrl+C", "clear"), ("Escape", "clear"), ("Backspace", "back"),
+            ("Return", "="), ("Enter", "="), ("Ctrl+Q", "quit"),
+        ):
+            sc = QShortcut(QKeySequence(key), self)
+            sc.activated.connect(lambda a=action: self._shortcut(a))
+        self.update_display()
+
+    def _shortcut(self, action):
+        if action == "quit":
+            self.close()
+        else:
+            self.press(action)
+
+    def press(self, action):
+        if action == "clear":
+            self.expr = ""
+            self.just_evaluated = False
+        elif action == "back":
+            if self.just_evaluated:
+                self.expr = ""
+                self.just_evaluated = False
+            else:
+                self.expr = self.expr[:-1]
+        elif action == "=":
+            self.evaluate_now()
+        elif action == "negate":
+            self.negate()
+        elif action == "percent":
+            self.percent()
+        else:
+            if self.just_evaluated:
+                if action in "+−×÷":
+                    pass  # continúa con el resultado
+                else:
+                    self.expr = ""
+                self.just_evaluated = False
+            if action in "+−×÷" and self.expr and self.expr[-1] in "+−×÷":
+                self.expr = self.expr[:-1] + action
+            else:
+                self.expr += action
+        self.update_display()
+
+    def negate(self):
+        if not self.expr:
+            self.expr = "-"
+            return
+        m = re.search(r"(-?)(\d+(?:\.\d+)?)$", self.expr)
+        if not m:
+            return
+        start = m.start(2)
+        num = m.group(2)
+        if m.group(1):
+            self.expr = self.expr[:m.start(1)] + num
+        else:
+            if start > 0 and self.expr[start - 1] in "+−×÷(":
+                self.expr = self.expr[:start] + "(-" + num + ")"
+            else:
+                self.expr = self.expr[:start] + "-" + num
+        self.just_evaluated = False
+
+    def percent(self):
+        m = re.search(r"(\d+(?:\.\d+)?)$", self.expr)
+        if not m:
+            return
+        val = float(m.group(1)) / 100.0
+        self.expr = self.expr[:m.start(1)] + fmt_number(val)
+        self.just_evaluated = False
+
+    def evaluate_now(self):
+        if not self.expr:
+            return
+        try:
+            value = evaluate(self.expr)
+        except ZeroDivisionError:
+            self.preview.setText("No se puede dividir entre 0")
+            return
+        except Exception:
+            self.preview.setText("Expresión no válida")
+            return
+        self.expr = fmt_number(value)
+        self.just_evaluated = True
+        self.preview.setText("")
+
+    def update_display(self):
+        self.display.setText(self.expr or "0")
+        if self.expr and not self.just_evaluated:
+            try:
+                if not re.search(r"[+−×÷(.]$", self.expr):
+                    value = evaluate(self.expr)
+                    self.preview.setText("= " + fmt_number(value))
+                else:
+                    self.preview.setText("")
+            except Exception:
+                self.preview.setText("")
+        elif not self.expr:
+            self.preview.setText("")
+
+    def keyPressEvent(self, event):
+        text = event.text()
+        key = event.key()
+        if text in "0123456789.()":
+            self.press(text)
+        elif text == "+":
+            self.press("+")
+        elif text == "-":
+            self.press("−")
+        elif text in "*xX":
+            self.press("×")
+        elif text == "/":
+            self.press("÷")
+        elif text == "%":
+            self.press("percent")
+        elif key in (Qt.Key_Return, Qt.Key_Enter):
+            self.press("=")
+        elif key == Qt.Key_Backspace:
+            self.press("back")
+        elif key == Qt.Key_Escape:
+            self.press("clear")
+        else:
+            super().keyPressEvent(event)
+
+
+def main():
+    app = QApplication(sys.argv)
+    app.setApplicationName("titan-calculator")
+    app.setDesktopFileName("titan-calculator")
+    w = Calculator()
+    w.show()
+    return app.exec()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

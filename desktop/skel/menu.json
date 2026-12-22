@@ -1,0 +1,78 @@
+{
+  "hidden": [
+    "qt-net"
+  ],
+  "categories": [
+    {
+      "name": "Internet",
+      "apps": [
+        "google-chrome",
+        "qt-net"
+      ]
+    },
+    {
+      "name": "Oficina",
+      "apps": [
+        "org.libreoffice.LibreOffice",
+        "org.libreoffice.LibreOffice.base",
+        "org.libreoffice.LibreOffice.calc",
+        "org.libreoffice.LibreOffice.draw",
+        "org.libreoffice.LibreOffice.impress",
+        "org.libreoffice.LibreOffice.math",
+        "org.libreoffice.LibreOffice.writer",
+        "titan-pdf"
+      ]
+    },
+    {
+      "name": "Gráficos",
+      "apps": [
+        "titan-images",
+        "titan-screenshot"
+      ]
+    },
+    {
+      "name": "Sonido y vídeo",
+      "apps": [
+        "titan-volume"
+      ]
+    },
+    {
+      "name": "Juegos",
+      "apps": []
+    },
+    {
+      "name": "Programación",
+      "apps": [
+        "com.anthropic.Claude",
+        "ai.opencode.desktop",
+        "chatgpt"
+      ]
+    },
+    {
+      "name": "Accesorios",
+      "apps": [
+        "titan-archive",
+        "titan-files",
+        "titan-calculator",
+        "titan-notes"
+      ]
+    },
+    {
+      "name": "Sistema",
+      "apps": [
+        "titan-control",
+        "qt-firewall",
+        "org.fedoraproject.MediaWriter",
+        "titan-monitor",
+        "titan-terminal",
+        "sddm_conf",
+        "qt-software",
+        "titan-store"
+      ]
+    },
+    {
+      "name": "Otras",
+      "apps": []
+    }
+  ]
+}

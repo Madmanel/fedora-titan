@@ -1,0 +1,21 @@
+{
+  "accent": "#007aff",
+  "window_bg": "#ffffff",
+  "title_active_top": "#ffffff",
+  "title_active_bottom": "#f8f8f8",
+  "title_inactive_top": "#ffffff",
+  "title_inactive_bottom": "#f8f8f8",
+  "title_text_active": "#1d1d1f",
+  "title_text_inactive": "#6e6e73",
+  "panel_color": "#9efafafc",
+  "panel_text": "#1d1d1f",
+  "wallpaper": "@HOME@/Imágenes/fondos/nasa/nasa_GSFC_20171208_Archive_e000357.jpg",
+  "panel_position": "top",
+  "panel_height": 36,
+  "panel_icon_size": 30,
+  "panel_show_labels": true,
+  "panel_clock_date": true,
+  "panel_clock_seconds": false,
+  "mode": "light",
+  "panel_visible": false
+}

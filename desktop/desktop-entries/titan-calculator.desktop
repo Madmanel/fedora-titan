@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Calculadora
+Comment=Calculadora básica
+Exec=/usr/bin/titan-calculator
+Icon=titan-calculator
+Terminal=false
+Categories=Utility;Calculator;
+Keywords=calculadora;cuentas;matematicas;titan;
+StartupNotify=true

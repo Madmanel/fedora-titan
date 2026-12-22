@@ -1,0 +1,1 @@
+"""Páginas de la tienda."""

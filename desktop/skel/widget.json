@@ -1,0 +1,37 @@
+{
+  "enabled": true,
+  "width": 252,
+  "show_time": true,
+  "show_date": true,
+  "show_title": true,
+  "time_format": "HH:mm",
+  "date_format": "dddd, d MMMM",
+  "time_size": 32,
+  "date_size": 17,
+  "metric_size": 11,
+  "value_size": 12,
+  "bar_height": 4,
+  "spacing": 15,
+  "metrics": [
+    "cpu",
+    "ram",
+    "disk",
+    "net",
+    "battery",
+    "temp",
+    "top"
+  ],
+  "colors": {
+    "cpu": "#f4aa55",
+    "ram": "#60a5fa",
+    "disk": "#a78bfa",
+    "net": "#34d399",
+    "battery": "#4ade80",
+    "temp": "#fb923c",
+    "top": "#f472b6",
+    "title": "#000000",
+    "value": "#000000",
+    "date": "#000000",
+    "clock": "#000000"
+  }
+}

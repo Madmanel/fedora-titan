@@ -1,0 +1,364 @@
+#!/usr/bin/python3
+"""Gestor de archivos comprimidos de Titan (basado en 7-Zip)."""
+import os
+import re
+import sys
+
+from PySide6.QtCore import Qt, QProcess, QSettings, QSize
+from PySide6.QtGui import QAction, QKeySequence
+from PySide6.QtWidgets import (
+    QApplication, QMainWindow, QWidget, QVBoxLayout, QToolBar, QTreeWidget,
+    QTreeWidgetItem, QFileDialog, QInputDialog, QMessageBox, QProgressDialog, QLabel,
+    QSplitter, QListWidget, QListWidgetItem, QStyle,
+)
+
+from titan_common import HOME, human_size, icon_for, init_app, open_path, theme_icon
+
+
+class ArchiveWindow(QMainWindow):
+    def __init__(self, path=None):
+        super().__init__()
+        self.setWindowIcon(theme_icon("titan-archive", "package-x-generic"))
+        self.resize(960, 620)
+        self.settings = QSettings("Titan", "Archive")
+        self.archive = None
+        self._proc = None
+        self._done_cb = None
+        self._buf = ""
+
+        central = QWidget()
+        self.setCentralWidget(central)
+        root = QVBoxLayout(central)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(0)
+
+        tb = QToolBar("Archivo")
+        tb.setMovable(False)
+        tb.setIconSize(QSize(18, 18))
+        tb.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+        self.addToolBar(tb)
+        def act(icon, text, shortcut, slot, toolbar=True):
+            a = QAction(theme_icon(icon, "package-x-generic"), text, self)
+            if shortcut:
+                a.setShortcut(QKeySequence(shortcut))
+            a.triggered.connect(slot)
+            if toolbar:
+                tb.addAction(a)
+            return a
+        act("document-open", "Abrir", "Ctrl+O", self.open_dialog)
+        act("document-new", "Nuevo", "Ctrl+N", self.new_archive)
+        tb.addSeparator()
+        act("list-add", "Añadir…", "Ctrl+A", self.add_files)
+        act("document-save", "Extraer todo", "Ctrl+E", self.extract_all)
+        act("document-save-as", "Extraer selección", None, self.extract_selected)
+        act("edit-delete", "Eliminar", "Delete", self.delete_selected)
+        tb.addSeparator()
+        act("document-open-recent", "Probar", None, self.test_archive)
+
+        self.title = QLabel("Ningún archivo abierto")
+        self.title.setStyleSheet("padding: 7px 12px; font-size: 11pt;")
+        root.addWidget(self.title)
+
+        self.tree = QTreeWidget()
+        self.tree.setColumnCount(4)
+        self.tree.setHeaderLabels(["Nombre", "Tamaño", "Modificado", "Atributos"])
+        self.tree.setAlternatingRowColors(True)
+        self.tree.setRootIsDecorated(True)
+        self.tree.setSelectionMode(QTreeWidget.ExtendedSelection)
+        self.tree.setColumnWidth(0, 430)
+        self.tree.setColumnWidth(1, 110)
+        self.tree.setColumnWidth(2, 150)
+        self.tree.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.tree.customContextMenuRequested.connect(self.context_menu)
+        self.tree.itemDoubleClicked.connect(self.item_double_clicked)
+        root.addWidget(self.tree, 1)
+
+        self.info = QLabel("")
+        self.info.setStyleSheet("padding: 4px 10px; color: palette(mid);")
+        self.statusBar().addWidget(self.info, 1)
+
+        geo = self.settings.value("geometry")
+        if geo:
+            self.restoreGeometry(geo)
+        if path and os.path.isfile(path):
+            self.open_archive(path)
+
+    # ------------------------------------------------------------- utilidades
+    def selected_paths(self):
+        out = []
+        for it in self.tree.selectedItems():
+            p = it.data(0, Qt.UserRole)
+            if p:
+                out.append(p)
+        # quitar hijos si ya está el padre seleccionado
+        result = []
+        for p in out:
+            if any(p != q and p.startswith(q.rstrip("/") + "/") for q in out):
+                continue
+            result.append(p)
+        return result
+
+    def run_7z(self, args, title, done_callback=None, start_dir=None):
+        if self._proc is not None:
+            return
+        self._buf = ""
+        self._done_cb = done_callback
+        dlg = QProgressDialog(title, "Cancelar", 0, 100, self)
+        dlg.setWindowTitle("Compresor de archivos")
+        dlg.setWindowModality(Qt.WindowModal)
+        dlg.setMinimumDuration(0)
+        dlg.setAutoClose(False)
+        dlg.setAutoReset(False)
+        dlg.setValue(0)
+        proc = QProcess(self)
+        proc.setProgram("7z")
+        proc.setArguments(args)
+        if start_dir:
+            proc.setWorkingDirectory(start_dir)
+        self._proc = proc
+        self._dlg = dlg
+        def read_data():
+            raw = bytes(proc.readAllStandardOutput()) + bytes(proc.readAllStandardError())
+            if not raw:
+                return
+            txt = raw.decode("utf-8", "replace")
+            self._buf += txt
+            for m in re.finditer(r"(\d{1,3})%", txt):
+                v = min(100, int(m.group(1)))
+                if v > dlg.value():
+                    dlg.setValue(v)
+        proc.readyReadStandardOutput.connect(read_data)
+        proc.readyReadStandardError.connect(read_data)
+        proc.finished.connect(self._proc_finished)
+        proc.errorOccurred.connect(self._proc_error)
+        dlg.canceled.connect(lambda: proc.kill() if proc.state() != QProcess.NotRunning else None)
+        proc.start()
+        if not proc.waitForStarted(3000):
+            self._cleanup_proc()
+            QMessageBox.critical(self, "Compresor de archivos", "No se pudo iniciar 7z.")
+
+    def _proc_finished(self, code, status):
+        proc = self._proc
+        self._cleanup_proc()
+        cb = self._done_cb
+        self._done_cb = None
+        if cb:
+            cb(code == 0)
+        if code != 0:
+            tail = self._buf.strip().splitlines()[-8:]
+            QMessageBox.warning(self, "Compresor de archivos", "7-Zip terminó con errores:\n\n" + "\n".join(tail))
+
+    def _proc_error(self, error):
+        if error == QProcess.Crash:
+            pass
+        self._cleanup_proc()
+
+    def _cleanup_proc(self):
+        if hasattr(self, "_dlg") and self._dlg:
+            self._dlg.close()
+            self._dlg.deleteLater()
+            self._dlg = None
+        if self._proc:
+            self._proc.deleteLater()
+            self._proc = None
+
+    # ------------------------------------------------------------- abrir/listar
+    def open_dialog(self):
+        start = os.path.dirname(self.archive) if self.archive else HOME
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Abrir archivo comprimido", start,
+            "Archivos comprimidos (*.7z *.zip *.tar *.tar.gz *.tgz *.tar.xz *.tar.bz2 *.tar.zst *.gz *.xz *.bz2 *.zst *.rar *.iso);;Todos (*)")
+        if path:
+            self.open_archive(path)
+
+    def open_archive(self, path):
+        path = os.path.abspath(path)
+        try:
+            res = os.popen("7z l -slt -ba -- " + "'" + path.replace("'", "'\\''") + "' 2>&1").read()
+        except Exception as e:
+            QMessageBox.critical(self, "Abrir", str(e))
+            return
+        if "ERROR" in res and "Listing archive" not in res and "Path =" not in res:
+            QMessageBox.warning(self, "Abrir", "No se pudo leer el archivo:\n" + res[:800])
+            return
+        self.archive = path
+        self.populate_from_slt(res)
+        self.title.setText(f"<b>{os.path.basename(path)}</b>  ·  {os.path.dirname(path)}")
+        self.settings.setValue("lastDir", os.path.dirname(path))
+        self.setWindowTitle(f"{os.path.basename(path)} — Compresor de archivos")
+
+    def populate_from_slt(self, text):
+        self.tree.clear()
+        entries = []
+        cur = {}
+        for line in text.splitlines():
+            line = line.rstrip("\r")
+            if not line.strip():
+                if cur.get("Path"):
+                    entries.append(cur)
+                cur = {}
+                continue
+            if " = " in line:
+                k, v = line.split(" = ", 1)
+                cur[k.strip()] = v.strip()
+        if cur.get("Path"):
+            entries.append(cur)
+        # crear árbol
+        nodes = {}
+        count = 0
+        for e in entries:
+            p = e.get("Path", "").replace("\\", "/").lstrip("./").rstrip("/")
+            if not p:
+                continue
+            is_folder = e.get("Folder") == "+" or e.get("Attributes", "").startswith("D")
+            parts = p.split("/")
+            parent = None
+            acc = ""
+            for i, part in enumerate(parts):
+                acc = part if not acc else acc + "/" + part
+                is_last = (i == len(parts) - 1)
+                key = acc
+                if key in nodes:
+                    item = nodes[key]
+                else:
+                    item = QTreeWidgetItem(([] if parent else self.tree) if False else [])
+                    if parent is None:
+                        self.tree.addTopLevelItem(item)
+                    else:
+                        parent.addChild(item)
+                    item.setText(0, part)
+                    item.setIcon(0, theme_icon("folder" if (not is_last or is_folder) else "text-x-generic", "text-x-generic"))
+                    item.setData(0, Qt.UserRole, acc + ("/" if (is_folder and is_last) else ""))
+                    nodes[key] = item
+                    if not is_folder or not is_last:
+                        pass
+                if is_last:
+                    size = e.get("Size", "")
+                    if size.isdigit():
+                        item.setText(1, human_size(int(size)))
+                    item.setText(2, e.get("Modified", ""))
+                    item.setText(3, e.get("Attributes", ""))
+                    if is_folder:
+                        item.setIcon(0, theme_icon("folder", "folder"))
+                        item.setData(0, Qt.UserRole, acc + "/")
+                    else:
+                        count += 1
+                parent = item
+        self.tree.expandToDepth(0)
+        self.info.setText(f"{count} archivos · {human_size(os.path.getsize(self.archive))}")
+
+    def item_double_clicked(self, item, col):
+        p = item.data(0, Qt.UserRole) or ""
+        if p.endswith("/"):
+            item.setExpanded(not item.isExpanded())
+
+    # ------------------------------------------------------------- acciones
+    def new_archive(self):
+        start = self.settings.value("lastDir", HOME)
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Nuevo archivo comprimido", os.path.join(start, "Archivo.7z"),
+            "7-Zip (*.7z);;ZIP (*.zip);;TAR (*.tar);;TAR.GZ (*.tar.gz);;Todos (*)")
+        if not path:
+            return
+        if not os.path.splitext(path)[1]:
+            path += ".7z"
+        files, _ = QFileDialog.getOpenFileNames(self, "Archivos que quieres añadir al nuevo archivo", start,
+                                                "Todos los archivos (*)")
+        if not files:
+            files = [QFileDialog.getExistingDirectory(self, "O elige una carpeta para añadir", start)]
+            if not files[0]:
+                return
+        dest = os.path.dirname(files[0])
+        names = [os.path.basename(f) for f in files]
+        def done(ok):
+            if ok and os.path.exists(path):
+                self.open_archive(path)
+        self.run_7z(["a", "-y", path] + names, "Creando archivo…", done, start_dir=dest)
+
+    def add_files(self):
+        if not self.archive:
+            return
+        start = self.settings.value("lastDir", os.path.dirname(self.archive))
+        files, _ = QFileDialog.getOpenFileNames(self, "Añadir archivos al archivo", start, "Todos los archivos (*)")
+        if not files:
+            return
+        # 7z acepta rutas absolutas; conservar nombres base
+        args = ["a", "-y", self.archive] + files
+        self.run_7z(args, "Añadiendo archivos…", lambda ok: self.open_archive(self.archive) if ok else None)
+
+    def extract_all(self):
+        if not self.archive:
+            return
+        base = os.path.splitext(os.path.basename(self.archive))[0]
+        default = os.path.join(os.path.dirname(self.archive), base)
+        dest = QFileDialog.getExistingDirectory(self, "Extraer todo en…", default)
+        if not dest:
+            return
+        self.run_7z(["x", "-y", "-o" + dest, self.archive], "Extrayendo…",
+                    lambda ok: self.statusBar().showMessage(f"Extraído en {dest}", 4000) if ok else None)
+
+    def extract_selected(self):
+        if not self.archive:
+            return
+        paths = self.selected_paths()
+        if not paths:
+            self.extract_all()
+            return
+        base = os.path.splitext(os.path.basename(self.archive))[0]
+        default = os.path.join(os.path.dirname(self.archive), base)
+        dest = QFileDialog.getExistingDirectory(self, "Extraer selección en…", default)
+        if not dest:
+            return
+        self.run_7z(["x", "-y", "-o" + dest, self.archive] + paths, "Extrayendo selección…",
+                    lambda ok: self.statusBar().showMessage(f"Extraído en {dest}", 4000) if ok else None)
+
+    def delete_selected(self):
+        if not self.archive:
+            return
+        paths = self.selected_paths()
+        if not paths:
+            return
+        if QMessageBox.question(self, "Eliminar del archivo",
+                                f"¿Eliminar {len(paths)} elemento(s) de {os.path.basename(self.archive)}?") != QMessageBox.Yes:
+            return
+        self.run_7z(["d", "-y", self.archive] + paths, "Eliminando…",
+                    lambda ok: self.open_archive(self.archive) if ok else None)
+
+    def test_archive(self):
+        if not self.archive:
+            return
+        def done(ok):
+            if ok:
+                QMessageBox.information(self, "Compresor de archivos", "El archivo está correcto: no se encontraron errores.")
+        self.run_7z(["t", self.archive], "Comprobando integridad…", done)
+
+    def context_menu(self, pos):
+        item = self.tree.itemAt(pos)
+        menu = self.tree.property("ctx")
+        from PySide6.QtWidgets import QMenu
+        m = QMenu(self)
+        m.addAction("Extraer selección…", self.extract_selected)
+        m.addAction("Extraer todo…", self.extract_all)
+        m.addAction("Eliminar del archivo", self.delete_selected)
+        m.exec(self.tree.viewport().mapToGlobal(pos))
+
+    def closeEvent(self, event):
+        if self._proc is not None:
+            try:
+                self._proc.kill()
+            except Exception:
+                pass
+        self.settings.setValue("geometry", self.saveGeometry())
+        event.accept()
+
+
+def main():
+    app = QApplication(sys.argv)
+    init_app(app, "titan-archive", "titan-archive")
+    w = ArchiveWindow(sys.argv[1] if len(sys.argv) > 1 else None)
+    w.show()
+    return app.exec()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,782 @@
+#!/usr/bin/python3
+"""Terminal — emulador de terminal de Titan inspirado en GNOME Terminal."""
+import codecs
+import fcntl
+import os
+import pty
+import re
+import signal
+import struct
+import subprocess
+import sys
+import termios
+
+from PySide6.QtCore import Qt, QSize, QSocketNotifier, QTimer
+from PySide6.QtGui import QAction, QColor, QFont, QFontMetricsF, QKeySequence, QPainter
+from PySide6.QtWidgets import (
+    QApplication, QMainWindow, QWidget, QTabWidget, QToolBar, QVBoxLayout,
+)
+
+from titan_common import HOME, init_app, theme_icon
+
+DEFAULT_FG = QColor("#e6e8ef")
+DEFAULT_BG = QColor("#1b1c22")
+CURSOR_COLOR = QColor("#4da3ff")
+
+BASE16 = [
+    "#1e1e24", "#e06c75", "#98c379", "#e5c07b", "#61afef", "#c678dd", "#56b6c2", "#d7dae0",
+    "#5c6370", "#ff7b86", "#b5e890", "#ffd68a", "#82c4ff", "#e39aff", "#7be0ec", "#ffffff",
+]
+
+
+def color_256(n):
+    if 0 <= n < 16:
+        return QColor(BASE16[n])
+    if 16 <= n < 232:
+        n -= 16
+        r, g, b = n // 36, (n % 36) // 6, n % 6
+        steps = [0, 95, 135, 175, 215, 255]
+        return QColor(steps[r], steps[g], steps[b])
+    if 232 <= n < 256:
+        v = 8 + (n - 232) * 10
+        return QColor(v, v, v)
+    return DEFAULT_FG
+
+
+def blank_cell():
+    return [" ", None, None, False, False, False]
+
+
+class Screen:
+    def __init__(self, rows=24, cols=80):
+        self.rows, self.cols = rows, cols
+        self.grid = [[blank_cell() for _ in range(cols)] for _ in range(rows)]
+        self.scrollback = []
+        self.max_scroll = 1500
+        self.r = self.c = 0
+        self.fg = None
+        self.bg = None
+        self.bold = False
+        self.underline = False
+        self.reverse = False
+        self.top, self.bottom = 0, rows - 1
+        self.fg_saved = self.bg_saved = self.bold_saved = self.underline_saved = self.reverse_saved = None
+        self.saved_cursor = (0, 0)
+        self.title = ""
+        self.cursor_visible = True
+        self.wrap_pending = False
+
+    def attr_cell(self, ch):
+        return [ch, self.fg, self.bg, self.bold, self.underline, self.reverse]
+
+    def clamp_cursor(self):
+        self.r = max(0, min(self.rows - 1, self.r))
+        self.c = max(0, min(self.cols - 1, self.c))
+
+    def resize(self, rows, cols):
+        rows, cols = max(2, rows), max(10, cols)
+        if rows == self.rows and cols == self.cols:
+            return
+        new = [[blank_cell() for _ in range(cols)] for _ in range(rows)]
+        for r in range(min(rows, self.rows)):
+            for c in range(min(cols, self.cols)):
+                new[r][c] = self.grid[r][c]
+        self.rows, self.cols = rows, cols
+        self.grid = new
+        self.top, self.bottom = 0, rows - 1
+        self.clamp_cursor()
+
+    def scroll_up(self, n=1):
+        for _ in range(max(1, n)):
+            removed = self.grid.pop(self.top)
+            if self.top == 0:
+                self.scrollback.append(removed)
+                if len(self.scrollback) > self.max_scroll:
+                    self.scrollback = self.scrollback[-self.max_scroll:]
+            self.grid.insert(self.bottom, [blank_cell() for _ in range(self.cols)])
+
+    def scroll_down(self, n=1):
+        for _ in range(max(1, n)):
+            self.grid.pop(self.bottom)
+            self.grid.insert(self.top, [blank_cell() for _ in range(self.cols)])
+
+    def linefeed(self):
+        if self.r == self.bottom:
+            self.scroll_up()
+        else:
+            self.r = min(self.rows - 1, self.r + 1)
+        self.wrap_pending = False
+
+    def put(self, ch):
+        if self.wrap_pending:
+            self.wrap_pending = False
+            self.c = 0
+            self.linefeed()
+        if self.c >= self.cols:
+            self.c = 0
+            self.linefeed()
+        self.grid[self.r][self.c] = self.attr_cell(ch)
+        if self.c == self.cols - 1:
+            self.wrap_pending = True
+        else:
+            self.c += 1
+
+    def reset_attr(self):
+        self.fg = self.bg = None
+        self.bold = self.underline = self.reverse = False
+
+    def sgr(self, params):
+        if not params:
+            params = [0]
+        i = 0
+        while i < len(params):
+            p = params[i]
+            if p == 0:
+                self.reset_attr()
+            elif p == 1:
+                self.bold = True
+            elif p == 2:
+                self.bold = False
+            elif p == 4:
+                self.underline = True
+            elif p == 7:
+                self.reverse = True
+            elif p == 22:
+                self.bold = False
+            elif p == 24:
+                self.underline = False
+            elif p == 27:
+                self.reverse = False
+            elif 30 <= p <= 37:
+                self.fg = QColor(BASE16[p - 30])
+            elif p == 39:
+                self.fg = None
+            elif 40 <= p <= 47:
+                self.bg = QColor(BASE16[p - 40])
+            elif p == 49:
+                self.bg = None
+            elif 90 <= p <= 97:
+                self.fg = QColor(BASE16[p - 90 + 8])
+            elif 100 <= p <= 107:
+                self.bg = QColor(BASE16[p - 100 + 8])
+            elif p in (38, 48) and i + 1 < len(params):
+                target = "fg" if p == 38 else "bg"
+                mode = params[i + 1]
+                if mode == 5 and i + 2 < len(params):
+                    setattr(self, target, color_256(params[i + 2]))
+                    i += 2
+                elif mode == 2 and i + 4 < len(params):
+                    setattr(self, target, QColor(params[i + 2], params[i + 3], params[i + 4]))
+                    i += 4
+            i += 1
+
+    def erase_line(self, mode):
+        if mode == 1:
+            rng = range(0, self.c + 1)
+        elif mode == 2:
+            rng = range(0, self.cols)
+        else:
+            rng = range(self.c, self.cols)
+        for c in rng:
+            self.grid[self.r][c] = blank_cell()
+
+    def erase_display(self, mode):
+        if mode == 2 or mode == 3:
+            for r in range(self.rows):
+                self.grid[r] = [blank_cell() for _ in range(self.cols)]
+            if mode == 3:
+                self.scrollback.clear()
+            if mode == 2:
+                self.r = self.c = 0
+        elif mode == 1:
+            for r in range(0, self.r):
+                self.grid[r] = [blank_cell() for _ in range(self.cols)]
+            self.erase_line(1)
+        else:
+            self.erase_line(0)
+            for r in range(self.r + 1, self.rows):
+                self.grid[r] = [blank_cell() for _ in range(self.cols)]
+
+    def feed(self, text, title_cb=None):
+        i = 0
+        n = len(text)
+        while i < n:
+            ch = text[i]
+            if ch == "\x1b":
+                if i + 1 >= n:
+                    break
+                nxt = text[i + 1]
+                if nxt == "[":
+                    j = i + 2
+                    while j < n and not ("@" <= text[j] <= "~"):
+                        j += 1
+                    if j >= n:
+                        break
+                    seq = text[i + 2:j]
+                    final = text[j]
+                    i = j + 1
+                    self._csi(seq, final)
+                    continue
+                elif nxt == "]":
+                    j = i + 2
+                    while j < n and text[j] not in ("\x07", "\x1b"):
+                        j += 1
+                    seq = text[i + 2:j]
+                    if text.startswith("\x1b\\", j):
+                        i = j + 2
+                    else:
+                        i = j + 1
+                    if ";" in seq:
+                        code, val = seq.split(";", 1)
+                        if code in ("0", "2"):
+                            self.title = val
+                            if title_cb:
+                                title_cb(val)
+                    continue
+                elif nxt in "()":
+                    i += 3
+                    continue
+                elif nxt == "M":
+                    if self.r == self.top:
+                        self.scroll_down()
+                    else:
+                        self.r = max(0, self.r - 1)
+                    i += 2
+                    continue
+                elif nxt == "D":
+                    self.linefeed()
+                    i += 2
+                    continue
+                elif nxt == "E":
+                    self.c = 0
+                    self.linefeed()
+                    i += 2
+                    continue
+                elif nxt == "7":
+                    self.saved_cursor = (self.r, self.c)
+                    i += 2
+                    continue
+                elif nxt == "8":
+                    self.r, self.c = self.saved_cursor
+                    self.clamp_cursor()
+                    i += 2
+                    continue
+                elif nxt == "c":
+                    self.grid = [[blank_cell() for _ in range(self.cols)] for _ in range(self.rows)]
+                    self.r = self.c = 0
+                    self.reset_attr()
+                    i += 2
+                    continue
+                else:
+                    i += 2
+                    continue
+            if ch == "\r":
+                self.c = 0
+                self.wrap_pending = False
+            elif ch == "\n":
+                self.linefeed()
+            elif ch == "\b":
+                if self.c > 0:
+                    self.c -= 1
+                self.wrap_pending = False
+            elif ch == "\t":
+                self.c = min(self.cols - 1, (self.c // 8 + 1) * 8)
+            elif ch == "\x07":
+                pass
+            elif ch >= " ":
+                self.put(ch)
+            i += 1
+
+    def _csi(self, seq, final):
+        private = seq.startswith("?")
+        if private:
+            seq = seq[1:]
+        raw = seq.split(";") if seq else []
+        try:
+            params = [int(x) if x else 0 for x in raw] if raw else []
+        except ValueError:
+            params = []
+        p0 = params[0] if params else 0
+        def pval(default=1):
+            v = params[0] if params else 0
+            return v if v else default
+
+        if final == "m":
+            self.sgr(params)
+        elif final == "A":
+            self.r = max(self.top, self.r - pval())
+        elif final == "B":
+            self.r = min(self.bottom, self.r + pval())
+        elif final == "C":
+            self.c = min(self.cols - 1, self.c + pval())
+        elif final == "D":
+            self.c = max(0, self.c - pval())
+        elif final == "E":
+            self.r = min(self.bottom, self.r + pval()); self.c = 0
+        elif final == "F":
+            self.r = max(self.top, self.r - pval()); self.c = 0
+        elif final == "G":
+            self.c = max(0, min(self.cols - 1, pval() - 1))
+        elif final == "d":
+            self.r = max(0, min(self.rows - 1, pval() - 1))
+        elif final in ("H", "f"):
+            rr = params[0] if len(params) > 0 and params[0] else 1
+            cc = params[1] if len(params) > 1 and params[1] else 1
+            self.r = max(0, min(self.rows - 1, rr - 1))
+            self.c = max(0, min(self.cols - 1, cc - 1))
+        elif final == "J":
+            self.erase_display(p0)
+        elif final == "K":
+            self.erase_line(p0)
+        elif final == "L":
+            n = pval()
+            for _ in range(n):
+                self.grid.pop(self.bottom)
+                self.grid.insert(self.r, [blank_cell() for _ in range(self.cols)])
+        elif final == "M":
+            n = pval()
+            for _ in range(n):
+                self.grid.pop(self.r)
+                self.grid.insert(self.bottom, [blank_cell() for _ in range(self.cols)])
+        elif final == "P":
+            n = pval()
+            row = self.grid[self.r]
+            del row[self.c:self.c + n]
+            row.extend([blank_cell() for _ in range(n)])
+            del row[self.cols:]
+        elif final == "@":
+            n = pval()
+            row = self.grid[self.r]
+            for _ in range(n):
+                row.insert(self.c, blank_cell())
+            del row[self.cols:]
+        elif final == "X":
+            n = pval()
+            for c in range(self.c, min(self.cols, self.c + n)):
+                self.grid[self.r][c] = blank_cell()
+        elif final == "S":
+            self.scroll_up(pval())
+        elif final == "T":
+            self.scroll_down(pval())
+        elif final == "r":
+            top = (params[0] if len(params) > 0 and params[0] else 1) - 1
+            bot = (params[1] if len(params) > 1 and params[1] else self.rows) - 1
+            self.top, self.bottom = max(0, top), min(self.rows - 1, bot)
+            self.r = self.c = 0
+        elif final == "s":
+            self.saved_cursor = (self.r, self.c)
+        elif final == "u":
+            self.r, self.c = self.saved_cursor
+            self.clamp_cursor()
+        elif final in ("h", "l") and private:
+            if 25 in params:
+                self.cursor_visible = (final == "h")
+        elif final == "n":
+            pass
+
+    def visible_lines(self, scroll_offset=0):
+        total = self.scrollback + self.grid
+        end = len(total) - scroll_offset
+        start = max(0, end - self.rows)
+        lines = total[start:end]
+        if len(lines) < self.rows:
+            lines = [[blank_cell() for _ in range(self.cols)] for _ in range(self.rows - len(lines))] + lines
+        return lines
+
+    def text(self):
+        out = []
+        for line in self.visible_lines(0):
+            out.append("".join(cell[0] for cell in line).rstrip())
+        return "\n".join(out).rstrip() + "\n"
+
+
+class TerminalView(QWidget):
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setFocusPolicy(Qt.StrongFocus)
+        self.setAttribute(Qt.WA_OpaquePaintEvent, True)
+        self.font_mono = QFont("Adwaita Sans Mono", 11)
+        self.font_mono.setStyleHint(QFont.Monospace)
+        self.setFont(self.font_mono)
+        self.metrics = QFontMetricsF(self.font_mono)
+        self.cell_w = max(6.0, self.metrics.horizontalAdvance("M"))
+        self.cell_h = max(12.0, self.metrics.height() + 2)
+        self.screen = Screen(24, 80)
+        self.scroll_offset = 0
+        self.master_fd = None
+        self.pid = None
+        self.notifier = None
+        self.decoder = codecs.getincrementaldecoder("utf-8")("replace")
+        self.title_callback = None
+        self.finished_callback = None
+        self._repaint_timer = QTimer(self)
+        self._repaint_timer.setSingleShot(True)
+        self._repaint_timer.setInterval(12)
+        self._repaint_timer.timeout.connect(self.update)
+        self._start_shell()
+
+    def _cols_rows(self):
+        return max(10, int(self.width() // self.cell_w)), max(2, int(self.height() // self.cell_h))
+
+    def _set_winsize(self):
+        if self.master_fd is None:
+            return
+        cols, rows = self.screen.cols, self.screen.rows
+        try:
+            fcntl.ioctl(self.master_fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
+        except Exception:
+            pass
+
+    def _start_shell(self):
+        shell = os.environ.get("SHELL") or "/bin/bash"
+        master, slave = pty.openpty()
+        env = dict(os.environ)
+        env["TERM"] = "xterm-256color"
+        env["COLORTERM"] = "truecolor"
+        env.setdefault("LANG", "es_ES.UTF-8")
+        try:
+            self.pid = subprocess.Popen(
+                [shell], stdin=slave, stdout=slave, stderr=slave, cwd=HOME, env=env,
+                preexec_fn=os.setsid, close_fds=True).pid
+        finally:
+            os.close(slave)
+        self.master_fd = master
+        os.set_blocking(master, False)
+        self._set_winsize()
+        self.notifier = QSocketNotifier(master, QSocketNotifier.Read, self)
+        self.notifier.activated.connect(self._read_pty)
+        self._repaint_timer.start()
+
+    def _read_pty(self, *_):
+        if self.master_fd is None:
+            return
+        try:
+            data = os.read(self.master_fd, 65536)
+        except BlockingIOError:
+            return
+        except OSError:
+            data = b""
+        if not data:
+            self._pty_closed()
+            return
+        text = self.decoder.decode(data)
+        if text:
+            self.screen.feed(text, self.title_callback)
+            if self.scroll_offset:
+                self.scroll_offset = 0
+            self._repaint_timer.start()
+
+    def _pty_closed(self):
+        if self.notifier:
+            self.notifier.setEnabled(False)
+            self.notifier = None
+        if self.master_fd is not None:
+            try:
+                os.close(self.master_fd)
+            except OSError:
+                pass
+            self.master_fd = None
+        if self.finished_callback:
+            self.finished_callback()
+
+    def write_input(self, data):
+        if self.master_fd is None:
+            return
+        try:
+            os.write(self.master_fd, data)
+        except OSError:
+            pass
+        self.scroll_offset = 0
+
+    def resizeEvent(self, event):
+        if event is not None:
+            super().resizeEvent(event)
+        cols, rows = self._cols_rows()
+        if cols != self.screen.cols or rows != self.screen.rows:
+            self.screen.resize(rows, cols)
+            self._set_winsize()
+            self.update()
+
+    def paintEvent(self, event):
+        p = QPainter(self)
+        p.fillRect(self.rect(), DEFAULT_BG)
+        p.setFont(self.font_mono)
+        lines = self.screen.visible_lines(self.scroll_offset)
+        base_dy = self.metrics.ascent() + 2
+        for row, cells in enumerate(lines):
+            y = row * self.cell_h
+            c = 0
+            while c < self.screen.cols:
+                cell = cells[c]
+                ch, fg, bg, bold, underline, reverse = cell
+                fg_c = fg if fg is not None else DEFAULT_FG
+                bg_c = bg if bg is not None else DEFAULT_BG
+                if reverse:
+                    fg_c, bg_c = bg_c, fg_c
+                if bold:
+                    fg_c = fg_c.lighter(120)
+                run = ch
+                c2 = c + 1
+                while c2 < self.screen.cols:
+                    nxt = cells[c2]
+                    nfg = nxt[1] if nxt[1] is not None else DEFAULT_FG
+                    nbg = nxt[2] if nxt[2] is not None else DEFAULT_BG
+                    if nxt[5]:
+                        nfg, nbg = nbg, nfg
+                    if nxt[3]:
+                        nfg = nfg.lighter(120)
+                    if (nfg != fg_c or nbg != bg_c or bool(nxt[3]) != bool(bold)
+                            or bool(nxt[4]) != bool(underline) or nxt[0] == " "):
+                        break
+                    run += nxt[0]
+                    c2 += 1
+                x = c * self.cell_w
+                w = (c2 - c) * self.cell_w
+                if bg_c != DEFAULT_BG or reverse:
+                    p.fillRect(int(x), int(y), int(w) + 1, int(self.cell_h) + 1, bg_c)
+                if run.strip():
+                    p.setPen(fg_c)
+                    p.drawText(int(x), int(y + base_dy), run)
+                    if underline:
+                        p.drawLine(int(x), int(y + base_dy + 2), int(x + w), int(y + base_dy + 2))
+                c = c2
+        if self.scroll_offset == 0 and self.screen.cursor_visible and self.hasFocus():
+            cx = int(self.screen.c * self.cell_w)
+            cy = int(self.screen.r * self.cell_h)
+            cell = self.screen.grid[self.screen.r][self.screen.c] if self.screen.grid else None
+            if cell and cell[0].strip():
+                p.setPen(DEFAULT_BG)
+                p.drawText(cx, int(cy + base_dy), cell[0])
+            p.fillRect(cx, cy + 1, max(2, int(self.cell_w)), int(self.cell_h) - 2, CURSOR_COLOR)
+            if cell and cell[0].strip():
+                p.setPen(DEFAULT_BG)
+                p.drawText(cx, int(cy + base_dy), cell[0])
+
+    def mousePressEvent(self, event):
+        self.setFocus()
+        super().mousePressEvent(event)
+
+    def wheelEvent(self, event):
+        delta = event.angleDelta().y()
+        max_off = len(self.screen.scrollback)
+        if delta > 0:
+            self.scroll_offset = min(max_off, self.scroll_offset + 3)
+        else:
+            self.scroll_offset = max(0, self.scroll_offset - 3)
+        self.update()
+
+    def _key_seq(self, event):
+        key = event.key()
+        mods = event.modifiers()
+        ctrl = bool(mods & Qt.ControlModifier)
+        shift = bool(mods & Qt.ShiftModifier)
+        alt = bool(mods & Qt.AltModifier)
+        app_map = {
+            Qt.Key_Up: "\x1b[A", Qt.Key_Down: "\x1b[B", Qt.Key_Right: "\x1b[C", Qt.Key_Left: "\x1b[D",
+            Qt.Key_Home: "\x1b[H", Qt.Key_End: "\x1b[F", Qt.Key_Insert: "\x1b[2~",
+            Qt.Key_Delete: "\x1b[3~", Qt.Key_PageUp: "\x1b[5~", Qt.Key_PageDown: "\x1b[6~",
+            Qt.Key_F1: "\x1bOP", Qt.Key_F2: "\x1bOQ", Qt.Key_F3: "\x1bOR", Qt.Key_F4: "\x1bOS",
+            Qt.Key_F5: "\x1b[15~", Qt.Key_F6: "\x1b[17~", Qt.Key_F7: "\x1b[18~", Qt.Key_F8: "\x1b[19~",
+            Qt.Key_F9: "\x1b[20~", Qt.Key_F10: "\x1b[21~", Qt.Key_F11: "\x1b[23~", Qt.Key_F12: "\x1b[24~",
+        }
+        if key in app_map and not (ctrl or alt):
+            if shift and key in (Qt.Key_Up, Qt.Key_Down):
+                return app_map[key]
+            return app_map[key]
+        if key == Qt.Key_Return or key == Qt.Key_Enter:
+            return "\r"
+        if key == Qt.Key_Backspace:
+            return "\x7f"
+        if key == Qt.Key_Tab:
+            return "\t"
+        if key == Qt.Key_Backtab:
+            return "\x1b[Z"
+        if key == Qt.Key_Escape:
+            return "\x1b"
+        if ctrl and Qt.Key_A <= key <= Qt.Key_Z:
+            ch = chr(key - Qt.Key_A + 1)
+            return ch
+        return None
+
+    def keyPressEvent(self, event):
+        mods = event.modifiers()
+        ctrl = bool(mods & Qt.ControlModifier)
+        shift = bool(mods & Qt.ShiftModifier)
+        if ctrl and shift and event.key() == Qt.Key_C:
+            QApplication.clipboard().setText(self.screen.text())
+            return
+        if ctrl and shift and event.key() == Qt.Key_V:
+            self.write_input(QApplication.clipboard().text().encode("utf-8"))
+            return
+        if shift and event.key() == Qt.Key_PageUp:
+            self.scroll_offset = min(len(self.screen.scrollback), self.scroll_offset + self.screen.rows)
+            self.update()
+            return
+        if shift and event.key() == Qt.Key_PageDown:
+            self.scroll_offset = max(0, self.scroll_offset - self.screen.rows)
+            self.update()
+            return
+        seq = self._key_seq(event)
+        if seq is not None:
+            self.write_input(seq.encode("utf-8"))
+            return
+        text = event.text()
+        if text:
+            if mods & Qt.AltModifier:
+                text = "\x1b" + text
+            self.write_input(text.encode("utf-8"))
+
+    def focusInEvent(self, event):
+        super().focusInEvent(event)
+        self.update()
+
+    def focusOutEvent(self, event):
+        super().focusOutEvent(event)
+        self.update()
+
+    def close_session(self):
+        if self.pid:
+            try:
+                os.killpg(os.getpgid(self.pid), signal.SIGHUP)
+            except Exception:
+                try:
+                    os.kill(self.pid, signal.SIGTERM)
+                except Exception:
+                    pass
+            self.pid = None
+        if self.master_fd is not None:
+            try:
+                os.close(self.master_fd)
+            except OSError:
+                pass
+            self.master_fd = None
+
+
+class TerminalWindow(QMainWindow):
+    def __init__(self):
+        super().__init__()
+        self.setWindowTitle("Terminal")
+        self.setWindowIcon(theme_icon("titan-terminal", "utilities-terminal"))
+        self.resize(920, 580)
+        self.setMinimumSize(520, 320)
+        self.setStyleSheet(
+            "QMainWindow { background: #1b1c22; }"
+            "QToolBar { background: #23242c; border: none; padding: 3px; spacing: 4px; }"
+            "QToolBar QToolButton { color: #e6e8ef; padding: 4px 8px; border-radius: 6px; }"
+            "QToolBar QToolButton:hover { background: #343643; }"
+            "QTabWidget::pane { border: none; background: #1b1c22; }"
+            "QTabBar { background: #23242c; }"
+            "QTabBar::tab { background: #23242c; color: #b8bcc8; padding: 6px 14px; border: none; }"
+            "QTabBar::tab:selected { background: #1b1c22; color: #ffffff; }")
+
+        self.tabs = QTabWidget()
+        self.tabs.setTabsClosable(True)
+        self.tabs.setMovable(True)
+        self.tabs.setDocumentMode(True)
+        self.tabs.tabCloseRequested.connect(self.close_tab)
+        self.setCentralWidget(self.tabs)
+
+        tb = QToolBar("Terminal")
+        tb.setMovable(False)
+        tb.setIconSize(QSize(18, 18))
+        tb.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+        self.addToolBar(tb)
+        act_new = QAction(theme_icon("tab-new", "tab-new"), "Nueva pestaña", self)
+        act_new.setShortcut(QKeySequence("Ctrl+Shift+T"))
+        act_new.triggered.connect(lambda: self.add_tab())
+        tb.addAction(act_new)
+        act_copy = QAction(theme_icon("edit-copy", "edit-copy"), "Copiar", self)
+        act_copy.setShortcut(QKeySequence("Ctrl+Shift+C"))
+        act_copy.triggered.connect(self.copy_current)
+        tb.addAction(act_copy)
+        act_paste = QAction(theme_icon("edit-paste", "edit-paste"), "Pegar", self)
+        act_paste.setShortcut(QKeySequence("Ctrl+Shift+V"))
+        act_paste.triggered.connect(self.paste_current)
+        tb.addAction(act_paste)
+        act_zoom_in = QAction("A+", self)
+        act_zoom_in.setShortcut(QKeySequence("Ctrl+plus"))
+        act_zoom_in.triggered.connect(lambda: self.zoom(1))
+        tb.addAction(act_zoom_in)
+        act_zoom_out = QAction("A−", self)
+        act_zoom_out.setShortcut(QKeySequence("Ctrl+minus"))
+        act_zoom_out.triggered.connect(lambda: self.zoom(-1))
+        tb.addAction(act_zoom_out)
+
+        self.add_tab()
+
+    def add_tab(self, cwd=None):
+        view = TerminalView()
+        idx = self.tabs.addTab(view, "Terminal")
+        self.tabs.setCurrentIndex(idx)
+        view.title_callback = lambda title, v=view: self.tab_title_changed(v, title)
+        view.finished_callback = lambda v=view: self.view_finished(v)
+        if cwd:
+            view.write_input(("cd " + cwd + "\n").encode())
+        view.setFocus()
+        return view
+
+    def tab_title_changed(self, view, title):
+        idx = self.tabs.indexOf(view)
+        if idx >= 0:
+            self.tabs.setTabText(idx, title[:32] or "Terminal")
+
+    def view_finished(self, view):
+        idx = self.tabs.indexOf(view)
+        if idx >= 0:
+            self.close_tab(idx)
+
+    def close_tab(self, idx):
+        view = self.tabs.widget(idx)
+        if view:
+            view.close_session()
+            self.tabs.removeTab(idx)
+            view.deleteLater()
+        if self.tabs.count() == 0:
+            self.close()
+
+    def current_view(self):
+        return self.tabs.currentWidget()
+
+    def copy_current(self):
+        v = self.current_view()
+        if v:
+            QApplication.clipboard().setText(v.screen.text())
+
+    def paste_current(self):
+        v = self.current_view()
+        if v:
+            v.write_input(QApplication.clipboard().text().encode("utf-8"))
+
+    def zoom(self, delta):
+        for i in range(self.tabs.count()):
+            v = self.tabs.widget(i)
+            f = QFont(v.font_mono)
+            size = max(7, min(24, f.pointSize() + delta))
+            f.setPointSize(size)
+            v.font_mono = f
+            v.setFont(f)
+            v.metrics = QFontMetricsF(f)
+            v.cell_w = max(6.0, v.metrics.horizontalAdvance("M"))
+            v.cell_h = max(12.0, v.metrics.height() + 2)
+            v.resizeEvent(None)
+            v.update()
+
+    def closeEvent(self, event):
+        while self.tabs.count():
+            v = self.tabs.widget(0)
+            v.close_session()
+            self.tabs.removeTab(0)
+        event.accept()
+
+
+def main():
+    app = QApplication(sys.argv)
+    init_app(app, "titan-terminal", "titan-terminal")
+    w = TerminalWindow()
+    w.show()
+    w.current_view().setFocus()
+    return app.exec()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

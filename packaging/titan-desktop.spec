@@ -1,0 +1,62 @@
+%global __os_install_post %{nil}
+%global debug_package %{nil}
+
+Name:           titan-desktop
+Version:        1.0
+Release:        1%{?dist}
+Summary:        Escritorio Titan para Fedora (Wayfire + Quickshell)
+License:        MIT
+URL:            https://titan.local/
+BuildArch:      x86_64
+Requires:       quickshell
+Requires:       wayfire
+Requires:       labwc
+Requires:       python3-pyside6
+Requires:       python3-psutil
+Requires:       papirus-icon-theme
+Requires:       adwaita-sans-fonts
+Requires:       adwaita-mono-fonts
+Requires:       grim
+Requires:       slurp
+Requires:       wl-clipboard
+Requires:       swayidle
+Requires:       wlopm
+Requires:       7zip
+Requires:       swaylock
+Requires:       lxqt-policykit
+Requires:       lxqt-qtplugin
+Requires:       xdg-desktop-portal-wlr
+Requires:       xdg-desktop-portal-gtk
+Requires:       libnotify
+Requires:       xdg-user-dirs
+Requires:       xdg-utils
+Requires:       python3-dbus
+Requires:       python3-gobject
+Requires:       dnf5daemon-server
+Requires:       flatpak
+Requires:       sddm
+
+%description
+Escritorio Titan: shell Quickshell (panel, lanzador, widget nativo, notificaciones,
+pantalla de bloqueo), aplicaciones propias (Archivos, Terminal, Calculadora, Bloc de
+notas, Visor de imágenes, Visor de PDF, Compresor, Captura, Monitor, Volumen, Tienda,
+Centro de control) y sesión Wayfire con esquinas redondeadas y efectos.
+
+%install
+mkdir -p %{buildroot}
+cp -a /home/manel/Proyectos/fedora-titan-build/payload/. %{buildroot}/
+
+%post
+gtk-update-icon-cache -q -t -f /usr/share/icons/hicolor 2>/dev/null || :
+update-desktop-database -q /usr/share/applications 2>/dev/null || :
+
+%postun
+gtk-update-icon-cache -q -t -f /usr/share/icons/hicolor 2>/dev/null || :
+update-desktop-database -q /usr/share/applications 2>/dev/null || :
+
+%files -f %{_sourcedir}/files.list
+%config(noreplace) /etc/sddm.conf.d/brisa.conf
+
+%changelog
+* Tue Dec 22 2026 Titan <titan@localhost> - 1.0-1
+- Primera versión del escritorio Titan

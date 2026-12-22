@@ -1,0 +1,2078 @@
+#!/usr/bin/python3
+"""
+qt-appearance — Ajustes de apariencia unificados para todo el escritorio Qt.
+Un único sitio para: tema/paleta/fuente/iconos Qt, ventanas y panel de Qt Shell,
+fondo de pantalla y aspecto de aplicaciones GTK.
+"""
+import configparser
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+
+import platform
+import PySide6
+
+from PySide6.QtCore import Qt, QSize, QRectF, Signal
+from PySide6.QtGui import QColor, QFont, QPixmap, QIcon, QPalette, QPainter, QLinearGradient, QPainterPath, QPen
+from PySide6.QtWidgets import (
+    QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QFormLayout,
+    QLabel, QComboBox, QFontComboBox, QSpinBox, QPushButton, QTabWidget,
+    QLineEdit, QFileDialog, QColorDialog, QMessageBox, QFrame, QCheckBox,
+    QDialogButtonBox, QGroupBox, QScrollArea, QSlider, QListWidget, QListWidgetItem,
+    QTreeWidget, QTreeWidgetItem, QInputDialog, QStackedWidget, QGridLayout, QSizePolicy,
+)
+
+HOME = os.path.expanduser("~")
+LXQT_CONF = os.path.join(HOME, ".config/lxqt/lxqt.conf")
+GTK3_CONF = os.path.join(HOME, ".config/gtk-3.0/settings.ini")
+GTK4_CONF = os.path.join(HOME, ".config/gtk-4.0/settings.ini")
+PCMANFM_CONF = os.path.join(HOME, ".config/pcmanfm-qt/lxqt/settings.conf")
+SHELL_THEME = os.path.join(HOME, ".config/qt-shell/theme.json")
+CAROUSEL_CONF = os.path.join(HOME, ".config/qt-shell/nasa-carousel.json")
+WIDGET_JSON = os.path.join(HOME, ".config/qt-shell/widget.json")
+MENU_JSON = os.path.join(HOME, ".config/qt-shell/menu.json")
+WALLPAPER_DEFAULT = os.path.join(HOME, ".local/share/backgrounds/Cupertino-Light.png")
+
+# Entradas del sistema sustituidas por apps propias o no útiles en labwc
+BUILTIN_HIDDEN = {
+    "lxqt-logout", "lxqt-leave", "lxqt-lockscreen", "lxqt-config-globalkeyshortcuts",
+    "lxqt-config-session", "lxqt-panel", "qt-shell-test", "lxqt-config-appearance",
+    "firewall-config", "nm-connection-editor", "org.mageia.dnfdragora",
+    "org.mageia.dnfdragora-localinstall", "org.mageia.dnfdragora-updater",
+}
+
+PRESETS = {
+    "Cupertino": {
+        "accent": "#007aff", "theme": "Cupertino",
+        "title_active_top": "#f7f8fa", "title_active_bottom": "#eceff4",
+        "title_inactive_top": "#f2f3f6", "title_inactive_bottom": "#e9ecf1",
+        "title_text_active": "#1d1d1f", "title_text_inactive": "#6e6e73",
+        "panel_color": "#e6fafafc", "panel_text": "#1d1d1f",
+    },
+    "Lumina": {
+        "accent": "#2f6ac4", "theme": "Lumina",
+        "title_active_top": "#f7f9fc", "title_active_bottom": "#edf2f8",
+        "title_inactive_top": "#f3f5f8", "title_inactive_bottom": "#e9edf2",
+        "title_text_active": "#1b2430", "title_text_inactive": "#5f6b7a",
+        "panel_color": "#e6fafcff", "panel_text": "#1b2430",
+    },
+}
+
+
+def as_bool(v, default=True):
+    if isinstance(v, bool):
+        return v
+    if isinstance(v, (int, float)):
+        return v != 0
+    if isinstance(v, str):
+        return v.strip().lower() not in ("false", "0", "no", "off", "")
+    return default
+
+
+def opaque(c):
+    c = QColor(c)
+    return QColor(c.red(), c.green(), c.blue())
+
+
+def color_luma(c):
+    return 0.299 * c.red() + 0.587 * c.green() + 0.114 * c.blue()
+
+
+def color_name(c):
+    """Nombre aproximado en español para mostrar en los botones de color."""
+    if not c.isValid():
+        return "Color"
+    h, s, v, a = c.getHsv()
+    luma = color_luma(c)
+    if h < 0 or s < 28:
+        if luma >= 238:
+            return "Blanco"
+        if luma >= 205:
+            return "Gris muy claro"
+        if luma >= 155:
+            return "Gris claro"
+        if luma >= 100:
+            return "Gris"
+        if luma >= 55:
+            return "Gris oscuro"
+        return "Negro"
+    if h < 15 or h >= 345:
+        base = "Rojo"
+    elif h < 40:
+        base = "Naranja"
+    elif h < 70:
+        base = "Amarillo"
+    elif h < 160:
+        base = "Verde"
+    elif h < 195:
+        base = "Cian"
+    elif h < 250:
+        base = "Azul"
+    elif h < 290:
+        base = "Violeta"
+    elif h < 330:
+        base = "Magenta"
+    else:
+        base = "Rosa"
+    if luma > 200 and s < 130:
+        return base + " claro"
+    if luma < 75:
+        return base + " oscuro"
+    if s < 90:
+        return base + " apagado"
+    return base
+
+
+def _parse_desktop(path):
+    kv = {}
+    try:
+        with open(path, encoding="utf-8", errors="ignore") as fh:
+            in_entry = False
+            for raw in fh:
+                line = raw.strip()
+                if not line or line.startswith("#"):
+                    continue
+                if line.startswith("["):
+                    if in_entry:
+                        break
+                    in_entry = line == "[Desktop Entry]"
+                    continue
+                if in_entry and "=" in line:
+                    k, v = line.split("=", 1)
+                    kv.setdefault(k.strip(), v.strip())
+    except Exception:
+        pass
+    return kv
+
+
+def list_menu_apps():
+    """Aplicaciones que aparecen (o pueden aparecer) en el menú, como las ve el panel."""
+    dirs = [
+        os.path.join(HOME, ".local/share/applications"),
+        os.path.join(HOME, ".local/share/flatpak/exports/share/applications"),
+        "/var/lib/flatpak/exports/share/applications",
+        "/usr/local/share/applications",
+        "/usr/share/applications",
+    ]
+    apps = {}
+    for base in dirs:
+        if not os.path.isdir(base):
+            continue
+        for fn in sorted(os.listdir(base)):
+            if not fn.endswith(".desktop"):
+                continue
+            app_id = fn[:-len(".desktop")]
+            if app_id in apps or app_id in BUILTIN_HIDDEN:
+                continue
+            kv = _parse_desktop(os.path.join(base, fn))
+            if not kv or kv.get("Type", "Application") != "Application":
+                continue
+            if kv.get("Hidden", "false").lower() == "true" or kv.get("NoDisplay", "false").lower() == "true":
+                continue
+            name = kv.get("Name[es]") or kv.get("Name") or app_id
+            comment = kv.get("Comment[es]") or kv.get("Comment") or ""
+            apps[app_id] = {
+                "id": app_id, "name": name, "comment": comment,
+                "icon": kv.get("Icon", ""),
+                "categories": [c.strip() for c in kv.get("Categories", "").split(";") if c.strip()],
+            }
+    return sorted(apps.values(), key=lambda a: a["name"].lower())
+
+
+def load_menu_config():
+    """Devuelve (ocultas, categorías o None si no hay configuración de categorías)."""
+    try:
+        with open(MENU_JSON, encoding="utf-8") as fh:
+            d = json.load(fh)
+    except Exception:
+        return set(), None
+    if isinstance(d, list):
+        return {str(x) for x in d if isinstance(x, str)}, None
+    if not isinstance(d, dict):
+        return set(), None
+    lst = d.get("hidden", [])
+    hidden = {str(x) for x in lst if isinstance(x, str)} if isinstance(lst, list) else set()
+    cats = None
+    if isinstance(d.get("categories"), list):
+        cats = []
+        seen_names = set()
+        for c in d["categories"]:
+            if not isinstance(c, dict) or not isinstance(c.get("name"), str):
+                continue
+            name = c["name"].strip()
+            if not name or name in seen_names:
+                continue
+            seen_names.add(name)
+            apps = [str(x) for x in c.get("apps", []) if isinstance(x, str)] if isinstance(c.get("apps"), list) else []
+            cats.append({"name": name, "apps": apps})
+    return hidden, cats
+
+
+def apply_menu_config(hidden, categories):
+    os.makedirs(os.path.dirname(MENU_JSON), exist_ok=True)
+    data = {
+        "hidden": sorted(set(hidden)),
+        "categories": [
+            {"name": c["name"], "apps": list(c["apps"])}
+            for c in categories
+        ],
+    }
+    tmp = MENU_JSON + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        json.dump(data, fh, indent=2, ensure_ascii=False)
+        fh.write("\n")
+    os.replace(tmp, MENU_JSON)
+
+
+def text_on(c):
+    return QColor("#1d1d1f") if color_luma(c) > 165 else QColor("#ffffff")
+
+
+def read_ini(path):
+    cp = configparser.ConfigParser(interpolation=None, strict=False)
+    cp.optionxform = str
+    if os.path.exists(path):
+        try:
+            cp.read(path, encoding="utf-8")
+        except Exception:
+            pass
+    return cp
+
+
+def write_ini(cp, path):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        cp.write(fh, space_around_delimiters=False)
+    os.replace(tmp, path)
+
+
+def load_carousel():
+    try:
+        with open(CAROUSEL_CONF, encoding="utf-8") as fh:
+            d = json.load(fh)
+        return d if isinstance(d, dict) else {}
+    except Exception:
+        return {}
+
+
+def apply_carousel(enabled):
+    cfg = {"enabled": True, "interval_minutes": 10, "shuffle": False}
+    cfg.update(load_carousel())
+    cfg["enabled"] = bool(enabled)
+    try:
+        cfg["interval_minutes"] = max(1, min(1440, int(cfg.get("interval_minutes", 10))))
+    except Exception:
+        cfg["interval_minutes"] = 10
+    cfg["shuffle"] = bool(cfg.get("shuffle", False))
+    os.makedirs(os.path.dirname(CAROUSEL_CONF), exist_ok=True)
+    tmp = CAROUSEL_CONF + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        json.dump(cfg, fh, indent=2, ensure_ascii=False)
+        fh.write("\n")
+    os.replace(tmp, CAROUSEL_CONF)
+    if not enabled:
+        return
+    try:
+        if subprocess.run(["pgrep", "-f", "titan-nasa-carousel --daemon"],
+                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode != 0:
+            cmd = shutil.which("titan-nasa-carousel") or os.path.join(HOME, ".local/bin/titan-nasa-carousel")
+            subprocess.Popen([cmd, "--daemon"], start_new_session=True,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except Exception:
+        pass
+
+
+def load_state():
+    st = {
+        "theme": "Cupertino", "icon_theme": "Papirus",
+        "font_family": "Adwaita Sans", "font_size": 10,
+        "accent": "#007aff",
+        "gtk_theme": "Adwaita", "gtk_icon_theme": "Papirus",
+        "gtk_font": "Adwaita Sans 10", "gtk_dark": False,
+        "wallpaper": WALLPAPER_DEFAULT,
+        "title_active_top": "#f7f8fa", "title_active_bottom": "#eceff4",
+        "title_inactive_top": "#f2f3f6", "title_inactive_bottom": "#e9ecf1",
+        "title_text_active": "#1d1d1f", "title_text_inactive": "#6e6e73",
+        "panel_color": "#e6fafafc", "panel_text": "#1d1d1f",
+        "panel_visible": True,
+        "panel_position": "top", "panel_height": 38, "panel_icon_size": 18,
+        "panel_show_labels": True, "panel_clock_date": True, "panel_clock_seconds": False,
+        "panel_opacity": 90,
+        "carousel": True,
+    }
+    cp = read_ini(LXQT_CONF)
+    if cp.has_section("General"):
+        st["theme"] = cp.get("General", "theme", fallback=st["theme"])
+        st["icon_theme"] = cp.get("General", "icon_theme", fallback=st["icon_theme"])
+    if cp.has_section("Palette"):
+        st["accent"] = cp.get("Palette", "highlight_color", fallback=st["accent"])
+    if cp.has_section("Qt"):
+        f = cp.get("Qt", "font", fallback="")
+        m = re.match(r'^"?([^,]+),([0-9.]+)', f)
+        if m:
+            st["font_family"] = m.group(1)
+            try:
+                st["font_size"] = int(round(float(m.group(2))))
+            except ValueError:
+                pass
+    g = read_ini(GTK3_CONF)
+    if g.has_section("Settings"):
+        st["gtk_theme"] = g.get("Settings", "gtk-theme-name", fallback=st["gtk_theme"])
+        st["gtk_icon_theme"] = g.get("Settings", "gtk-icon-theme-name", fallback=st["gtk_icon_theme"])
+        st["gtk_font"] = g.get("Settings", "gtk-font-name", fallback=st["gtk_font"])
+        st["gtk_dark"] = g.get("Settings", "gtk-application-prefer-dark-theme", fallback="0").strip() in ("1", "true", "True")
+    try:
+        with open(SHELL_THEME, encoding="utf-8") as fh:
+            th = json.load(fh)
+        for k in ("accent", "title_active_top", "title_active_bottom",
+                  "title_inactive_top", "title_inactive_bottom",
+                  "title_text_active", "title_text_inactive", "panel_color",
+                  "panel_text", "wallpaper"):
+            if k in th and th[k]:
+                st[k] = th[k]
+        for k in ("panel_visible", "panel_position", "panel_height", "panel_icon_size",
+                  "panel_show_labels", "panel_clock_date", "panel_clock_seconds"):
+            if k in th and th[k] is not None:
+                st[k] = th[k]
+    except Exception:
+        pass
+    st["panel_visible"] = as_bool(st.get("panel_visible"), True)
+    st["panel_position"] = "bottom" if st.get("panel_position") == "bottom" else "top"
+    try:
+        st["panel_height"] = max(26, min(72, int(st.get("panel_height", 38))))
+    except Exception:
+        st["panel_height"] = 38
+    try:
+        st["panel_icon_size"] = max(12, min(30, int(st.get("panel_icon_size", 18))))
+    except Exception:
+        st["panel_icon_size"] = 18
+    st["panel_show_labels"] = as_bool(st.get("panel_show_labels"), True)
+    st["panel_clock_date"] = as_bool(st.get("panel_clock_date"), True)
+    st["panel_clock_seconds"] = as_bool(st.get("panel_clock_seconds"), False)
+    _car = load_carousel()
+    st["carousel"] = as_bool(_car.get("enabled", True), True)
+    pc = QColor(st.get("panel_color", "#e6fafafc"))
+    st["panel_opacity"] = max(25, min(100, round(pc.alpha() * 100 / 255))) if pc.isValid() else 90
+    try:
+        lines = open(PCMANFM_CONF, encoding="utf-8", errors="ignore").read().splitlines()
+        in_desktop = False
+        for ln in lines:
+            s = ln.strip()
+            if s.startswith("["):
+                in_desktop = s == "[Desktop]"
+                continue
+            if in_desktop and s.startswith("Wallpaper="):
+                w = s.split("=", 1)[1].strip().strip('"')
+                if w and os.path.exists(w):
+                    st["wallpaper"] = w
+    except Exception:
+        pass
+    return st
+
+
+def list_icon_themes():
+    names = []
+    for base in (os.path.join(HOME, ".local/share/icons"), "/usr/share/icons"):
+        if not os.path.isdir(base):
+            continue
+        for d in sorted(os.listdir(base)):
+            idx = os.path.join(base, d, "index.theme")
+            if os.path.isfile(idx) and d not in names:
+                names.append(d)
+    return names
+
+
+def list_gtk_themes():
+    names = ["Adwaita", "Adwaita-dark", "HighContrast", "HighContrastInverse"]
+    for base in (os.path.join(HOME, ".themes"), "/usr/share/themes"):
+        if not os.path.isdir(base):
+            continue
+        for d in sorted(os.listdir(base)):
+            p3 = os.path.join(base, d, "gtk-3.0")
+            p4 = os.path.join(base, d, "gtk-4.0")
+            if (os.path.isdir(p3) or os.path.isdir(p4)) and d not in names:
+                names.append(d)
+    return names
+
+
+def apply_lxqt(st):
+    cp = read_ini(LXQT_CONF)
+    for sec in ("General", "Palette", "Qt"):
+        if not cp.has_section(sec):
+            cp.add_section(sec)
+    cp.set("General", "__userfile__", "true")
+    cp.set("General", "theme", st["theme"])
+    cp.set("General", "icon_theme", st["icon_theme"])
+    cp.set("General", "icon_follow_color_scheme", "false")
+    if not cp.has_option("General", "wallpaper_override"):
+        cp.set("General", "wallpaper_override", "false")
+    if not cp.has_option("General", "tool_bar_icon_size"):
+        cp.set("General", "tool_bar_icon_size", "24")
+    accent = QColor(st["accent"])
+    if not accent.isValid():
+        accent = QColor("#007aff")
+    pal = {
+        "base_color": "#ffffff",
+        "highlight_color": accent.name(),
+        "highlighted_text_color": text_on(accent).name(),
+        "link_color": accent.darker(115).name(),
+        "link_visited_color": "#5856d6",
+        "text_color": "#1d1d1f",
+        "tooltip_base_color": "#fbfbfd",
+        "tooltip_text_color": "#1d1d1f",
+        "window_color": "#f5f5f7",
+        "window_text_color": "#1d1d1f",
+    }
+    for k, v in pal.items():
+        cp.set("Palette", k, v)
+    font = f'{st["font_family"]},{int(st["font_size"])},-1,5,400,0,0,0,0,0,0,0,0,0,0,1,,0,0'
+    cp.set("Qt", "font", f'"{font}"')
+    write_ini(cp, LXQT_CONF)
+
+
+def apply_gtk(st):
+    for path in (GTK3_CONF, GTK4_CONF):
+        cp = read_ini(path)
+        if not cp.has_section("Settings"):
+            cp.add_section("Settings")
+        cp.set("Settings", "gtk-theme-name", st["gtk_theme"])
+        cp.set("Settings", "gtk-icon-theme-name", st["gtk_icon_theme"])
+        cp.set("Settings", "gtk-font-name", st["gtk_font"])
+        cp.set("Settings", "gtk-application-prefer-dark-theme", "1" if st["gtk_dark"] else "0")
+        if not cp.has_option("Settings", "gtk-cursor-theme-name"):
+            cp.set("Settings", "gtk-cursor-theme-name", "Adwaita")
+        write_ini(cp, path)
+
+
+def apply_wallpaper(st, old_path):
+    wp = st["wallpaper"]
+    if not wp or not os.path.exists(wp):
+        return
+    try:
+        lines = open(PCMANFM_CONF, encoding="utf-8", errors="ignore").read().splitlines()
+        out, in_desktop, done_wp = [], False, False
+        for ln in lines:
+            s = ln.strip()
+            if s.startswith("["):
+                in_desktop = s == "[Desktop]"
+                out.append(ln); continue
+            if in_desktop and s.startswith("Wallpaper="):
+                out.append("Wallpaper=" + wp); done_wp = True; continue
+            out.append(ln)
+        if not done_wp:
+            out.append("Wallpaper=" + wp)
+        tmp = PCMANFM_CONF + ".tmp"
+        open(tmp, "w", encoding="utf-8").write("\n".join(out) + "\n")
+        os.replace(tmp, PCMANFM_CONF)
+    except Exception:
+        pass
+
+
+def is_dark_mode():
+    try:
+        return json.load(open(SHELL_THEME, encoding="utf-8")).get("mode") == "dark"
+    except Exception:
+        return False
+
+
+def apply_shell(st):
+    prev = {}
+    try:
+        prev = json.load(open(SHELL_THEME, encoding="utf-8"))
+    except Exception:
+        pass
+    data = dict(prev)
+    data.update({
+        "accent": QColor(st["accent"]).name(),
+        "window_bg": "#ffffff",
+        "title_active_top": st["title_active_top"],
+        "title_active_bottom": st["title_active_bottom"],
+        "title_inactive_top": st["title_inactive_top"],
+        "title_inactive_bottom": st["title_inactive_bottom"],
+        "title_text_active": st["title_text_active"],
+        "title_text_inactive": st["title_text_inactive"],
+        "panel_color": st["panel_color"],
+        "panel_text": st["panel_text"],
+        "panel_visible": bool(st.get("panel_visible", True)),
+        "panel_position": st.get("panel_position", "top"),
+        "panel_height": int(st.get("panel_height", 38)),
+        "panel_icon_size": int(st.get("panel_icon_size", 18)),
+        "panel_show_labels": bool(st.get("panel_show_labels", True)),
+        "panel_clock_date": bool(st.get("panel_clock_date", True)),
+        "panel_clock_seconds": bool(st.get("panel_clock_seconds", False)),
+        "wallpaper": st["wallpaper"],
+    })
+    os.makedirs(os.path.dirname(SHELL_THEME), exist_ok=True)
+    tmp = SHELL_THEME + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        json.dump(data, fh, indent=2, ensure_ascii=False)
+    os.replace(tmp, SHELL_THEME)
+
+
+WIDGET_DEFAULT_METRICS = ["cpu", "ram", "disk", "net", "battery", "temp", "top"]
+WIDGET_DEFAULT_COLORS = {
+    "cpu": "#f4aa55", "ram": "#60a5fa", "disk": "#a78bfa", "net": "#34d399",
+    "battery": "#4ade80", "temp": "#fb923c", "top": "#f472b6",
+    "title": "#8fa3bf", "value": "#eef4ff", "date": "#b9c8e0", "clock": "#ffffff",
+}
+WIDGET_DEFAULTS = {
+    "enabled": True, "width": 252,
+    "show_time": True, "show_date": True, "show_title": True,
+    "time_format": "HH:mm", "date_format": "dddd, d MMMM",
+    "time_size": 32, "date_size": 17, "metric_size": 11, "value_size": 12,
+    "bar_height": 10, "spacing": 15,
+    "metrics": WIDGET_DEFAULT_METRICS, "colors": WIDGET_DEFAULT_COLORS,
+}
+
+
+def load_widget_config():
+    cfg = dict(WIDGET_DEFAULTS)
+    cfg["metrics"] = list(WIDGET_DEFAULT_METRICS)
+    cfg["colors"] = dict(WIDGET_DEFAULT_COLORS)
+    try:
+        with open(WIDGET_JSON, encoding="utf-8") as fh:
+            d = json.load(fh)
+        if isinstance(d, dict):
+            for k in ("enabled", "show_time", "show_date", "show_title"):
+                if k in d:
+                    cfg[k] = as_bool(d[k], cfg[k])
+            for k, lo, hi in (("width", 180, 420), ("time_size", 14, 72), ("date_size", 9, 40),
+                              ("metric_size", 8, 24), ("value_size", 8, 24), ("bar_height", 4, 24),
+                              ("spacing", 4, 50)):
+                if k in d:
+                    try:
+                        cfg[k] = max(lo, min(hi, int(d[k])))
+                    except Exception:
+                        pass
+            for k in ("time_format", "date_format"):
+                if isinstance(d.get(k), str) and d[k].strip():
+                    cfg[k] = d[k].strip()
+            if isinstance(d.get("metrics"), list):
+                m = []
+                for x in d["metrics"]:
+                    if isinstance(x, str) and x in WIDGET_DEFAULT_METRICS and x not in m:
+                        m.append(x)
+                cfg["metrics"] = m
+            if isinstance(d.get("colors"), dict):
+                for k, v in d["colors"].items():
+                    if k in cfg["colors"] and isinstance(v, str) and QColor(v).isValid():
+                        cfg["colors"][k] = QColor(v).name()
+    except Exception:
+        pass
+    return cfg
+
+
+def apply_widget_config(cfg):
+    os.makedirs(os.path.dirname(WIDGET_JSON), exist_ok=True)
+    tmp = WIDGET_JSON + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        json.dump(cfg, fh, indent=2, ensure_ascii=False)
+        fh.write("\n")
+    os.replace(tmp, WIDGET_JSON)
+
+
+class ColorButton(QPushButton):
+    def __init__(self, color, title="Elegir color", alpha=False, parent=None):
+        super().__init__(parent)
+        self._title = title
+        self._alpha = alpha
+        self.setMinimumWidth(130)
+        self.colorChanged = None
+        self._color = QColor(color)
+        self.clicked.connect(self.pick)
+        self.set_color(self._color)
+
+    def _swatch(self, color):
+        pm = QPixmap(18, 18)
+        pm.fill(Qt.transparent)
+        p = QPainter(pm)
+        p.setRenderHint(QPainter.Antialiasing, True)
+        p.setPen(QPen(QColor("#8e98a6"), 1))
+        p.setBrush(QColor(color))
+        p.drawRoundedRect(QRectF(1.5, 1.5, 15, 15), 4, 4)
+        p.end()
+        return QIcon(pm)
+
+    def set_color(self, c):
+        self._color = QColor(c)
+        fg = text_on(opaque(self._color)).name()
+        c = self._color
+        rgba = f"rgba({c.red()},{c.green()},{c.blue()},{c.alpha()/255:.2f})"
+        label = color_name(c)
+        if self._alpha and c.alpha() < 255:
+            label += f" · {round(c.alpha() * 100 / 255)} %"
+        self.setText(label)
+        self.setIcon(self._swatch(c))
+        self.setIconSize(QSize(18, 18))
+        self.setToolTip(f"Haz clic para cambiar el color (RGB {c.red()}, {c.green()}, {c.blue()}).")
+        self.setStyleSheet(
+            f"QPushButton {{ background-color: {rgba}; color: {fg}; border: 1px solid #b9c3d0;"
+            f" border-radius: 7px; padding: 5px 12px; text-align: left; }}"
+            f"QPushButton:hover {{ border-color: #007aff; }}")
+
+    def color(self):
+        return QColor(self._color)
+
+    def pick(self):
+        opts = QColorDialog.ColorDialogOption.ShowAlphaChannel if self._alpha else QColorDialog.ColorDialogOption(0)
+        c = QColorDialog.getColor(self._color, self, self._title, opts)
+        if c.isValid():
+            self.set_color(c)
+            if self.colorChanged:
+                self.colorChanged(c)
+
+
+class PanelPreview(QFrame):
+    """Pequeña vista previa de la barra con los ajustes elegidos."""
+    def __init__(self):
+        super().__init__()
+        self.setFixedHeight(96)
+        self.setMinimumWidth(280)
+        self._pos, self._bar, self._text = "top", QColor("#e6fafafc"), QColor("#1d1d1f")
+        self._height, self._icon = 38, 18
+        self._labels, self._date, self._seconds = True, True, False
+
+    def set_values(self, pos, bar_color, text_color, height, icon, labels, date, seconds):
+        self._pos = pos
+        self._bar = QColor(bar_color)
+        self._text = QColor(text_color)
+        self._height = int(height)
+        self._icon = int(icon)
+        self._labels = bool(labels)
+        self._date = bool(date)
+        self._seconds = bool(seconds)
+        self.update()
+
+    def paintEvent(self, event):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing, True)
+        r = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+        clip = QPainterPath()
+        clip.addRoundedRect(r, 10, 10)
+        p.setClipPath(clip)
+        g = QLinearGradient(0, 0, r.width(), r.height())
+        g.setColorAt(0, QColor("#8ec5f0"))
+        g.setColorAt(0.55, QColor("#cfe2f7"))
+        g.setColorAt(1, QColor("#e9f1fa"))
+        p.fillRect(r, g)
+
+        # Ventanas de ejemplo al fondo
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(255, 255, 255, 85))
+        p.drawRoundedRect(QRectF(r.width() * 0.10, r.height() * 0.34, r.width() * 0.42, r.height() * 0.58), 6, 6)
+        p.setBrush(QColor(255, 255, 255, 55))
+        p.drawRoundedRect(QRectF(r.width() * 0.56, r.height() * 0.40, r.width() * 0.34, r.height() * 0.48), 6, 6)
+
+        h = max(20, min(int(r.height() * 0.66), self._height))
+        y = r.top() if self._pos == "top" else r.bottom() - h
+        bar = QRectF(r.left(), y, r.width(), h)
+        p.setBrush(self._bar)
+        p.drawRect(bar)
+        p.setPen(QColor(0, 0, 0, 35))
+        p.drawLine(bar.left(), bar.top() if self._pos == "top" else bar.bottom(),
+                   bar.right(), bar.top() if self._pos == "top" else bar.bottom())
+        p.setPen(Qt.NoPen)
+        p.setBrush(self._text)
+
+        cy = bar.center().y()
+        for i in range(3):
+            p.drawEllipse(QRectF(11 + i * 4, cy - 1.5, 3, 3))
+
+        icon = max(9, min(17, int(self._icon * 0.8)))
+        x = 30.0
+        for col in ("#1d1d1f", "#2d7ff9", "#1fb894"):
+            p.setBrush(QColor(col))
+            p.drawRoundedRect(QRectF(x, cy - icon / 2, icon, icon), 3, 3)
+            x += icon + 5
+
+        f = QFont(self.font())
+        f.setPixelSize(9)
+        p.setFont(f)
+        if self._labels:
+            dot = max(7, icon - 4)
+            txt_x = x + 10 + dot + 5
+            pill_w = (txt_x - x) + 44
+            p.setBrush(QColor(255, 255, 255, 55))
+            p.drawRoundedRect(QRectF(x + 4, cy - h * 0.30, pill_w, h * 0.60), 5, 5)
+            p.setBrush(self._text)
+            p.drawEllipse(QRectF(x + 10, cy - dot / 2, dot, dot))
+            p.setPen(self._text)
+            p.drawText(QRectF(txt_x, cy - h * 0.30, pill_w - (txt_x - x - 4), h * 0.60), Qt.AlignVCenter | Qt.AlignLeft, "Ventana")
+
+        stamp = ("mar 22 dic  " if self._date else "") + ("18:20:05" if self._seconds else "18:20")
+        f.setPixelSize(9)
+        p.setFont(f)
+        p.setPen(self._text)
+        tw = p.fontMetrics().horizontalAdvance(stamp)
+        p.drawText(QRectF(r.right() - tw - 12, bar.top(), tw + 6, h), Qt.AlignVCenter | Qt.AlignRight, stamp)
+        p.setClipping(False)
+        p.end()
+
+
+class ClickableCard(QFrame):
+    clicked = Signal()
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setObjectName("titanCard")
+        self.setCursor(Qt.PointingHandCursor)
+        self.setAttribute(Qt.WA_Hover, True)
+        self.setMinimumHeight(94)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        self.setStyleSheet(
+            "QFrame#titanCard { background: #ffffff; border: 1px solid #d8e0eb; border-radius: 12px; }"
+            "QFrame#titanCard:hover { border: 1px solid #6aa4ff; background: #f7faff; }")
+
+    def mouseReleaseEvent(self, event):
+        if event.button() == Qt.LeftButton:
+            self.clicked.emit()
+        super().mouseReleaseEvent(event)
+
+
+def theme_icon(name, fallback="qt-appearance"):
+    icon = QIcon.fromTheme(name) if name else QIcon()
+    if icon.isNull():
+        icon = QIcon.fromTheme(fallback)
+    return icon
+
+
+def fold_text(s):
+    table = str.maketrans("áéíóúüñ", "aeiouun")
+    return (s or "").lower().translate(table)
+
+
+class AppearanceWindow(QMainWindow):
+    def __init__(self):
+        super().__init__()
+        self.setWindowTitle("Centro de control")
+        self.setWindowIcon(theme_icon("titan-control"))
+        self.resize(1020, 740)
+        self.setMinimumSize(880, 620)
+        self.st = load_state()
+        self.menu_hidden, self._loaded_menu_cats = load_menu_config()
+        self.menu_apps = list_menu_apps()
+        self.apps_by_id = {a["id"]: a for a in self.menu_apps}
+        self._menu_populating = False
+        self.widget_cfg = load_widget_config()
+        self._building = True
+        self._searchables = []
+
+        central = QWidget()
+        self.setCentralWidget(central)
+        root = QVBoxLayout(central)
+        root.setContentsMargins(16, 14, 16, 12)
+        root.setSpacing(10)
+
+        # Cabecera: título + buscador
+        header = QHBoxLayout()
+        titlebox = QVBoxLayout()
+        titlebox.setSpacing(1)
+        title = QLabel("Centro de control")
+        f = QFont(); f.setPointSize(19)
+        title.setFont(f)
+        titlebox.addWidget(title)
+        sub = QLabel("Ajustes del escritorio: apariencia, panel, widget, menú de aplicaciones, ventanas, GTK y sistema.")
+        sub.setStyleSheet("color: #85858b;")
+        titlebox.addWidget(sub)
+        header.addLayout(titlebox, 1)
+        self.edit_search = QLineEdit()
+        self.edit_search.setPlaceholderText("Buscar ajustes…")
+        self.edit_search.setClearButtonEnabled(True)
+        self.edit_search.setFixedWidth(260)
+        self.edit_search.setMinimumHeight(34)
+        self.edit_search.textChanged.connect(self.filter_control_search)
+        header.addWidget(self.edit_search)
+        root.addLayout(header)
+
+        # Cuerpo: barra lateral + páginas
+        body = QHBoxLayout()
+        body.setSpacing(12)
+        self.nav = QListWidget()
+        self.nav.setFixedWidth(205)
+        self.nav.setIconSize(QSize(20, 20))
+        self.nav.setSpacing(2)
+        self.nav.setStyleSheet(
+            "QListWidget { border: none; background: #f0f3f8; border-radius: 12px; padding: 6px; outline: none; }"
+            "QListWidget::item { height: 36px; padding-left: 8px; border-radius: 9px; }"
+            "QListWidget::item:selected { background: #d8e7ff; color: #14305a; }"
+            "QListWidget::item:hover:!selected { background: #e5ebf4; }")
+        body.addWidget(self.nav)
+
+        self.stack = QStackedWidget()
+        pages = [
+            ("Inicio", "go-home", self.build_page_home()),
+            ("Apariencia", "preferences-desktop-theme", self.build_tab_general()),
+            ("Barra y panel", "preferences-desktop-display", self.build_tab_panel()),
+            ("Widget de escritorio", "utilities-system-monitor", self.build_tab_widget()),
+            ("Menú de aplicaciones", "applications-other", self.build_tab_menu()),
+            ("Ventanas", "preferences-system-windows", self.build_tab_windows()),
+            ("Aplicaciones GTK", "applications-graphics", self.build_tab_gtk()),
+            ("Sistema", "computer", self.build_page_system()),
+        ]
+        for label, icon, page in pages:
+            item = QListWidgetItem(theme_icon(icon), label)
+            item.setSizeHint(QSize(0, 38))
+            self.nav.addItem(item)
+            self.stack.addWidget(page)
+        self.nav.currentRowChanged.connect(self.on_nav_changed)
+        self.nav.setCurrentRow(0)
+        body.addWidget(self.stack, 1)
+        root.addLayout(body, 1)
+
+        bottom = QHBoxLayout()
+        self.status = QLabel("")
+        self.status.setStyleSheet("color: #85858b;")
+        bottom.addWidget(self.status, 1)
+        self.btn_apply = QPushButton("Aplicar")
+        self.btn_apply.setIcon(QIcon.fromTheme("dialog-ok-apply"))
+        self.btn_apply.setDefault(True)
+        self.btn_apply.clicked.connect(self.apply)
+        btn_close = QPushButton("Cerrar")
+        btn_close.clicked.connect(self.close)
+        bottom.addWidget(btn_close)
+        bottom.addWidget(self.btn_apply)
+        root.addLayout(bottom)
+
+        self._building = False
+
+    # ------------------------------------------------------ centro de control
+    def on_nav_changed(self, row):
+        if row < 0 or not hasattr(self, "stack"):
+            return
+        if self.edit_search.text():
+            self.edit_search.blockSignals(True)
+            self.edit_search.clear()
+            self.edit_search.blockSignals(False)
+            self.filter_control_search("")
+        self.stack.setCurrentIndex(row)
+
+    def go_page(self, index):
+        if self.edit_search.text():
+            self.edit_search.blockSignals(True)
+            self.edit_search.clear()
+            self.edit_search.blockSignals(False)
+            self.filter_control_search("")
+        self.nav.setCurrentRow(index)
+
+    def _card(self, title, description, icon_name, keywords, action):
+        card = ClickableCard()
+        lay = QHBoxLayout(card)
+        lay.setContentsMargins(14, 12, 14, 12)
+        lay.setSpacing(12)
+        ic = QLabel()
+        ic.setFixedSize(42, 42)
+        ic.setAlignment(Qt.AlignCenter)
+        ic.setPixmap(theme_icon(icon_name).pixmap(30, 30))
+        lay.addWidget(ic)
+        col = QVBoxLayout()
+        col.setSpacing(2)
+        t = QLabel(title)
+        f = QFont(); f.setPointSize(12)
+        t.setFont(f)
+        d = QLabel(description)
+        d.setStyleSheet("color: #6f7680;")
+        d.setWordWrap(True)
+        col.addWidget(t)
+        col.addWidget(d)
+        lay.addLayout(col, 1)
+        card.clicked.connect(action)
+        self._searchables.append((card, fold_text(title + " " + description + " " + " ".join(keywords))))
+        return card
+
+    def _section_title(self, text):
+        lab = QLabel(text)
+        f = QFont(); f.setPointSize(12)
+        lab.setFont(f)
+        return lab
+
+    def build_page_home(self):
+        w = QWidget()
+        outer = QVBoxLayout(w)
+        outer.setContentsMargins(0, 0, 0, 0)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.NoFrame)
+        outer.addWidget(scroll)
+        content = QWidget()
+        scroll.setWidget(content)
+        lay = QVBoxLayout(content)
+        lay.setContentsMargins(4, 4, 4, 8)
+        lay.setSpacing(12)
+
+        hero = QFrame()
+        hero.setObjectName("titanHero")
+        hero.setStyleSheet(
+            "QFrame#titanHero { background: qlineargradient(x1:0,y1:0,x2:1,y2:1, stop:0 #e8f1ff, stop:1 #f6f9ff);"
+            " border: 1px solid #cfe0fa; border-radius: 14px; }")
+        hl = QVBoxLayout(hero)
+        hl.setContentsMargins(18, 14, 18, 14)
+        hl.setSpacing(3)
+        h1 = QLabel("Bienvenido a Titan")
+        f = QFont(); f.setPointSize(17)
+        h1.setFont(f)
+        try:
+            user = os.environ.get("USER") or os.getlogin()
+        except Exception:
+            user = os.environ.get("USER", "")
+        h2 = QLabel(f"Hola, {user} · {platform.node()} · Fedora Linux + labwc + Quickshell")
+        h2.setStyleSheet("color: #5f6b7c;")
+        hl.addWidget(h1)
+        hl.addWidget(h2)
+        lay.addWidget(hero)
+
+        self._home_settings_title = self._section_title("Ajustes del escritorio")
+        lay.addWidget(self._home_settings_title)
+        grid = QGridLayout()
+        grid.setSpacing(10)
+        modules = [
+            ("Apariencia", "Tema, color de acento, iconos, fuente y fondo de pantalla.", "preferences-desktop-theme",
+             ["tema", "color", "iconos", "fuente", "fondo", "general"], 1),
+            ("Barra y panel", "Posición, altura, iconos, opacidad, reloj y etiquetas.", "preferences-desktop-display",
+             ["barra", "panel", "altura", "opacidad", "reloj", "posicion"], 2),
+            ("Widget de escritorio", "Reloj, fecha, métricas, orden, tamaños y colores del widget nativo.", "utilities-system-monitor",
+             ["widget", "conky", "reloj", "fecha", "hora", "metricas", "cpu", "ram", "colores"], 3),
+            ("Menú de aplicaciones", "Categorías, aplicaciones visibles y organización del menú.", "applications-other",
+             ["menu", "categorias", "aplicaciones", "ocultar", "mover"], 4),
+            ("Ventanas", "Colores de las barras de título de las ventanas.", "preferences-system-windows",
+             ["ventanas", "titulo", "barras", "bordes"], 5),
+            ("Aplicaciones GTK", "Tema, iconos, fuente y variante oscura para apps GTK.", "applications-graphics",
+             ["gtk", "tema", "iconos", "fuente", "oscuro"], 6),
+            ("Sistema", "Información del equipo, del escritorio y versiones.", "computer",
+             ["sistema", "informacion", "acerca", "version", "kernel", "equipo"], 7),
+        ]
+        self._grid_settings = grid
+        for i, (name, desc, icon, keys, page) in enumerate(modules):
+            card = self._card(name, desc, icon, keys, lambda idx=page: self.go_page(idx))
+            grid.addWidget(card, i // 2, i % 2)
+        lay.addLayout(grid)
+
+        self._home_apps_title = self._section_title("Aplicaciones incluidas")
+        lay.addWidget(self._home_apps_title)
+        agrid = QGridLayout()
+        agrid.setSpacing(10)
+        self._grid_apps = agrid
+        apps = [
+            ("Calculadora", "Calculadora rápida con teclado y operaciones básicas.", "titan-calculator",
+             ["calculadora", "cuentas", "matematicas"], os.path.join(HOME, ".local/share/qt-desktop/bin/titan-calculator")),
+            ("Bloc de notas", "Editor de texto sencillo con abrir, guardar y pestañas de edición.", "titan-notes",
+             ["notas", "bloc", "editor", "texto", "apuntes"], os.path.join(HOME, ".local/share/qt-desktop/bin/titan-notes")),
+            ("Tienda", "Instalar, quitar y actualizar aplicaciones Flatpak y RPM.", "titan-store",
+             ["tienda", "software", "instalar", "flatpak", "rpm"], os.path.join(HOME, ".local/bin/lxstore")),
+        ]
+        for i, (name, desc, icon, keys, exe) in enumerate(apps):
+            card = self._card(name, desc, icon, keys, lambda e=exe: self._launch(e))
+            agrid.addWidget(card, i // 2, i % 2)
+        lay.addLayout(agrid)
+
+        self.lbl_no_results = QLabel("No hay ajustes que coincidan con la búsqueda.")
+        self.lbl_no_results.setAlignment(Qt.AlignCenter)
+        self.lbl_no_results.setStyleSheet("color: #85858b; padding: 24px;")
+        self.lbl_no_results.setVisible(False)
+        lay.addWidget(self.lbl_no_results)
+        lay.addStretch(1)
+        return w
+
+    def _launch(self, path, args=None):
+        if not path or not os.path.exists(path):
+            return
+        try:
+            subprocess.Popen([path] + list(args or []), start_new_session=True,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except Exception:
+            pass
+
+    def filter_control_search(self, text):
+        q = fold_text((text or "").strip())
+        any_visible = False
+        for widget, hay in self._searchables:
+            vis = (not q) or (q in hay)
+            widget.setVisible(vis)
+            any_visible = any_visible or vis
+        self.lbl_no_results.setVisible(bool(q) and not any_visible)
+        if self._home_settings_title is not None:
+            settings_any = any(vis for w, _ in self._searchables[:7] for vis in [not w.isHidden()])
+            apps_any = any(vis for w, _ in self._searchables[7:] for vis in [not w.isHidden()])
+            self._home_settings_title.setVisible((not q) or settings_any)
+            self._home_apps_title.setVisible((not q) or apps_any)
+        if q and self.stack.currentIndex() != 0:
+            self.nav.blockSignals(True)
+            self.nav.setCurrentRow(0)
+            self.nav.blockSignals(False)
+            self.stack.setCurrentIndex(0)
+
+    def build_page_system(self):
+        w = QWidget()
+        outer = QVBoxLayout(w)
+        outer.setContentsMargins(0, 0, 0, 0)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.NoFrame)
+        outer.addWidget(scroll)
+        content = QWidget()
+        scroll.setWidget(content)
+        lay = QVBoxLayout(content)
+        lay.setContentsMargins(14, 14, 14, 14)
+        lay.setSpacing(12)
+
+        info = {}
+        try:
+            for line in open("/etc/os-release", encoding="utf-8"):
+                if "=" in line:
+                    k, v = line.strip().split("=", 1)
+                    info[k] = v.strip('"')
+        except Exception:
+            pass
+        cpu = ""
+        try:
+            for line in open("/proc/cpuinfo", encoding="utf-8"):
+                if line.lower().startswith("model name"):
+                    cpu = line.split(":", 1)[1].strip()
+                    break
+        except Exception:
+            pass
+        mem = ""
+        try:
+            for line in open("/proc/meminfo", encoding="utf-8"):
+                if line.startswith("MemTotal:"):
+                    kb = int(line.split()[1])
+                    mem = f"{kb / 1024 / 1024:.1f} GB"
+                    break
+        except Exception:
+            pass
+
+        hero = QFrame()
+        hero.setObjectName("titanHero")
+        hero.setStyleSheet(
+            "QFrame#titanHero { background: qlineargradient(x1:0,y1:0,x2:1,y2:1, stop:0 #eef2ff, stop:1 #f7f9ff);"
+            " border: 1px solid #d5dcf5; border-radius: 14px; }")
+        hl = QHBoxLayout(hero)
+        hl.setContentsMargins(18, 16, 18, 16)
+        ic = QLabel()
+        ic.setPixmap(theme_icon("titan-control").pixmap(48, 48))
+        hl.addWidget(ic)
+        col = QVBoxLayout()
+        t = QLabel("Titan")
+        f = QFont(); f.setPointSize(18)
+        t.setFont(f)
+        st = QLabel("Escritorio Qt personalizado sobre Fedora Linux · labwc + Quickshell")
+        st.setStyleSheet("color: #5f6b7c;")
+        col.addWidget(t); col.addWidget(st)
+        hl.addLayout(col, 1)
+        lay.addWidget(hero)
+
+        box = QGroupBox("Información del equipo")
+        form = QFormLayout(box)
+        form.setSpacing(10)
+        rows = [
+            ("Equipo:", platform.node()),
+            ("Sistema:", info.get("PRETTY_NAME", "Fedora Linux")),
+            ("Kernel:", platform.release()),
+            ("Arquitectura:", platform.machine()),
+            ("Procesador:", cpu or "Desconocido"),
+            ("Memoria:", mem or "Desconocida"),
+            ("Escritorio:", "Titan (labwc + Quickshell)"),
+            ("Qt / PySide6:", f"Qt 6 · PySide6 {PySide6.__version__} (Python {platform.python_version()})"),
+            ("Modo de color:", "Oscuro" if is_dark_mode() else "Claro"),
+        ]
+        for k, v in rows:
+            val = QLabel(v)
+            val.setTextInteractionFlags(Qt.TextSelectableByMouse)
+            form.addRow(k, val)
+        lay.addWidget(box)
+
+        box2 = QGroupBox("Aplicaciones propias")
+        v = QVBoxLayout(box2)
+        own = [
+            ("Centro de control", "Ajustes del escritorio, panel, menú y sistema."),
+            ("Calculadora", "Calculadora básica con soporte de teclado."),
+            ("Bloc de notas", "Editor de texto rápido con abrir y guardar."),
+            ("Tienda LXQt", "Instalación y actualización de aplicaciones Flatpak y RPM."),
+        ]
+        for n, d in own:
+            row = QHBoxLayout()
+            l1 = QLabel(f"{n} — {d}")
+            l1.setWordWrap(True)
+            row.addWidget(l1, 1)
+            v.addLayout(row)
+        lay.addWidget(box2)
+        lay.addStretch(1)
+        return w
+
+    # ------------------------------------------------------------------ tabs
+    def build_tab_general(self):
+        w = QWidget()
+        lay = QVBoxLayout(w)
+        lay.setContentsMargins(14, 14, 14, 14)
+        lay.setSpacing(12)
+
+        box = QGroupBox("Tema y color de acento (Qt / LXQt)")
+        form = QFormLayout(box)
+        form.setSpacing(10)
+        self.cmb_preset = QComboBox()
+        self.cmb_preset.addItem("Personalizado", "custom")
+        for name in PRESETS:
+            self.cmb_preset.addItem(name + " (claro)", name)
+        self.cmb_preset.currentIndexChanged.connect(self.on_preset)
+        form.addRow("Estilo de tema:", self.cmb_preset)
+
+        self.btn_accent = ColorButton(self.st["accent"], "Color de acento")
+        self.btn_accent.colorChanged = lambda c: self.on_accent_changed()
+        form.addRow("Color de acento:", self.btn_accent)
+
+        self.cmb_qt_theme = QComboBox()
+        themes = ["Cupertino", "Lumina"]
+        for base in (os.path.join(HOME, ".local/share/lxqt/themes"), "/usr/share/lxqt/themes"):
+            if os.path.isdir(base):
+                for d in sorted(os.listdir(base)):
+                    if os.path.isdir(os.path.join(base, d)) and d not in themes and d not in ("dark",):
+                        themes.append(d)
+        for t in themes:
+            self.cmb_qt_theme.addItem(t, t)
+        idx = self.cmb_qt_theme.findData(self.st["theme"])
+        if idx < 0:
+            self.cmb_qt_theme.addItem(self.st["theme"], self.st["theme"])
+            idx = self.cmb_qt_theme.count() - 1
+        self.cmb_qt_theme.setCurrentIndex(idx)
+        form.addRow("Tema de LXQt/Qt:", self.cmb_qt_theme)
+        lay.addWidget(box)
+
+        box2 = QGroupBox("Iconos, fuente y fondo de pantalla")
+        form2 = QFormLayout(box2)
+        form2.setSpacing(10)
+        self.cmb_icons = QComboBox()
+        icons = list_icon_themes()
+        if self.st["icon_theme"] not in icons:
+            icons.insert(0, self.st["icon_theme"])
+        for ic in icons:
+            self.cmb_icons.addItem(ic, ic)
+        self.cmb_icons.setCurrentIndex(max(0, self.cmb_icons.findData(self.st["icon_theme"])))
+        form2.addRow("Tema de iconos:", self.cmb_icons)
+
+        fontrow = QHBoxLayout()
+        self.cmb_font = QFontComboBox()
+        ff = QFont(self.st["font_family"])
+        self.cmb_font.setCurrentFont(ff)
+        self.spin_font = QSpinBox()
+        self.spin_font.setRange(7, 20)
+        self.spin_font.setValue(int(self.st["font_size"]))
+        self.spin_font.setSuffix(" pt")
+        fontrow.addWidget(self.cmb_font, 1)
+        fontrow.addWidget(self.spin_font)
+        form2.addRow("Fuente de la interfaz:", fontrow)
+
+        wprow = QHBoxLayout()
+        self.lbl_wallpaper = QLineEdit(self.st["wallpaper"])
+        self.lbl_wallpaper.setReadOnly(True)
+        btn_wp = QPushButton("Elegir…")
+        btn_wp.clicked.connect(self.choose_wallpaper)
+        wprow.addWidget(self.lbl_wallpaper, 1)
+        wprow.addWidget(btn_wp)
+        form2.addRow("Fondo de pantalla:", wprow)
+
+        self.wp_preview = QLabel()
+        self.wp_preview.setFixedSize(240, 135)
+        self.wp_preview.setStyleSheet("border: 1px solid #c9d2df; border-radius: 8px; background: #eef2f7;")
+        self.wp_preview.setAlignment(Qt.AlignCenter)
+        self.update_wallpaper_preview(self.st["wallpaper"])
+        form2.addRow("", self.wp_preview)
+
+        self.chk_carousel = QCheckBox("Carrusel de fondos de pantalla")
+        self.chk_carousel.setChecked(bool(self.st.get("carousel", True)))
+        self.chk_carousel.setToolTip("Cambia el fondo automáticamente cada 10 minutos con las imágenes de ~/Imágenes/fondos")
+        form2.addRow("Fondo automático:", self.chk_carousel)
+        lay.addWidget(box2)
+        lay.addStretch(1)
+        return w
+
+    def build_tab_panel(self):
+        w = QWidget()
+        outer = QVBoxLayout(w)
+        outer.setContentsMargins(0, 0, 0, 0)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.NoFrame)
+        outer.addWidget(scroll)
+        content = QWidget()
+        scroll.setWidget(content)
+        lay = QVBoxLayout(content)
+        lay.setContentsMargins(14, 14, 14, 14)
+        lay.setSpacing(12)
+
+        box_prev = QGroupBox("Vista previa de la barra")
+        prev_lay = QVBoxLayout(box_prev)
+        self.panel_preview = PanelPreview()
+        prev_lay.addWidget(self.panel_preview)
+        lay.addWidget(box_prev)
+
+        box = QGroupBox("Posición y tamaño")
+        form = QFormLayout(box)
+        form.setSpacing(10)
+        self.chk_panel_visible = QCheckBox("Mostrar la barra superior")
+        self.chk_panel_visible.setChecked(bool(self.st.get("panel_visible", True)))
+        form.addRow("", self.chk_panel_visible)
+        self.cmb_panel_pos = QComboBox()
+        self.cmb_panel_pos.addItem("Arriba", "top")
+        self.cmb_panel_pos.addItem("Abajo", "bottom")
+        self.cmb_panel_pos.setCurrentIndex(max(0, self.cmb_panel_pos.findData(self.st.get("panel_position", "top"))))
+        form.addRow("Posición de la barra:", self.cmb_panel_pos)
+
+        self.spin_panel_height = QSpinBox()
+        self.spin_panel_height.setRange(26, 72)
+        self.spin_panel_height.setValue(int(self.st.get("panel_height", 38)))
+        self.spin_panel_height.setSuffix(" px")
+        form.addRow("Altura de la barra:", self.spin_panel_height)
+
+        self.spin_panel_icon = QSpinBox()
+        self.spin_panel_icon.setRange(12, 30)
+        self.spin_panel_icon.setValue(int(self.st.get("panel_icon_size", 18)))
+        self.spin_panel_icon.setSuffix(" px")
+        form.addRow("Tamaño de iconos:", self.spin_panel_icon)
+        lay.addWidget(box)
+
+        box2 = QGroupBox("Colores y transparencia")
+        form2 = QFormLayout(box2)
+        form2.setSpacing(10)
+        pc = opaque(self.st.get("panel_color", "#e6fafafc"))
+        self.btn_panel = ColorButton(pc, "Color de la barra superior")
+        form2.addRow("Color de fondo:", self.btn_panel)
+
+        oprow = QHBoxLayout()
+        self.slider_panel_opacity = QSlider(Qt.Horizontal)
+        self.slider_panel_opacity.setRange(25, 100)
+        self.slider_panel_opacity.setValue(int(self.st.get("panel_opacity", 90)))
+        self.lbl_panel_opacity = QLabel(str(self.slider_panel_opacity.value()) + " %")
+        self.lbl_panel_opacity.setMinimumWidth(42)
+        self.lbl_panel_opacity.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        oprow.addWidget(self.slider_panel_opacity, 1)
+        oprow.addWidget(self.lbl_panel_opacity)
+        form2.addRow("Opacidad:", oprow)
+
+        self.btn_panel_text = ColorButton(self.st["panel_text"], "Color del texto de la barra")
+        form2.addRow("Texto e iconos:", self.btn_panel_text)
+        lay.addWidget(box2)
+
+        box3 = QGroupBox("Elementos de la barra")
+        form3 = QFormLayout(box3)
+        form3.setSpacing(10)
+        self.chk_panel_labels = QCheckBox("Mostrar nombres en las ventanas abiertas")
+        self.chk_panel_labels.setChecked(bool(self.st.get("panel_show_labels", True)))
+        form3.addRow("", self.chk_panel_labels)
+        self.chk_panel_date = QCheckBox("Mostrar la fecha en el reloj")
+        self.chk_panel_date.setChecked(bool(self.st.get("panel_clock_date", True)))
+        form3.addRow("", self.chk_panel_date)
+        self.chk_panel_seconds = QCheckBox("Mostrar los segundos en el reloj")
+        self.chk_panel_seconds.setChecked(bool(self.st.get("panel_clock_seconds", False)))
+        form3.addRow("", self.chk_panel_seconds)
+        note = QLabel("Los cambios se aplican al instante al pulsar «Aplicar».\n"
+                      "Para fijar accesos directos, usa la chincheta del menú de aplicaciones.")
+        note.setStyleSheet("color: #85858b;")
+        note.setWordWrap(True)
+        form3.addRow("", note)
+        lay.addWidget(box3)
+
+        resetrow = QHBoxLayout()
+        resetrow.addStretch(1)
+        btn_reset = QPushButton("Restablecer barra")
+        btn_reset.clicked.connect(self.reset_panel)
+        resetrow.addWidget(btn_reset)
+        lay.addLayout(resetrow)
+        lay.addStretch(1)
+
+        # Vista previa en vivo
+        self.cmb_panel_pos.currentIndexChanged.connect(self.update_panel_preview)
+        self.spin_panel_height.valueChanged.connect(self.update_panel_preview)
+        self.spin_panel_icon.valueChanged.connect(self.update_panel_preview)
+        self.btn_panel.colorChanged = lambda c: self.update_panel_preview()
+        self.btn_panel_text.colorChanged = lambda c: self.update_panel_preview()
+        self.slider_panel_opacity.valueChanged.connect(self.on_panel_opacity)
+        self.chk_panel_labels.toggled.connect(self.update_panel_preview)
+        self.chk_panel_date.toggled.connect(self.update_panel_preview)
+        self.chk_panel_seconds.toggled.connect(self.update_panel_preview)
+        self.update_panel_preview()
+        return w
+
+    MENU_GROUPS = [
+        ("Internet", {"Network"}),
+        ("Oficina", {"Office"}),
+        ("Gráficos", {"Graphics"}),
+        ("Sonido y vídeo", {"AudioVideo", "Audio", "Video"}),
+        ("Juegos", {"Game"}),
+        ("Programación", {"Development"}),
+        ("Educación", {"Education", "Science"}),
+        ("Accesorios", {"Utility"}),
+        ("Sistema", {"System", "Settings"}),
+    ]
+
+    def _menu_group(self, app):
+        cats = set(app.get("categories") or [])
+        for name, match in self.MENU_GROUPS:
+            if cats & match:
+                return name
+        return "Otras"
+
+    def _initial_menu_categories(self):
+        if self._loaded_menu_cats is not None:
+            cats = []
+            seen_ids = set()
+            for c in self._loaded_menu_cats:
+                applist = []
+                for aid in c.get("apps", []):
+                    if aid in self.apps_by_id and aid not in seen_ids:
+                        applist.append(aid)
+                        seen_ids.add(aid)
+                cats.append({"name": c["name"], "apps": applist})
+            # Aplicaciones nuevas o sin categoría: a su grupo por defecto
+            for app in self.menu_apps:
+                aid = app["id"]
+                if any(aid in c["apps"] for c in cats):
+                    continue
+                gname = self._menu_group(app)
+                target = next((c for c in cats if c["name"] == gname), None)
+                if target is None:
+                    target = {"name": gname, "apps": []}
+                    idx = next((i for i, c in enumerate(cats) if c["name"] == "Otras"), len(cats))
+                    cats.insert(idx, target)
+                target["apps"].append(aid)
+            if not cats:
+                cats = [{"name": "Otras", "apps": []}]
+            return cats
+
+        # Primera vez: grupos en el mismo orden que el lanzador
+        order = [g[0] for g in self.MENU_GROUPS] + ["Otras"]
+        grouped = {name: [] for name in order}
+        for app in self.menu_apps:
+            grouped[self._menu_group(app)].append(app["id"])
+        return [{"name": name, "apps": grouped[name]} for name in order]
+
+    def _sync_category_state(self, cat):
+        if cat is None:
+            return
+        if cat.childCount() == 0:
+            cat.setCheckState(0, Qt.Checked)
+            return
+        checks = [cat.child(j).checkState(0) == Qt.Checked for j in range(cat.childCount())]
+        if all(checks):
+            cat.setCheckState(0, Qt.Checked)
+        elif not any(checks):
+            cat.setCheckState(0, Qt.Unchecked)
+        else:
+            cat.setCheckState(0, Qt.PartiallyChecked)
+
+    def _update_category_label(self, cat):
+        if cat is not None:
+            cat.setText(0, f"{cat.data(0, Qt.UserRole)}  ({cat.childCount()})")
+
+    def _make_category_item(self, name, app_ids):
+        cat = QTreeWidgetItem([f"{name}  ({len(app_ids)})"])
+        cat.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable | Qt.ItemIsUserCheckable)
+        f = cat.font(0)
+        cat.setFont(0, f)
+        cat.setData(0, Qt.UserRole, name)
+        for aid in app_ids:
+            app = self.apps_by_id.get(aid)
+            if not app:
+                continue
+            item = QTreeWidgetItem([app["name"]])
+            item.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable | Qt.ItemIsUserCheckable)
+            if app["icon"]:
+                item.setIcon(0, QIcon.fromTheme(app["icon"]))
+            item.setData(0, Qt.UserRole, aid)
+            item.setCheckState(0, Qt.Unchecked if aid in self.menu_hidden else Qt.Checked)
+            tip = app["name"]
+            if app.get("comment"):
+                tip += "\n" + app["comment"]
+            if app.get("categories"):
+                tip += "\n" + ", ".join(app["categories"])
+            item.setToolTip(0, tip)
+            cat.addChild(item)
+        self._sync_category_state(cat)
+        return cat
+
+    def _find_category(self, name):
+        for i in range(self.menu_list.topLevelItemCount()):
+            cat = self.menu_list.topLevelItem(i)
+            if cat.data(0, Qt.UserRole) == name:
+                return cat
+        return None
+
+    def _refresh_move_dest(self):
+        current = self.cmb_move_dest.currentData()
+        self.cmb_move_dest.blockSignals(True)
+        self.cmb_move_dest.clear()
+        for i in range(self.menu_list.topLevelItemCount()):
+            cat = self.menu_list.topLevelItem(i)
+            name = cat.data(0, Qt.UserRole)
+            self.cmb_move_dest.addItem(name, name)
+        if current is not None:
+            idx = self.cmb_move_dest.findData(current)
+            if idx >= 0:
+                self.cmb_move_dest.setCurrentIndex(idx)
+        self.cmb_move_dest.blockSignals(False)
+
+    def build_tab_widget(self):
+        cfg = self.widget_cfg
+        w = QWidget()
+        outer = QVBoxLayout(w)
+        outer.setContentsMargins(0, 0, 0, 0)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.NoFrame)
+        outer.addWidget(scroll)
+        content = QWidget()
+        scroll.setWidget(content)
+        lay = QVBoxLayout(content)
+        lay.setContentsMargins(14, 14, 14, 14)
+        lay.setSpacing(12)
+
+        box = QGroupBox("Widget")
+        form = QFormLayout(box)
+        form.setSpacing(10)
+        self.chk_widget_enabled = QCheckBox("Mostrar el widget de escritorio")
+        self.chk_widget_enabled.setChecked(bool(cfg.get("enabled", True)))
+        form.addRow("", self.chk_widget_enabled)
+        self.spin_widget_width = QSpinBox()
+        self.spin_widget_width.setRange(180, 420)
+        self.spin_widget_width.setValue(int(cfg.get("width", 252)))
+        self.spin_widget_width.setSuffix(" px")
+        form.addRow("Ancho:", self.spin_widget_width)
+        lay.addWidget(box)
+
+        box2 = QGroupBox("Reloj y fecha")
+        form2 = QFormLayout(box2)
+        form2.setSpacing(10)
+        self.chk_widget_time = QCheckBox("Mostrar la hora")
+        self.chk_widget_time.setChecked(bool(cfg.get("show_time", True)))
+        form2.addRow("", self.chk_widget_time)
+        self.chk_widget_date = QCheckBox("Mostrar la fecha")
+        self.chk_widget_date.setChecked(bool(cfg.get("show_date", True)))
+        form2.addRow("", self.chk_widget_date)
+        self.chk_widget_title = QCheckBox("Mostrar el título TITAN")
+        self.chk_widget_title.setChecked(bool(cfg.get("show_title", True)))
+        form2.addRow("", self.chk_widget_title)
+        self.cmb_widget_time_format = QComboBox()
+        self.cmb_widget_time_format.setEditable(True)
+        self.cmb_widget_time_format.addItems(["HH:mm", "HH:mm:ss", "h:mm AP", "hh:mm AP"])
+        self.cmb_widget_time_format.setCurrentText(str(cfg.get("time_format", "HH:mm")))
+        form2.addRow("Formato de hora:", self.cmb_widget_time_format)
+        self.cmb_widget_date_format = QComboBox()
+        self.cmb_widget_date_format.setEditable(True)
+        self.cmb_widget_date_format.addItems(["dddd, d MMMM", "d 'de' MMMM 'de' yyyy", "ddd d MMM", "dd/MM/yyyy", "d MMM yyyy"])
+        self.cmb_widget_date_format.setCurrentText(str(cfg.get("date_format", "dddd, d MMMM")))
+        form2.addRow("Formato de fecha:", self.cmb_widget_date_format)
+        self.spin_widget_time_size = QSpinBox()
+        self.spin_widget_time_size.setRange(14, 72)
+        self.spin_widget_time_size.setValue(int(cfg.get("time_size", 32)))
+        self.spin_widget_time_size.setSuffix(" px")
+        form2.addRow("Tamaño de la hora:", self.spin_widget_time_size)
+        self.spin_widget_date_size = QSpinBox()
+        self.spin_widget_date_size.setRange(9, 40)
+        self.spin_widget_date_size.setValue(int(cfg.get("date_size", 17)))
+        self.spin_widget_date_size.setSuffix(" px")
+        form2.addRow("Tamaño de la fecha:", self.spin_widget_date_size)
+        lay.addWidget(box2)
+
+        box3 = QGroupBox("Métricas y tamaño")
+        v3 = QVBoxLayout(box3)
+        v3.setSpacing(8)
+        labels = {"cpu": "CPU", "ram": "RAM", "disk": "Disco", "net": "Red",
+                  "battery": "Batería", "temp": "Temperatura", "top": "Proceso Top"}
+        visible_metrics = list(cfg.get("metrics", WIDGET_DEFAULT_METRICS))
+        order = [m for m in visible_metrics if m in WIDGET_DEFAULT_METRICS]
+        for m in WIDGET_DEFAULT_METRICS:
+            if m not in order:
+                order.append(m)
+        self.list_widget_metrics = QListWidget()
+        self.list_widget_metrics.setFixedHeight(205)
+        for m in order:
+            it = QListWidgetItem(labels[m])
+            it.setData(Qt.UserRole, m)
+            it.setFlags(it.flags() | Qt.ItemIsUserCheckable)
+            it.setCheckState(Qt.Checked if m in visible_metrics else Qt.Unchecked)
+            self.list_widget_metrics.addItem(it)
+        v3.addWidget(self.list_widget_metrics)
+        ordrow = QHBoxLayout()
+        btn_up = QPushButton("Subir")
+        btn_down = QPushButton("Bajar")
+        btn_up.clicked.connect(lambda: self.move_widget_metric(-1))
+        btn_down.clicked.connect(lambda: self.move_widget_metric(1))
+        ordrow.addWidget(btn_up)
+        ordrow.addWidget(btn_down)
+        ordrow.addStretch(1)
+        v3.addLayout(ordrow)
+        f3 = QFormLayout()
+        f3.setSpacing(10)
+        self.spin_widget_metric_size = QSpinBox()
+        self.spin_widget_metric_size.setRange(8, 24)
+        self.spin_widget_metric_size.setValue(int(cfg.get("metric_size", 11)))
+        self.spin_widget_metric_size.setSuffix(" px")
+        f3.addRow("Tamaño de etiquetas:", self.spin_widget_metric_size)
+        self.spin_widget_value_size = QSpinBox()
+        self.spin_widget_value_size.setRange(8, 24)
+        self.spin_widget_value_size.setValue(int(cfg.get("value_size", 12)))
+        self.spin_widget_value_size.setSuffix(" px")
+        f3.addRow("Tamaño de valores:", self.spin_widget_value_size)
+        self.spin_widget_bar_height = QSpinBox()
+        self.spin_widget_bar_height.setRange(4, 24)
+        self.spin_widget_bar_height.setValue(int(cfg.get("bar_height", 10)))
+        self.spin_widget_bar_height.setSuffix(" px")
+        f3.addRow("Altura de barras:", self.spin_widget_bar_height)
+        self.spin_widget_spacing = QSpinBox()
+        self.spin_widget_spacing.setRange(4, 50)
+        self.spin_widget_spacing.setValue(int(cfg.get("spacing", 15)))
+        self.spin_widget_spacing.setSuffix(" px")
+        f3.addRow("Separación entre bloques:", self.spin_widget_spacing)
+        v3.addLayout(f3)
+        lay.addWidget(box3)
+
+        box4 = QGroupBox("Colores")
+        form4 = QFormLayout(box4)
+        form4.setSpacing(8)
+        colors_cfg = cfg.get("colors", {})
+        self.widget_color_btns = {}
+        color_rows = [
+            ("cpu", "CPU"), ("ram", "RAM"), ("disk", "Disco"), ("net", "Red"),
+            ("battery", "Batería"), ("temp", "Temperatura"), ("top", "Proceso Top"),
+            ("title", "Etiquetas"), ("value", "Valores"), ("date", "Fecha"), ("clock", "Hora y título"),
+        ]
+        for key, label in color_rows:
+            btn = ColorButton(QColor(colors_cfg.get(key, WIDGET_DEFAULT_COLORS[key])), label)
+            self.widget_color_btns[key] = btn
+            form4.addRow(label + ":", btn)
+        lay.addWidget(box4)
+
+        note = QLabel("Los cambios se aplican en vivo al pulsar «Aplicar».\n"
+                      "Marca o desmarca métricas y usa Subir/Bajar para cambiar su orden.")
+        note.setStyleSheet("color: #85858b;")
+        note.setWordWrap(True)
+        lay.addWidget(note)
+        lay.addStretch(1)
+        return w
+
+    def move_widget_metric(self, delta):
+        row = self.list_widget_metrics.currentRow()
+        if row < 0:
+            return
+        new = row + delta
+        if new < 0 or new >= self.list_widget_metrics.count():
+            return
+        item = self.list_widget_metrics.takeItem(row)
+        self.list_widget_metrics.insertItem(new, item)
+        self.list_widget_metrics.setCurrentRow(new)
+
+    def build_tab_menu(self):
+        w = QWidget()
+        lay = QVBoxLayout(w)
+        lay.setContentsMargins(14, 14, 14, 14)
+        lay.setSpacing(10)
+
+        box = QGroupBox("Árbol de categorías y aplicaciones")
+        v = QVBoxLayout(box)
+        v.setSpacing(8)
+
+        searchrow = QHBoxLayout()
+        self.edit_menu_search = QLineEdit()
+        self.edit_menu_search.setPlaceholderText("Buscar aplicación o categoría…")
+        self.edit_menu_search.setClearButtonEnabled(True)
+        self.edit_menu_search.textChanged.connect(self.filter_menu)
+        searchrow.addWidget(self.edit_menu_search, 1)
+        btn_reset_menu = QPushButton("Mostrar todas")
+        btn_reset_menu.clicked.connect(self.reset_menu)
+        searchrow.addWidget(btn_reset_menu)
+        v.addLayout(searchrow)
+
+        self.lbl_menu_count = QLabel("")
+        self.lbl_menu_count.setStyleSheet("color: #85858b;")
+        v.addWidget(self.lbl_menu_count)
+
+        self.menu_list = QTreeWidget()
+        self.menu_list.setColumnCount(1)
+        self.menu_list.setHeaderHidden(True)
+        self.menu_list.setAlternatingRowColors(True)
+        self.menu_list.setIconSize(QSize(24, 24))
+        self.menu_list.setIndentation(20)
+        self.menu_list.setUniformRowHeights(True)
+
+        self._menu_populating = True
+        for c in self._initial_menu_categories():
+            cat = self._make_category_item(c["name"], c["apps"])
+            self.menu_list.addTopLevelItem(cat)
+        self.menu_list.expandAll()
+        self._menu_populating = False
+        self.menu_list.itemChanged.connect(self.on_menu_item_changed)
+        self.menu_list.currentItemChanged.connect(self.on_menu_selection_changed)
+        v.addWidget(self.menu_list, 1)
+
+        actions = QHBoxLayout()
+        self.btn_add_cat = QPushButton("Nueva categoría…")
+        self.btn_add_cat.clicked.connect(self.add_menu_category)
+        actions.addWidget(self.btn_add_cat)
+        self.btn_remove_cat = QPushButton("Quitar categoría")
+        self.btn_remove_cat.clicked.connect(self.remove_menu_category)
+        self.btn_remove_cat.setEnabled(False)
+        actions.addWidget(self.btn_remove_cat)
+        actions.addStretch(1)
+        actions.addWidget(QLabel("Mover app a:"))
+        self.cmb_move_dest = QComboBox()
+        self.cmb_move_dest.setMinimumWidth(150)
+        self.cmb_move_dest.setEnabled(False)
+        actions.addWidget(self.cmb_move_dest)
+        self.btn_move_app = QPushButton("Mover")
+        self.btn_move_app.setEnabled(False)
+        self.btn_move_app.clicked.connect(self.move_selected_app)
+        actions.addWidget(self.btn_move_app)
+        v.addLayout(actions)
+        self._refresh_move_dest()
+
+        note = QLabel("Selecciona una aplicación y elige su categoría de destino para moverla.\n"
+                      "Puedes crear categorías nuevas, quitar categorías (sus apps pasan a «Otras») y marcar o desmarcar elementos.\n"
+                      "Los cambios se aplican al pulsar «Aplicar».")
+        note.setStyleSheet("color: #85858b;")
+        note.setWordWrap(True)
+        v.addWidget(note)
+        lay.addWidget(box, 1)
+        self.update_menu_count()
+        return w
+
+    def _menu_leaves(self):
+        out = []
+        for i in range(self.menu_list.topLevelItemCount()):
+            cat = self.menu_list.topLevelItem(i)
+            for j in range(cat.childCount()):
+                out.append(cat.child(j))
+        return out
+
+    def update_menu_count(self):
+        leaves = self._menu_leaves()
+        total = len(leaves)
+        hidden = self.selected_menu_hidden()
+        visible = total - len(hidden)
+        self.lbl_menu_count.setText(f"{total} aplicaciones · {visible} visibles · {len(hidden)} ocultas")
+
+    def selected_menu_hidden(self):
+        out = set()
+        for it in self._menu_leaves():
+            if it.checkState(0) != Qt.Checked:
+                out.add(it.data(0, Qt.UserRole))
+        return out
+
+    def tree_categories(self):
+        out = []
+        for i in range(self.menu_list.topLevelItemCount()):
+            cat = self.menu_list.topLevelItem(i)
+            apps = [cat.child(j).data(0, Qt.UserRole) for j in range(cat.childCount())]
+            out.append({"name": cat.data(0, Qt.UserRole), "apps": apps})
+        return out
+
+    def on_menu_selection_changed(self, current, previous=None):
+        is_app = current is not None and current.parent() is not None
+        is_cat = current is not None and current.parent() is None
+        self.btn_move_app.setEnabled(is_app)
+        self.cmb_move_dest.setEnabled(is_app)
+        self.btn_remove_cat.setEnabled(is_cat)
+        if is_app:
+            idx = self.cmb_move_dest.findData(current.parent().data(0, Qt.UserRole))
+            if idx >= 0:
+                self.cmb_move_dest.setCurrentIndex(idx)
+
+    def on_menu_item_changed(self, item, column=0):
+        if self._menu_populating:
+            return
+        self._menu_populating = True
+        parent = item.parent()
+        if parent is None:
+            state = Qt.Unchecked if item.checkState(0) == Qt.Unchecked else Qt.Checked
+            for j in range(item.childCount()):
+                item.child(j).setCheckState(0, state)
+            item.setCheckState(0, state)
+        else:
+            self._sync_category_state(parent)
+        self._menu_populating = False
+        self.update_menu_count()
+
+    def add_menu_category(self):
+        name, ok = QInputDialog.getText(self, "Nueva categoría", "Nombre de la nueva categoría:")
+        if not ok:
+            return
+        name = (name or "").strip()
+        if not name:
+            return
+        existing = {self.menu_list.topLevelItem(i).data(0, Qt.UserRole).lower()
+                    for i in range(self.menu_list.topLevelItemCount())}
+        if name.lower() in existing:
+            QMessageBox.warning(self, "Nueva categoría", f"Ya existe una categoría llamada «{name}».")
+            return
+        self._menu_populating = True
+        cat = self._make_category_item(name, [])
+        cat.setCheckState(0, Qt.Checked)
+        idx = next((i for i in range(self.menu_list.topLevelItemCount())
+                    if self.menu_list.topLevelItem(i).data(0, Qt.UserRole) == "Otras"), -1)
+        if idx >= 0:
+            self.menu_list.insertTopLevelItem(idx, cat)
+        else:
+            self.menu_list.addTopLevelItem(cat)
+        self._menu_populating = False
+        self.menu_list.expandItem(cat)
+        self._refresh_move_dest()
+        self.update_menu_count()
+        self.menu_list.setCurrentItem(cat)
+
+    def remove_menu_category(self):
+        item = self.menu_list.currentItem()
+        if item is None or item.parent() is not None:
+            return
+        name = item.data(0, Qt.UserRole)
+        count = item.childCount()
+        if name == "Otras" and count > 0:
+            QMessageBox.information(self, "Quitar categoría",
+                                    "La categoría «Otras» no se puede quitar mientras tenga aplicaciones.\n"
+                                    "Mueve primero sus aplicaciones a otra categoría.")
+            return
+        if count > 0:
+            ans = QMessageBox.question(self, "Quitar categoría",
+                                       f"¿Quitar la categoría «{name}»?\n"
+                                       f"Sus {count} aplicaciones pasarán a «Otras».")
+            if ans != QMessageBox.Yes:
+                return
+        self._menu_populating = True
+        if count > 0:
+            target = self._find_category("Otras")
+            if target is None:
+                target = self._make_category_item("Otras", [])
+                self.menu_list.addTopLevelItem(target)
+            while item.childCount() > 0:
+                target.addChild(item.takeChild(0))
+            self._update_category_label(target)
+            self._sync_category_state(target)
+            self.menu_list.expandItem(target)
+        idx = self.menu_list.indexOfTopLevelItem(item)
+        self.menu_list.takeTopLevelItem(idx)
+        if self.menu_list.topLevelItemCount() == 0:
+            empty = self._make_category_item("Otras", [])
+            self.menu_list.addTopLevelItem(empty)
+        self._menu_populating = False
+        self._refresh_move_dest()
+        self.update_menu_count()
+        self.on_menu_selection_changed(self.menu_list.currentItem())
+
+    def move_selected_app(self):
+        item = self.menu_list.currentItem()
+        if item is None or item.parent() is None:
+            return
+        dest_name = self.cmb_move_dest.currentData()
+        if not dest_name:
+            return
+        dest = self._find_category(dest_name)
+        src = item.parent()
+        if dest is None or dest is src:
+            return
+        state = item.checkState(0)
+        self._menu_populating = True
+        moved = src.takeChild(src.indexOfChild(item))
+        moved.setCheckState(0, state)
+        dest.addChild(moved)
+        self._update_category_label(src)
+        self._update_category_label(dest)
+        self._sync_category_state(src)
+        self._sync_category_state(dest)
+        self._menu_populating = False
+        self.menu_list.expandItem(dest)
+        self.menu_list.setCurrentItem(moved)
+        self.update_menu_count()
+
+    def filter_menu(self, text):
+        table = str.maketrans("áéíóúü", "aeiouu")
+        q = (text or "").lower().translate(table).strip()
+        self.menu_list.setUpdatesEnabled(False)
+        for i in range(self.menu_list.topLevelItemCount()):
+            cat = self.menu_list.topLevelItem(i)
+            cat_match = bool(q) and q in cat.data(0, Qt.UserRole).lower().translate(table)
+            any_visible = False
+            for j in range(cat.childCount()):
+                ch = cat.child(j)
+                hay = (ch.text(0) + " " + ch.toolTip(0)).lower().translate(table)
+                show = (not q) or cat_match or (q in hay)
+                ch.setHidden(not show)
+                any_visible = any_visible or show
+            cat.setHidden(bool(q) and not any_visible)
+        self.menu_list.setUpdatesEnabled(True)
+
+    def reset_menu(self):
+        self._menu_populating = True
+        for i in range(self.menu_list.topLevelItemCount()):
+            cat = self.menu_list.topLevelItem(i)
+            cat.setCheckState(0, Qt.Checked)
+            for j in range(cat.childCount()):
+                cat.child(j).setCheckState(0, Qt.Checked)
+        self._menu_populating = False
+        self.update_menu_count()
+
+    def build_tab_windows(self):
+        w = QWidget()
+        lay = QVBoxLayout(w)
+        lay.setContentsMargins(14, 14, 14, 14)
+        lay.setSpacing(12)
+
+        box = QGroupBox("Barras de título (Titan y Qt Shell)")
+        form = QFormLayout(box)
+        form.setSpacing(10)
+        self.btn_title_active = ColorButton(self.st["title_active_top"], "Barra de título activa")
+        self.btn_title_inactive = ColorButton(self.st["title_inactive_top"], "Barra de título inactiva")
+        self.btn_title_text = ColorButton(self.st["title_text_active"], "Texto del título activo")
+        form.addRow("Barra de título activa:", self.btn_title_active)
+        form.addRow("Barra de título inactiva:", self.btn_title_inactive)
+        form.addRow("Texto del título activo:", self.btn_title_text)
+        note = QLabel("Se aplica al momento a las ventanas sin barra propia (la mayoría de las Qt).\n"
+                      "En modo oscuro se usan colores oscuros fijos; estos vuelven con el modo claro.")
+        note.setStyleSheet("color: #85858b;")
+        note.setWordWrap(True)
+        form.addRow("", note)
+        lay.addWidget(box)
+        lay.addStretch(1)
+        return w
+
+    def build_tab_gtk(self):
+        w = QWidget()
+        lay = QVBoxLayout(w)
+        lay.setContentsMargins(14, 14, 14, 14)
+        lay.setSpacing(12)
+
+        box = QGroupBox("Aplicaciones GTK (se sincronizan desde aquí, sin apps aparte)")
+        form = QFormLayout(box)
+        form.setSpacing(10)
+        self.cmb_gtk_theme = QComboBox()
+        gtk_themes = list_gtk_themes()
+        if self.st["gtk_theme"] not in gtk_themes:
+            gtk_themes.insert(0, self.st["gtk_theme"])
+        for t in gtk_themes:
+            self.cmb_gtk_theme.addItem(t, t)
+        self.cmb_gtk_theme.setCurrentIndex(max(0, self.cmb_gtk_theme.findData(self.st["gtk_theme"])))
+        form.addRow("Tema GTK:", self.cmb_gtk_theme)
+
+        self.cmb_gtk_icons = QComboBox()
+        gtk_icons = list_icon_themes()
+        if self.st["gtk_icon_theme"] not in gtk_icons:
+            gtk_icons.insert(0, self.st["gtk_icon_theme"])
+        for ic in gtk_icons:
+            self.cmb_gtk_icons.addItem(ic, ic)
+        self.cmb_gtk_icons.setCurrentIndex(max(0, self.cmb_gtk_icons.findData(self.st["gtk_icon_theme"])))
+        form.addRow("Iconos GTK:", self.cmb_gtk_icons)
+
+        self.edit_gtk_font = QLineEdit(self.st["gtk_font"])
+        form.addRow("Fuente GTK:", self.edit_gtk_font)
+
+        self.chk_gtk_dark = QCheckBox("Preferir variante oscura en apps GTK")
+        self.chk_gtk_dark.setChecked(bool(self.st["gtk_dark"]))
+        form.addRow("", self.chk_gtk_dark)
+
+        note = QLabel("Las apps GTK (y las que usen diálogos GTK) cogen el cambio al reiniciarse.\n"
+                      "Al cambiar el tema de iconos o la fuente aquí no hace falta tocar ninguna otra configuración.")
+        note.setStyleSheet("color: #85858b;")
+        note.setWordWrap(True)
+        form.addRow("", note)
+        lay.addWidget(box)
+        lay.addStretch(1)
+        return w
+
+    # --------------------------------------------------------------- helpers
+    def update_wallpaper_preview(self, path):
+        if path and os.path.exists(path):
+            pm = QPixmap(path)
+            if not pm.isNull():
+                self.wp_preview.setPixmap(pm.scaled(self.wp_preview.size(), Qt.KeepAspectRatioByExpanding, Qt.SmoothTransformation))
+                return
+        self.wp_preview.setPixmap(QPixmap())
+        self.wp_preview.setText("Sin vista previa")
+
+    def choose_wallpaper(self):
+        start = os.path.dirname(self.lbl_wallpaper.text()) or HOME
+        path, _ = QFileDialog.getOpenFileName(self, "Elegir fondo de pantalla", start,
+                                              "Imágenes (*.png *.jpg *.jpeg *.webp *.bmp *.jxl);;Todos (*)")
+        if path:
+            self.lbl_wallpaper.setText(path)
+            self.update_wallpaper_preview(path)
+
+    def _panel_color_with_alpha(self):
+        c = opaque(self.btn_panel.color())
+        c.setAlpha(round(self.slider_panel_opacity.value() * 255 / 100))
+        return c
+
+    def on_panel_opacity(self, value):
+        self.lbl_panel_opacity.setText(str(int(value)) + " %")
+        self.update_panel_preview()
+
+    def update_panel_preview(self, *_):
+        if not hasattr(self, "panel_preview"):
+            return
+        self.panel_preview.set_values(
+            self.cmb_panel_pos.currentData(),
+            self._panel_color_with_alpha(),
+            self.btn_panel_text.color(),
+            self.spin_panel_height.value(),
+            self.spin_panel_icon.value(),
+            self.chk_panel_labels.isChecked(),
+            self.chk_panel_date.isChecked(),
+            self.chk_panel_seconds.isChecked(),
+        )
+
+    def reset_panel(self):
+        self.chk_panel_visible.setChecked(True)
+        self.cmb_panel_pos.setCurrentIndex(max(0, self.cmb_panel_pos.findData("top")))
+        self.spin_panel_height.setValue(38)
+        self.spin_panel_icon.setValue(18)
+        self.btn_panel.set_color(QColor("#fafafc"))
+        self.slider_panel_opacity.setValue(90)
+        self.lbl_panel_opacity.setText("90 %")
+        self.btn_panel_text.set_color(QColor("#1d1d1f"))
+        self.chk_panel_labels.setChecked(True)
+        self.chk_panel_date.setChecked(True)
+        self.chk_panel_seconds.setChecked(False)
+        self.update_panel_preview()
+
+    def on_preset(self):
+        if self._building:
+            return
+        key = self.cmb_preset.currentData()
+        if key not in PRESETS:
+            return
+        p = PRESETS[key]
+        self.btn_accent.set_color(p["accent"])
+        self._set_combo(self.cmb_qt_theme, p["theme"])
+        self.btn_title_active.set_color(p["title_active_top"])
+        self.btn_title_inactive.set_color(p["title_inactive_top"])
+        self.btn_title_text.set_color(p["title_text_active"])
+        pc = QColor(p["panel_color"])
+        self.btn_panel.set_color(opaque(pc))
+        self.slider_panel_opacity.setValue(max(25, min(100, round(pc.alpha() * 100 / 255))))
+        self.lbl_panel_opacity.setText(str(self.slider_panel_opacity.value()) + " %")
+        self.btn_panel_text.set_color(p["panel_text"])
+        self.update_panel_preview()
+
+    def on_accent_changed(self):
+        if not self._building:
+            self.cmb_preset.setCurrentIndex(0)
+        self._sync_gtk_to_qt_if_linked()
+
+    def _sync_gtk_to_qt_if_linked(self):
+        # Mantener GTK sincronizado con Qt por defecto salvo que el usuario lo cambie
+        self._set_combo(self.cmb_gtk_icons, self.cmb_icons.currentData())
+
+    @staticmethod
+    def _set_combo(cmb, value):
+        i = cmb.findData(value)
+        if i >= 0:
+            cmb.setCurrentIndex(i)
+
+    # ---------------------------------------------------------------- apply
+    def apply(self):
+        st = self.st
+        accent = self.btn_accent.color().name()
+        st["accent"] = accent
+        st["theme"] = self.cmb_qt_theme.currentData()
+        st["icon_theme"] = self.cmb_icons.currentData()
+        st["font_family"] = self.cmb_font.currentFont().family()
+        st["font_size"] = int(self.spin_font.value())
+        st["wallpaper"] = self.lbl_wallpaper.text().strip() or WALLPAPER_DEFAULT
+        st["carousel"] = bool(self.chk_carousel.isChecked())
+        ta = self.btn_title_active.color()
+        ti = self.btn_title_inactive.color()
+        st["title_active_top"] = ta.lighter(103).name()
+        st["title_active_bottom"] = ta.darker(103).name()
+        st["title_inactive_top"] = ti.lighter(103).name()
+        st["title_inactive_bottom"] = ti.darker(103).name()
+        st["title_text_active"] = self.btn_title_text.color().name()
+        st["title_text_inactive"] = QColor("#6e6e73").name()
+        st["panel_visible"] = bool(self.chk_panel_visible.isChecked())
+        st["panel_position"] = self.cmb_panel_pos.currentData()
+        st["panel_height"] = int(self.spin_panel_height.value())
+        st["panel_icon_size"] = int(self.spin_panel_icon.value())
+        st["panel_show_labels"] = bool(self.chk_panel_labels.isChecked())
+        st["panel_clock_date"] = bool(self.chk_panel_date.isChecked())
+        st["panel_clock_seconds"] = bool(self.chk_panel_seconds.isChecked())
+        st["panel_opacity"] = int(self.slider_panel_opacity.value())
+        st["panel_color"] = self._panel_color_with_alpha().name(QColor.HexArgb)
+        st["panel_text"] = self.btn_panel_text.color().name()
+        st["gtk_theme"] = self.cmb_gtk_theme.currentData()
+        st["gtk_icon_theme"] = self.cmb_gtk_icons.currentData()
+        st["gtk_font"] = self.edit_gtk_font.text().strip() or "Adwaita Sans 10"
+        st["gtk_dark"] = bool(self.chk_gtk_dark.isChecked())
+
+        old_wp = self.st.get("_old_wallpaper", WALLPAPER_DEFAULT)
+        menu_hidden = self.selected_menu_hidden()
+        menu_cats = self.tree_categories()
+        widget_metrics = []
+        for i in range(self.list_widget_metrics.count()):
+            it = self.list_widget_metrics.item(i)
+            if it.checkState() == Qt.Checked:
+                widget_metrics.append(it.data(Qt.UserRole))
+        widget_cfg = {
+            "enabled": bool(self.chk_widget_enabled.isChecked()),
+            "width": int(self.spin_widget_width.value()),
+            "show_time": bool(self.chk_widget_time.isChecked()),
+            "show_date": bool(self.chk_widget_date.isChecked()),
+            "show_title": bool(self.chk_widget_title.isChecked()),
+            "time_format": self.cmb_widget_time_format.currentText().strip() or "HH:mm",
+            "date_format": self.cmb_widget_date_format.currentText().strip() or "dddd, d MMMM",
+            "time_size": int(self.spin_widget_time_size.value()),
+            "date_size": int(self.spin_widget_date_size.value()),
+            "metric_size": int(self.spin_widget_metric_size.value()),
+            "value_size": int(self.spin_widget_value_size.value()),
+            "bar_height": int(self.spin_widget_bar_height.value()),
+            "spacing": int(self.spin_widget_spacing.value()),
+            "metrics": widget_metrics,
+            "colors": {k: b.color().name() for k, b in self.widget_color_btns.items()},
+        }
+        try:
+            apply_lxqt(st)
+            apply_gtk(st)
+            apply_shell(st)
+            apply_wallpaper(st, old_wp)
+            apply_carousel(st["carousel"])
+            apply_menu_config(menu_hidden, menu_cats)
+            apply_widget_config(widget_cfg)
+            self.menu_hidden = menu_hidden
+            self.widget_cfg = widget_cfg
+            dark = is_dark_mode()
+            # Titan: barras de título y, si está puesto, el modo oscuro encima de lo aplicado
+            wrapper = os.path.join(HOME, ".local/bin/qt-shell-labwc")
+            if os.path.exists(wrapper):
+                subprocess.run([wrapper, "modo", "actual"], timeout=15)
+        except Exception as e:
+            QMessageBox.critical(self, "Apariencia", f"No se pudo aplicar algún cambio:\n{e}")
+            return
+
+        # Actualizar también la propia ventana
+        app = QApplication.instance()
+        if app:
+            f = QFont(st["font_family"], int(st["font_size"]))
+            app.setFont(f)
+            if not dark:
+                pal = app.palette()
+                pal.setColor(QPalette.Window, QColor("#f5f5f7"))
+                pal.setColor(QPalette.Base, QColor("#ffffff"))
+                pal.setColor(QPalette.WindowText, QColor("#1d1d1f"))
+                pal.setColor(QPalette.Text, QColor("#1d1d1f"))
+                pal.setColor(QPalette.Highlight, QColor(accent))
+                pal.setColor(QPalette.HighlightedText, text_on(QColor(accent)))
+                app.setPalette(pal)
+
+        self.status.setText("Cambios aplicados ✓  ·  panel, widget, ventanas, fondo y menú se actualizan en vivo; apps GTK al reiniciarse.")
+        self.st["_old_wallpaper"] = st["wallpaper"]
+
+
+def main():
+    app = QApplication(sys.argv)
+    app.setApplicationName("titan-control")
+    app.setDesktopFileName("titan-control")
+    app.setWindowIcon(theme_icon("titan-control"))
+    w = AppearanceWindow()
+    w.st["_old_wallpaper"] = w.st["wallpaper"]
+    w.show()
+    return app.exec()
+
+
+if __name__ == "__main__":
+    sys.exit(main())
