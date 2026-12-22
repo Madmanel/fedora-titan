@@ -10,6 +10,8 @@
 set -euo pipefail
 
 REPO_DIR=$(cd "$(dirname "$0")/.." && pwd)
+TITAN_GITHUB_USER="${TITAN_GITHUB_USER:-Madmanel}"
+TITAN_GITHUB_REPO="${TITAN_GITHUB_REPO:-fedora-titan}"
 BUILD_DIR="${TITAN_BUILD_DIR:-$HOME/Proyectos/fedora-titan-build}"
 DIST="$REPO_DIR/dist"
 NAS_ROOT="${TITAN_NAS_ROOT:-/mnt/nube/Fedora Titan}"
@@ -51,7 +53,8 @@ mkdir -p "$DIST/repo"
 cp -f "$RPM" "$DIST/repo/"
 createrepo_c "$DIST/repo" >/dev/null
 
-REPO_URLS="${TITAN_REPO_URL:-file:///mnt/nube/Fedora%20Titan/repo}"
+REPO_URLS="${TITAN_REPO_URL:-https://${TITAN_GITHUB_USER}.github.io/${TITAN_GITHUB_REPO}/repo/}
+file:///mnt/nube/Fedora%20Titan/repo"
 if [ -n "${TITAN_GITHUB_USER:-}" ] && [ -n "${TITAN_GITHUB_REPO:-}" ]; then
     REPO_URLS="$REPO_URLS
         https://${TITAN_GITHUB_USER}.github.io/${TITAN_GITHUB_REPO}/repo/"

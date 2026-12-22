@@ -13,7 +13,7 @@ from PySide6.QtCore import (
     QRect, QRectF, QPointF, QEvent, QThreadPool, QRunnable, QObject, Signal, QTimer,
 )
 from PySide6.QtGui import (
-    QAction, QDesktopServices, QIcon, QKeySequence, QPainter, QPainterPath, QColor, QPen,
+    QAction, QActionGroup, QDesktopServices, QIcon, QKeySequence, QPainter, QPainterPath, QColor, QPen,
     QFontMetrics, QPalette, QImage, QImageReader, QPixmap,
 )
 from PySide6.QtWidgets import (
@@ -44,11 +44,21 @@ class NameFilterProxy(QSortFilterProxyModel):
     def __init__(self):
         super().__init__()
         self.query = ""
+        self.sort_key = "name"
+        self.sort_desc = False
         self.setDynamicSortFilter(True)
+        self.setSortCaseSensitivity(Qt.CaseInsensitive)
+        self.sort(0, Qt.AscendingOrder)
 
     def set_query(self, text):
         self.query = (text or "").strip().lower()
         self.invalidateFilter()
+
+    def set_sort(self, key, desc=False):
+        self.sort_key = key if key in ("name", "size", "type", "date") else "name"
+        self.sort_desc = bool(desc)
+        self.sort(0, Qt.DescendingOrder if self.sort_desc else Qt.AscendingOrder)
+        self.invalidate()
 
     def filterAcceptsRow(self, row, parent):
         if not self.query:
@@ -56,6 +66,28 @@ class NameFilterProxy(QSortFilterProxyModel):
         idx = self.sourceModel().index(row, 0, parent)
         name = self.sourceModel().fileName(idx).lower()
         return self.query in name
+
+    def lessThan(self, left, right):
+        model = self.sourceModel()
+        li, ri = model.fileInfo(left), model.fileInfo(right)
+        # Las carpetas siempre van primero (también en orden descendente)
+        if li.isDir() != ri.isDir():
+            return ri.isDir() if self.sort_desc else li.isDir()
+        k = self.sort_key
+        if k == "size":
+            a, b = li.size(), ri.size()
+            if a != b:
+                return a < b
+        elif k == "type":
+            a = "" if li.isDir() else li.suffix().lower()
+            b = "" if ri.isDir() else ri.suffix().lower()
+            if a != b:
+                return a < b
+        elif k == "date":
+            a, b = li.lastModified(), ri.lastModified()
+            if a != b:
+                return a < b
+        return li.fileName().lower() < ri.fileName().lower()
 
 
 class ThumbTask(QRunnable):
@@ -318,6 +350,8 @@ class FilesWindow(QMainWindow):
         except Exception:
             self.icon_size = ICON_DEFAULT
         self.icon_size = max(ICON_MIN, min(ICON_MAX, self.icon_size))
+        self.sort_key = self.settings.value("sort_key", "name") or "name"
+        self.sort_desc = str(self.settings.value("sort_desc", "false")).lower() in ("1", "true", "yes")
         self.thumbs = ThumbnailLoader(self)
 
         bg = "#181a21" if self.dark else "#f5f7fb"
@@ -338,6 +372,9 @@ class FilesWindow(QMainWindow):
             f"QSlider::groove:horizontal {{ height: 4px; border-radius: 2px; background: {line}; }}"
             f"QSlider::sub-page:horizontal {{ background: {acc}; border-radius: 2px; }}"
             f"QSlider::handle:horizontal {{ width: 14px; height: 14px; margin: -5px 0; border-radius: 7px; background: {acc}; }}"
+            f"QFrame#crumbBar {{ background: {header_bg}; border: 1px solid {line}; border-radius: 10px; }}"
+            f"QFrame#crumbBar QToolButton {{ background: transparent; border: none; padding: 2px 6px; border-radius: 6px; color: {fg}; }}"
+            f"QFrame#crumbBar QToolButton:hover {{ background: {line}; }}"
             f"QLineEdit {{ background: {header_bg}; color: {fg}; border: 1px solid {line};"
             f" border-radius: 10px; padding: 6px 11px; selection-background-color: {acc}; }}"
             f"QLineEdit:focus {{ border-color: {acc}; }}"
@@ -362,6 +399,7 @@ class FilesWindow(QMainWindow):
         self.model.setReadOnly(False)
         self.proxy = NameFilterProxy()
         self.proxy.setSourceModel(self.model)
+        self.proxy.set_sort(self.sort_key, self.sort_desc)
 
         central = QWidget()
         self.setCentralWidget(central)
@@ -408,11 +446,28 @@ class FilesWindow(QMainWindow):
         for a in (self.act_back, self.act_fwd, self.act_up, self.act_home):
             hl.addWidget(tool_btn(a))
         hl.addSpacing(4)
+        self.path_stack = QStackedWidget()
+        self.path_stack.setFixedHeight(34)
+        self.crumb_bar = QFrame()
+        self.crumb_bar.setObjectName("crumbBar")
+        self.crumb_layout = QHBoxLayout(self.crumb_bar)
+        self.crumb_layout.setContentsMargins(4, 0, 4, 0)
+        self.crumb_layout.setSpacing(1)
+        self.crumb_edit_btn = QToolButton()
+        self.crumb_edit_btn.setIcon(theme_icon("edit-rename", "edit-rename"))
+        self.crumb_edit_btn.setToolTip("Editar ruta (Ctrl+L)")
+        self.crumb_edit_btn.setFixedSize(26, 26)
+        self.crumb_edit_btn.setIconSize(QSize(14, 14))
+        self.crumb_edit_btn.clicked.connect(self.focus_path)
+        self.crumb_layout.addWidget(self.crumb_edit_btn)
+        self.path_stack.addWidget(self.crumb_bar)
         self.pathbar = QLineEdit()
         self.pathbar.setPlaceholderText("Ruta…")
         self.pathbar.setClearButtonEnabled(True)
         self.pathbar.returnPressed.connect(self.path_entered)
-        hl.addWidget(self.pathbar, 1)
+        self.pathbar.editingFinished.connect(lambda: QTimer.singleShot(0, self._leave_path_edit))
+        self.path_stack.addWidget(self.pathbar)
+        hl.addWidget(self.path_stack, 1)
         self.search = QLineEdit()
         self.search.setPlaceholderText("Buscar en esta carpeta…")
         self.search.setClearButtonEnabled(True)
@@ -450,6 +505,17 @@ class FilesWindow(QMainWindow):
         self.zoom_widgets = (self.btn_zoom_out, self.zoom_slider, self.btn_zoom_in)
         for w in self.zoom_widgets:
             hl.addWidget(w)
+        hl.addSpacing(2)
+        self.btn_menu = QToolButton()
+        self.btn_menu.setIcon(theme_icon("open-menu-symbolic", "open-menu-symbolic"))
+        self.btn_menu.setToolTip("Menú principal")
+        self.btn_menu.setFixedSize(30, 30)
+        self.btn_menu.setIconSize(QSize(16, 16))
+        self.btn_menu.setPopupMode(QToolButton.InstantPopup)
+        self.main_menu = QMenu(self)
+        self.main_menu.aboutToShow.connect(self._fill_main_menu)
+        self.btn_menu.setMenu(self.main_menu)
+        hl.addWidget(self.btn_menu)
         root.addWidget(header)
 
         # ------------------------------- cuerpo
@@ -551,6 +617,10 @@ class FilesWindow(QMainWindow):
         for v in (self.icon_view, self.list_view):
             v.setModel(self.proxy)
             v.selectionModel().selectionChanged.connect(self.selection_changed)
+            v.setDragEnabled(True)
+            v.setAcceptDrops(True)
+            v.setDropIndicatorShown(True)
+            v.setDragDropMode(QAbstractItemView.DragDrop)
 
         self.stack.addWidget(self.icon_view)
         self.stack.addWidget(self.list_view)
@@ -567,7 +637,8 @@ class FilesWindow(QMainWindow):
         # atajos
         for seq, fn in (("F2", self.rename_selected), ("Delete", self.trash_selected),
                         ("Shift+Delete", self.delete_selected), ("Ctrl+F", self.search.setFocus),
-                        ("Ctrl+L", self.focus_path)):
+                        ("Ctrl+L", self.focus_path), ("F5", self.reload_current),
+                        ("Ctrl+N", lambda: self.new_window())):
             a = QAction(self)
             a.setShortcut(QKeySequence(seq))
             a.triggered.connect(fn)
@@ -578,6 +649,7 @@ class FilesWindow(QMainWindow):
             ("act_copy", "edit-copy", "Copiar", "Ctrl+C", self.copy_selected),
             ("act_cut", "edit-cut", "Cortar", "Ctrl+X", self.cut_selected),
             ("act_paste", "edit-paste", "Pegar", "Ctrl+V", lambda: self.paste_clipboard()),
+            ("act_select_all", "edit-select-all", "Seleccionar todo", "Ctrl+A", self.select_all),
         ):
             a = QAction(theme_icon(icon, icon), text, self)
             a.setShortcut(QKeySequence(seq))
@@ -834,6 +906,8 @@ class FilesWindow(QMainWindow):
         self.list_view.expand(root_idx)
         self.pathbar.setText(path)
         self.pathbar.setCursorPosition(0)
+        self._update_crumbs(path)
+        self.path_stack.setCurrentIndex(0)
         self.search.blockSignals(True)
         self.search.clear()
         self.search.blockSignals(False)
@@ -877,14 +951,76 @@ class FilesWindow(QMainWindow):
         if os.path.isfile(path):
             open_path(path)
             self.pathbar.setText(self.current_path)
+            self.path_stack.setCurrentIndex(0)
         elif os.path.isdir(path):
             self.navigate(path)
         else:
             self.pathbar.setText(self.current_path)
+            self.path_stack.setCurrentIndex(0)
 
     def focus_path(self):
+        self.pathbar.setText(self.current_path)
+        self.path_stack.setCurrentIndex(1)
         self.pathbar.setFocus()
         self.pathbar.selectAll()
+
+    def _leave_path_edit(self):
+        if self.path_stack.currentIndex() == 1 and not self.pathbar.hasFocus():
+            self.pathbar.setText(self.current_path)
+            self.path_stack.setCurrentIndex(0)
+
+    def _update_crumbs(self, path):
+        for i in reversed(range(self.crumb_layout.count())):
+            it = self.crumb_layout.itemAt(i)
+            w = it.widget()
+            if w is self.crumb_edit_btn:
+                continue
+            self.crumb_layout.takeAt(i)
+            if w is not None:
+                w.deleteLater()
+
+        def add_crumb(widget):
+            self.crumb_layout.insertWidget(self.crumb_layout.count() - 1, widget)
+
+        def add_sep():
+            sep = QLabel("›")
+            sep.setStyleSheet("font-size: 13pt;")
+            add_crumb(sep)
+
+        home_btn = QToolButton()
+        home_btn.setIcon(theme_icon("user-home", "user-home"))
+        home_btn.setToolTip(HOME)
+        home_btn.setFixedSize(28, 28)
+        home_btn.clicked.connect(lambda _=False: self.navigate(HOME))
+        add_crumb(home_btn)
+        home_prefix = HOME.rstrip("/") + "/"
+        if path == HOME:
+            self.crumb_layout.insertStretch(self.crumb_layout.count() - 1, 1)
+            return
+        if path.startswith(home_prefix):
+            parts = [p for p in os.path.relpath(path, HOME).split(os.sep) if p]
+            prefix = HOME
+        else:
+            add_sep()
+            root_btn = QToolButton()
+            root_btn.setText("/")
+            root_btn.setFixedHeight(28)
+            root_btn.clicked.connect(lambda _=False: self.navigate("/"))
+            add_crumb(root_btn)
+            parts = [p for p in path.split(os.sep) if p]
+            prefix = "/"
+        for part in parts:
+            add_sep()
+            prefix = os.path.join(prefix, part)
+            target = prefix
+            btn = QToolButton()
+            btn.setText(part)
+            btn.setToolTip(target)
+            btn.setFixedHeight(28)
+            btn.setStyleSheet("font-size: 10pt;")
+            btn.clicked.connect(lambda _=False, t=target: self.navigate(t))
+            add_crumb(btn)
+        self.crumb_layout.insertStretch(self.crumb_layout.count() - 1, 1)
 
     def on_search(self, text):
         self.proxy.set_query(text)
@@ -1196,6 +1332,183 @@ class FilesWindow(QMainWindow):
         except Exception as e:
             QMessageBox.critical(self, "Propiedades", str(e))
 
+    # ------------------------------- menú principal y acciones extra
+    def set_sort(self, key, desc=False):
+        self.sort_key = key
+        self.sort_desc = bool(desc)
+        self.settings.setValue("sort_key", key)
+        self.settings.setValue("sort_desc", "true" if desc else "false")
+        self.proxy.set_sort(key, desc)
+
+    def _fill_main_menu(self):
+        m = self.main_menu
+        m.clear()
+        m.addAction(theme_icon("window-new", "window-new"), "Nueva ventana", lambda: self.new_window())
+        m.addAction(self.act_new)
+        m.addAction(theme_icon("document-new", "document-new"), "Nuevo archivo de texto", self.new_text_file)
+        m.addSeparator()
+        m.addAction(self.act_hidden)
+        m.addAction(theme_icon("view-refresh", "view-refresh"), "Recargar", self.reload_current)
+        m.addSeparator()
+        sm = m.addMenu(theme_icon("view-sort-ascending", "view-sort-ascending"), "Ordenar por")
+        grp = QActionGroup(sm)
+        grp.setExclusive(True)
+        for key, label in (("name", "Nombre"), ("size", "Tamaño"), ("type", "Tipo"),
+                           ("date", "Fecha de modificación")):
+            a = sm.addAction(label)
+            a.setCheckable(True)
+            a.setChecked(self.sort_key == key)
+            a.triggered.connect(lambda checked=False, k=key: self.set_sort(k, self.sort_desc))
+            grp.addAction(a)
+        sm.addSeparator()
+        a = sm.addAction("Ascendente")
+        a.setCheckable(True)
+        a.setChecked(not self.sort_desc)
+        a.triggered.connect(lambda: self.set_sort(self.sort_key, False))
+        grp.addAction(a)
+        a = sm.addAction("Descendente")
+        a.setCheckable(True)
+        a.setChecked(self.sort_desc)
+        a.triggered.connect(lambda: self.set_sort(self.sort_key, True))
+        grp.addAction(a)
+        m.addSeparator()
+        m.addAction(theme_icon("edit-select-all", "edit-select-all"), "Seleccionar todo", self.select_all)
+        m.addAction(theme_icon("utilities-terminal", "utilities-terminal"), "Abrir en el terminal",
+                    lambda: self.open_terminal(self.current_path))
+        m.addSeparator()
+        m.addAction(theme_icon("help-about", "help-about"), "Atajos de teclado", self.show_shortcuts)
+
+    def new_window(self, path=None):
+        exe = shutil.which("titan-files") or os.path.abspath(sys.argv[0])
+        try:
+            subprocess.Popen([exe, os.path.abspath(path or self.current_path)], start_new_session=True,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except Exception as e:
+            self.status.setText(f"No se pudo abrir otra ventana: {e}")
+
+    def open_terminal(self, folder=None):
+        folder = folder if folder and os.path.isdir(folder) else self.current_path
+        exe = shutil.which("titan-terminal") or os.path.join(HOME, ".local/share/qt-desktop/bin/titan-terminal")
+        try:
+            subprocess.Popen([exe], cwd=folder, start_new_session=True,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except Exception as e:
+            self.status.setText(f"No se pudo abrir el terminal: {e}")
+
+    def select_all(self):
+        self.current_view().selectAll()
+
+    def show_shortcuts(self):
+        QMessageBox.information(
+            self, "Atajos de teclado",
+            "Ctrl+N  Nueva ventana\nCtrl+Shift+N  Nueva carpeta\n"
+            "Ctrl+C / Ctrl+X / Ctrl+V  Copiar, cortar y pegar\nCtrl+A  Seleccionar todo\n"
+            "Ctrl+F  Buscar\nCtrl+L  Editar la ruta\nCtrl+H  Archivos ocultos\n"
+            "Ctrl+1  Cambiar vista\nCtrl++ / Ctrl+- / Ctrl+0  Zoom de iconos\n"
+            "F2  Cambiar nombre\nF5  Recargar\nSupr  Mover a la papelera\n"
+            "Mayús+Supr  Eliminar permanentemente\nAlt+← / → / ↑  Atrás, adelante, subir")
+
+    def new_text_file(self):
+        name = "documento.txt"
+        base, ext = os.path.splitext(name)
+        dest = os.path.join(self.current_path, name)
+        n = 2
+        while os.path.lexists(dest):
+            dest = os.path.join(self.current_path, f"{base} {n}{ext}")
+            n += 1
+        try:
+            with open(dest, "x", encoding="utf-8"):
+                pass
+            self.reload_current()
+        except Exception as e:
+            QMessageBox.critical(self, "Nuevo archivo de texto", str(e))
+
+    ARCHIVE_EXTS = (".zip", ".7z", ".rar", ".tar", ".tar.gz", ".tgz", ".tar.xz", ".txz",
+                    ".tar.bz2", ".tbz2", ".gz", ".xz", ".bz2")
+
+    @classmethod
+    def is_archive(cls, path):
+        return path.lower().endswith(cls.ARCHIVE_EXTS)
+
+    def compress_selected(self):
+        paths = self.selected_paths()
+        if not paths:
+            return
+        base = os.path.basename(paths[0].rstrip("/")) if len(paths) == 1 else os.path.basename(self.current_path.rstrip("/"))
+        name, ok = QInputDialog.getText(
+            self, "Comprimir", "Nombre del archivo (extensión .7z, .zip, .tar o .tar.gz):",
+            text=f"{base or 'archivo'}.7z")
+        if not ok or not name.strip():
+            return
+        name = name.strip()
+        low = name.lower()
+        if not low.endswith((".7z", ".zip", ".tar.gz", ".tgz", ".tar")):
+            name += ".7z"
+            low = name.lower()
+        dest = os.path.join(self.current_path, name)
+        if os.path.lexists(dest):
+            QMessageBox.warning(self, "Comprimir", "Ya existe un archivo con ese nombre.")
+            return
+        names = [os.path.basename(p.rstrip("/")) for p in paths]
+        if low.endswith((".7z", ".zip")):
+            if not shutil.which("7z"):
+                QMessageBox.warning(self, "Comprimir", "No se encontró el programa 7z.")
+                return
+            cmd = ["7z", "a", "-y", "-t7z" if low.endswith(".7z") else "-tzip", dest] + names
+        elif low.endswith(".tar"):
+            cmd = ["tar", "-cf", dest] + names
+        else:
+            cmd = ["tar", "-czf", dest] + names
+        try:
+            QApplication.setOverrideCursor(Qt.WaitCursor)
+            r = subprocess.run(cmd, cwd=self.current_path, capture_output=True, text=True, timeout=900)
+        except Exception as e:
+            r = None
+            err = str(e)
+        finally:
+            QApplication.restoreOverrideCursor()
+        if r is None or r.returncode != 0:
+            detail = err if r is None else (r.stderr or r.stdout)[-300:]
+            QMessageBox.warning(self, "Comprimir", "No se pudo crear el archivo.\n\n" + detail)
+            return
+        self.reload_current()
+
+    def extract_selected(self, path=None):
+        if path:
+            paths = [path]
+        else:
+            paths = [p for p in self.selected_paths() if os.path.isfile(p) and self.is_archive(p)]
+        if not paths:
+            return
+        dest = self.current_path
+        errors = []
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            for src in paths:
+                low = src.lower()
+                sevenzip = shutil.which("7z")
+                if low.endswith((".tar", ".tar.gz", ".tgz", ".tar.xz", ".txz", ".tar.bz2", ".tbz2")):
+                    cmd = ["tar", "-xf", src, "-C", dest]
+                elif sevenzip:
+                    cmd = [sevenzip, "x", "-y", f"-o{dest}", src]
+                elif shutil.which("unzip") and low.endswith(".zip"):
+                    cmd = ["unzip", "-o", src, "-d", dest]
+                else:
+                    errors.append(f"{os.path.basename(src)}: no hay extractor disponible")
+                    continue
+                r = subprocess.run(cmd, capture_output=True, text=True, timeout=900,
+                                   env=dict(os.environ, LANG="C", LC_ALL="C"))
+                ok_codes = (0, 1) if cmd[0].endswith("7z") else (0,)
+                if r.returncode not in ok_codes:
+                    errors.append(f"{os.path.basename(src)}: {(r.stderr or r.stdout).strip()[-160:]}")
+        except Exception as e:
+            errors.append(str(e))
+        finally:
+            QApplication.restoreOverrideCursor()
+        self.reload_current()
+        if errors:
+            QMessageBox.warning(self, "Extraer", "No se pudieron extraer algunos archivos:\n\n" + "\n".join(errors))
+
     def view_menu(self, pos):
         v = self.current_view()
         idx = v.indexAt(pos)
@@ -1206,6 +1519,13 @@ class FilesWindow(QMainWindow):
         has_clip = bool(self._clipboard_sources()[0])
         if paths:
             menu.addAction(theme_icon("document-open", "document-open"), "Abrir", lambda: self.item_activated(v.currentIndex()))
+            if len(paths) == 1:
+                p0 = paths[0]
+                menu.addAction(theme_icon("window-new", "window-new"), "Abrir en una ventana nueva",
+                               lambda p=p0: self.new_window(p))
+                term_dir = p0 if os.path.isdir(p0) else os.path.dirname(p0)
+                menu.addAction(theme_icon("utilities-terminal", "utilities-terminal"), "Abrir en el terminal",
+                               lambda d=term_dir: self.open_terminal(d))
             menu.addSeparator()
             menu.addAction(theme_icon("edit-copy", "edit-copy"), "Copiar", self.copy_selected)
             menu.addAction(theme_icon("edit-cut", "edit-cut"), "Cortar", self.cut_selected)
@@ -1213,6 +1533,11 @@ class FilesWindow(QMainWindow):
                 menu.addAction(theme_icon("edit-paste", "edit-paste"),
                                f"Pegar en «{os.path.basename(paths[0])}»",
                                lambda d=paths[0]: self.paste_clipboard(d))
+            menu.addSeparator()
+            if any(os.path.isfile(p) and self.is_archive(p) for p in paths):
+                menu.addAction(theme_icon("archive-extract", "archive-extract"), "Extraer aquí",
+                               lambda: self.extract_selected())
+            menu.addAction(theme_icon("package-x-generic", "package-x-generic"), "Comprimir…", self.compress_selected)
             menu.addSeparator()
             menu.addAction(theme_icon("edit-rename", "edit-rename"), "Cambiar nombre", self.rename_selected)
             menu.addAction(theme_icon("user-trash", "user-trash"), "Mover a la papelera", self.trash_selected)
@@ -1224,7 +1549,13 @@ class FilesWindow(QMainWindow):
             if has_clip:
                 menu.addAction(theme_icon("edit-paste", "edit-paste"), "Pegar", lambda: self.paste_clipboard())
                 menu.addSeparator()
-        menu.addAction(theme_icon("folder-new", "folder-new"), "Nueva carpeta", self.new_folder)
+            menu.addAction(theme_icon("utilities-terminal", "utilities-terminal"), "Abrir en el terminal",
+                           lambda: self.open_terminal(self.current_path))
+            menu.addAction(theme_icon("view-refresh", "view-refresh"), "Recargar", self.reload_current)
+            menu.addAction(theme_icon("edit-select-all", "edit-select-all"), "Seleccionar todo", self.select_all)
+            menu.addSeparator()
+            menu.addAction(theme_icon("folder-new", "folder-new"), "Nueva carpeta", self.new_folder)
+            menu.addAction(theme_icon("document-new", "document-new"), "Nuevo archivo de texto", self.new_text_file)
         menu.exec(v.viewport().mapToGlobal(pos))
 
     def closeEvent(self, event):
