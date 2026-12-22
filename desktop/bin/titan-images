@@ -123,7 +123,7 @@ class ImagesWindow(QMainWindow):
             f"QToolBar {{ background: {self.bar}; border: none; border-bottom: 1px solid {self.line};"
             f" padding: 4px 6px; spacing: 3px; }}"
             f"QToolBar::separator {{ background: {self.line}; width: 1px; margin: 6px 5px; }}"
-            f"QToolBar QToolButton {{ color: {self.fg}; padding: 5px 7px; border-radius: 7px; }}"
+            f"QToolBar QToolButton {{ color: {self.fg}; padding: 6px 8px; border-radius: 8px; }}"
             f"QToolBar QToolButton:hover {{ background: {self.hover}; }}"
             f"QToolBar QToolButton:pressed {{ background: {sel}; }}"
             f"QListWidget {{ background: {self.strip_bg}; color: {self.fg}; border: none;"
@@ -154,8 +154,8 @@ class ImagesWindow(QMainWindow):
         self.strip = QListWidget()
         self.strip.setFlow(QListWidget.LeftToRight)
         self.strip.setViewMode(QListWidget.IconMode)
-        self.strip.setIconSize(QSize(96, 64))
-        self.strip.setFixedHeight(102)
+        self.strip.setIconSize(QSize(112, 72))
+        self.strip.setFixedHeight(112)
         self.strip.setSpacing(6)
         self.strip.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.strip.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
@@ -166,7 +166,7 @@ class ImagesWindow(QMainWindow):
 
         tb = QToolBar("Imagen")
         tb.setMovable(False)
-        tb.setIconSize(QSize(20, 20))
+        tb.setIconSize(QSize(24, 24))
         tb.setToolButtonStyle(Qt.ToolButtonIconOnly)
         self.addToolBar(tb)
         def act(icon, text, shortcut, slot):
