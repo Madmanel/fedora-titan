@@ -1,6 +1,10 @@
 #!/bin/bash
 # Personaliza el rootfs EROFS de Fedora LXQt 45 y genera new-squashfs.img (ejecutar como root)
 set -uo pipefail
+# Espacio de nombres de montajes privado: nunca tocar los montajes de la sesión
+if [ "${TITAN_ISO_NS:-}" != "1" ]; then
+    exec env TITAN_ISO_NS=1 unshare -m --propagation private "$0" "$@"
+fi
 
 W=/home/manel/Proyectos/fedora-titan-build
 R=$W/rootfs
@@ -14,7 +18,7 @@ log() { echo "== $(date '+%H:%M:%S') $* ==" | tee -a "$LOG"; }
 : > "$LOG"
 
 # limpiar montajes previos
-for m in "$R/proc" "$R/sys" "$R/dev" "$R/run" "$R"; do
+for m in "$R/proc" "$R/sys" "$R/dev" "$R"; do
     mountpoint -q "$m" 2>/dev/null && umount -R "$m" 2>/dev/null || true
 done
 mountpoint -q "$L" 2>/dev/null && umount "$L" 2>/dev/null || true
@@ -22,7 +26,7 @@ for d in "$R" "$L" "$U" "$K"; do rm -rf "$d"; mkdir -p "$d"; done
 
 cleanup() {
     set +e
-    for m in "$R/proc" "$R/sys" "$R/dev" "$R/run" "$R"; do
+    for m in "$R/proc" "$R/sys" "$R/dev" "$R"; do
         mountpoint -q "$m" && umount -R "$m" 2>/dev/null
     done
     mountpoint -q "$L" && umount "$L" 2>/dev/null
@@ -41,7 +45,6 @@ cp /etc/resolv.conf "$R/etc/resolv.conf"
 mount --rbind /proc "$R/proc"
 mount --rbind /sys "$R/sys"
 mount --rbind /dev "$R/dev"
-mount --rbind /run "$R/run" 2>/dev/null || true
 
 log "instalando dependencias con dnf (chroot)"
 PKGS="quickshell wayfire labwc python3-pyside6 python3-psutil papirus-icon-theme adwaita-sans-fonts adwaita-mono-fonts grim slurp wl-clipboard swayidle wlopm 7zip swaylock lxqt-policykit lxqt-qtplugin xdg-desktop-portal-wlr xdg-desktop-portal-gtk libnotify xdg-user-dirs xdg-utils python3-dbus python3-gobject flatpak dnf5daemon-server glibc-langpack-es firewalld udisks2"
@@ -190,14 +193,13 @@ rm -rf "$R"/var/log/dnf* "$R"/var/log/hawkey* 2>/dev/null || true
 umount -R "$R/proc" 2>/dev/null || true
 umount -R "$R/sys" 2>/dev/null || true
 umount -R "$R/dev" 2>/dev/null || true
-umount -R "$R/run" 2>/dev/null || true
 rm -f "$R/etc/resolv.conf"
 
 # ---------------------------------------------------------------- empaquetar EROFS
 log "creando new-squashfs.img (EROFS lzma)"
 OUT=$W/new-squashfs.img
 rm -f "$OUT"
-mkfs.erofs -zlzma -C65536 -Efragments,dedupe --preserve-mtime -L "Fedora-Titan-45" "$OUT" "$R" > "$W/mkfs-erofs.log" 2>&1
+mkfs.erofs -zlzma --preserve-mtime -L "Fedora-Titan-45" "$OUT" "$R" > "$W/mkfs-erofs.log" 2>&1
 RC=$?
 log "mkfs.erofs rc=$RC"
 if [ $RC -ne 0 ]; then
