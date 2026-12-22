@@ -21,7 +21,7 @@ from PySide6.QtWidgets import (
     QToolBar, QLineEdit, QListWidget, QListWidgetItem, QListView, QTreeView,
     QStackedWidget, QFileDialog, QInputDialog, QMessageBox, QMenu, QLabel,
     QStyle, QAbstractItemView, QStyledItemDelegate, QStyleOptionViewItem, QToolButton, QFrame,
-    QSlider,
+    QSlider, QTabBar, QDialog, QDialogButtonBox, QFormLayout,
 )
 try:
     from PySide6.QtWidgets import QFileSystemModel
@@ -375,6 +375,11 @@ class FilesWindow(QMainWindow):
             f"QFrame#crumbBar {{ background: {header_bg}; border: 1px solid {line}; border-radius: 10px; }}"
             f"QFrame#crumbBar QToolButton {{ background: transparent; border: none; padding: 2px 6px; border-radius: 6px; color: {fg}; }}"
             f"QFrame#crumbBar QToolButton:hover {{ background: {line}; }}"
+            f"QTabBar {{ background: transparent; }}"
+            f"QTabBar::tab {{ background: transparent; color: {dim}; padding: 6px 12px; border: none;"
+            f" border-top-left-radius: 8px; border-top-right-radius: 8px; margin-right: 2px; }}"
+            f"QTabBar::tab:selected {{ background: {header_bg}; color: {fg}; }}"
+            f"QTabBar::tab:hover {{ background: {line}; }}"
             f"QLineEdit {{ background: {header_bg}; color: {fg}; border: 1px solid {line};"
             f" border-radius: 10px; padding: 6px 11px; selection-background-color: {acc}; }}"
             f"QLineEdit:focus {{ border-color: {acc}; }}"
@@ -552,6 +557,9 @@ class FilesWindow(QMainWindow):
         self.devices.customContextMenuRequested.connect(self.device_menu)
         sl.addWidget(self.devices)
         splitter.addWidget(side_wrap)
+        self.side_wrap = side_wrap
+        self.sidebar.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.sidebar.customContextMenuRequested.connect(self.sidebar_menu)
         self._build_places()
         self.sidebar.itemClicked.connect(self.place_clicked)
         self.devices.itemClicked.connect(self.device_clicked)
@@ -569,6 +577,29 @@ class FilesWindow(QMainWindow):
         cl = QVBoxLayout(content_wrap)
         cl.setContentsMargins(0, 0, 0, 0)
         cl.setSpacing(0)
+        self.tab_row = QWidget()
+        tabrow_l = QHBoxLayout(self.tab_row)
+        tabrow_l.setContentsMargins(10, 6, 10, 0)
+        tabrow_l.setSpacing(4)
+        self.tab_bar = QTabBar()
+        self.tab_bar.setExpanding(False)
+        self.tab_bar.setTabsClosable(True)
+        self.tab_bar.setMovable(True)
+        self.tab_bar.setDocumentMode(True)
+        self.tab_bar.currentChanged.connect(self._tab_changed)
+        self.tab_bar.tabCloseRequested.connect(self.close_tab)
+        self.tab_bar.tabBarDoubleClicked.connect(lambda i: self.new_tab())
+        tabrow_l.addWidget(self.tab_bar)
+        self.btn_new_tab = QToolButton()
+        self.btn_new_tab.setIcon(theme_icon("tab-new", "tab-new"))
+        self.btn_new_tab.setToolTip("Nueva pestaña (Ctrl+T)")
+        self.btn_new_tab.setFixedSize(26, 26)
+        self.btn_new_tab.setIconSize(QSize(14, 14))
+        self.btn_new_tab.clicked.connect(lambda: self.new_tab())
+        tabrow_l.addWidget(self.btn_new_tab)
+        tabrow_l.addStretch(1)
+        self.tab_row.setVisible(False)
+        cl.addWidget(self.tab_row)
         self.lbl_title = QLabel("")
         self.lbl_title.setObjectName("contentTitle")
         cl.addWidget(self.lbl_title)
@@ -658,6 +689,16 @@ class FilesWindow(QMainWindow):
             setattr(self, attr, a)
             for v in (self.icon_view, self.list_view):
                 v.addAction(a)
+        for seq, fn in (("Ctrl+T", lambda: self.new_tab()), ("Ctrl+W", lambda: self.close_tab()),
+                        ("Ctrl+Tab", lambda: self.next_tab(1)), ("Ctrl+Shift+Tab", lambda: self.next_tab(-1)),
+                        ("F9", self.toggle_sidebar), ("F11", self.toggle_fullscreen)):
+            a = QAction(self)
+            a.setShortcut(QKeySequence(seq))
+            a.triggered.connect(fn)
+            self.addAction(a)
+        self.tabs = [self._new_tab_state(HOME)]
+        self.tab_index = 0
+        self._rebuild_tab_bar()
         self.act_back.setEnabled(False)
         self.act_fwd.setEnabled(False)
         self.apply_view_mode(self.settings.value("view", "icons"))
@@ -925,6 +966,8 @@ class FilesWindow(QMainWindow):
                 break
         if hasattr(self, "devices"):
             self._sync_device_selection()
+        if hasattr(self, "tabs") and hasattr(self, "tab_bar"):
+            self._save_tab_state()
 
     def go_back(self):
         if self.history:
@@ -1022,9 +1065,137 @@ class FilesWindow(QMainWindow):
             add_crumb(btn)
         self.crumb_layout.insertStretch(self.crumb_layout.count() - 1, 1)
 
+    # ------------------------------- pestañas, barra lateral y pantalla completa
+    def _new_tab_state(self, path):
+        return {"path": os.path.abspath(path), "history": [], "future": [], "search": ""}
+
+    def _update_tab_label(self, idx):
+        if not hasattr(self, "tab_bar") or idx < 0 or idx >= self.tab_bar.count():
+            return
+        st = self.tabs[idx]
+        base = os.path.basename(st.get("path", "").rstrip("/")) or st.get("path", "") or "Inicio"
+        self.tab_bar.setTabText(idx, base[:22])
+        self.tab_bar.setTabToolTip(idx, st.get("path", ""))
+
+    def _save_tab_state(self):
+        if not getattr(self, "tabs", None) or not hasattr(self, "tab_bar"):
+            return
+        if 0 <= self.tab_index < len(self.tabs) and getattr(self, "current_path", ""):
+            self.tabs[self.tab_index].update({
+                "path": self.current_path,
+                "history": list(self.history),
+                "future": list(self.future),
+                "search": self.search.text() if hasattr(self, "search") else "",
+            })
+            self._update_tab_label(self.tab_index)
+
+    def _rebuild_tab_bar(self):
+        self.tab_bar.blockSignals(True)
+        while self.tab_bar.count() > len(self.tabs):
+            self.tab_bar.removeTab(self.tab_bar.count() - 1)
+        while self.tab_bar.count() < len(self.tabs):
+            self.tab_bar.addTab("")
+        for i in range(len(self.tabs)):
+            self.tabs[i].setdefault("path", HOME)
+            self._update_tab_label(i)
+        self.tab_bar.setCurrentIndex(self.tab_index)
+        self.tab_bar.blockSignals(False)
+        vis = len(self.tabs) > 1
+        self.tab_bar.setVisible(vis)
+        self.btn_new_tab.setVisible(vis)
+        self.tab_row.setVisible(vis)
+
+    def _load_tab_state(self, st):
+        self.history = list(st.get("history", []))
+        self.future = list(st.get("future", []))
+        self.act_back.setEnabled(bool(self.history))
+        self.act_fwd.setEnabled(bool(self.future))
+        self.navigate(st.get("path") or HOME, record=False)
+        q = st.get("search", "")
+        self.search.blockSignals(True)
+        self.search.setText(q)
+        self.search.blockSignals(False)
+        self.proxy.set_query(q)
+        self.update_status()
+        self._save_tab_state()
+
+    def _tab_changed(self, idx):
+        if idx < 0 or idx >= len(self.tabs) or idx == self.tab_index:
+            return
+        self._save_tab_state()
+        self.tab_index = idx
+        self._load_tab_state(self.tabs[idx])
+
+    def new_tab(self, path=None, switch=True):
+        self._save_tab_state()
+        target = os.path.abspath(path or self.current_path or HOME)
+        if os.path.isfile(target):
+            target = os.path.dirname(target)
+        self.tabs.append(self._new_tab_state(target))
+        idx = len(self.tabs) - 1
+        if switch:
+            self.tab_index = idx
+        self._rebuild_tab_bar()
+        if switch:
+            self._load_tab_state(self.tabs[idx])
+
+    def close_tab(self, index=None):
+        if not self.tabs:
+            return
+        if not isinstance(index, int) or index < 0 or index >= len(self.tabs):
+            index = self.tab_index
+        if len(self.tabs) == 1:
+            self.close()
+            return
+        self._save_tab_state()
+        del self.tabs[index]
+        if index < self.tab_index:
+            self.tab_index -= 1
+        elif index == self.tab_index:
+            self.tab_index = min(index, len(self.tabs) - 1)
+        self._rebuild_tab_bar()
+        self._load_tab_state(self.tabs[self.tab_index])
+
+    def next_tab(self, delta=1):
+        if len(self.tabs) > 1:
+            self.tab_bar.setCurrentIndex((self.tab_index + delta) % len(self.tabs))
+
+    def toggle_sidebar(self):
+        self.side_wrap.setVisible(not self.side_wrap.isVisible())
+
+    def toggle_fullscreen(self):
+        if self.isFullScreen():
+            self.showNormal()
+        else:
+            self.showFullScreen()
+
+    def about_dialog(self):
+        QMessageBox.information(
+            self, "Acerca de Archivos",
+            "Archivos — Fedora Titan 1.1\n\nExplorador de archivos con pestañas, miniaturas, zoom, "
+            "montaje automático de USB, copiar/cortar/pegar, comprimir/extraer y más.\n\n"
+            "Atajos: pulsa el menú ☰ → «Atajos de teclado».")
+
+    def sidebar_menu(self, pos):
+        item = self.sidebar.itemAt(pos)
+        if item is None:
+            return
+        path = item.data(Qt.UserRole) or ""
+        menu = QMenu(self)
+        if os.path.abspath(path) == os.path.abspath(TRASH_FILES):
+            menu.addAction(theme_icon("folder-open", "folder-open"), "Abrir", lambda: self.navigate(TRASH_FILES))
+            menu.addAction(theme_icon("edit-clear-all", "edit-clear-all"), "Vaciar papelera", self.empty_trash)
+        else:
+            menu.addAction(theme_icon("folder-open", "folder-open"), "Abrir", lambda: self.navigate(path))
+            menu.addAction(theme_icon("tab-new", "tab-new"), "Abrir en una pestaña nueva", lambda: self.new_tab(path))
+            menu.addAction(theme_icon("window-new", "window-new"), "Abrir en una ventana nueva", lambda: self.new_window(path))
+        menu.exec(self.sidebar.mapToGlobal(pos))
+
     def on_search(self, text):
         self.proxy.set_query(text)
         self.update_status()
+        if hasattr(self, "tabs") and hasattr(self, "tab_bar"):
+            self._save_tab_state()
 
     def toggle_hidden(self, checked):
         flags = QDir.NoDotAndDotDot | QDir.AllEntries
@@ -1211,9 +1382,21 @@ class FilesWindow(QMainWindow):
     def update_status(self):
         v = self.current_view()
         count = v.model().rowCount(v.rootIndex()) if v.model() else 0
-        sel = len(self.selected_paths())
-        extra = f" · {sel} seleccionados" if sel else ""
-        self.status.setText(f"{count} elementos{extra}")
+        paths = self.selected_paths()
+        sel = len(paths)
+        extra = ""
+        if sel:
+            total = 0
+            for p in paths:
+                try:
+                    if os.path.isfile(p) or os.path.islink(p):
+                        total += os.lstat(p).st_size
+                except OSError:
+                    pass
+            extra = f" · {sel} seleccionado{'s' if sel != 1 else ''}"
+            if total:
+                extra += f" ({human_size(total)})"
+        self.status.setText(f"{count} elemento{'s' if count != 1 else ''}{extra}")
 
     def new_folder(self):
         name, ok = QInputDialog.getText(self, "Nueva carpeta", "Nombre de la carpeta:", text="Nueva carpeta")
@@ -1297,38 +1480,284 @@ class FilesWindow(QMainWindow):
         if errors:
             QMessageBox.warning(self, "Eliminar", "\n".join(errors))
 
+    def restore_from_trash(self):
+        import urllib.parse
+        paths = self.selected_paths()
+        trash = os.path.abspath(TRASH_FILES)
+        errors, done = [], 0
+        for p in paths:
+            ap = os.path.abspath(p)
+            if not ap.startswith(trash + os.sep):
+                continue
+            base = os.path.basename(ap)
+            info = os.path.join(TRASH_INFO, base + ".trashinfo")
+            try:
+                orig = None
+                if os.path.isfile(info):
+                    with open(info, encoding="utf-8", errors="ignore") as fh:
+                        for ln in fh:
+                            if ln.startswith("Path="):
+                                orig = urllib.parse.unquote(ln.split("=", 1)[1].strip())
+                                break
+                if not orig:
+                    raise OSError("no se encontró la ruta original")
+                dest = orig
+                if os.path.lexists(dest):
+                    d, b = os.path.split(orig)
+                    stem, ext = os.path.splitext(b)
+                    n = 2
+                    while os.path.lexists(os.path.join(d, f"{stem} ({n}){ext}")):
+                        n += 1
+                    dest = os.path.join(d, f"{stem} ({n}){ext}")
+                os.makedirs(os.path.dirname(dest), exist_ok=True)
+                shutil.move(ap, dest)
+                try:
+                    os.remove(info)
+                except OSError:
+                    pass
+                done += 1
+            except Exception as e:
+                errors.append(f"{base}: {e}")
+        if errors:
+            QMessageBox.warning(self, "Restaurar", "\n".join(errors))
+        self.reload_current()
+        if done:
+            self.status.setText(f"{done} elemento{'s' if done != 1 else ''} restaurado{'s' if done != 1 else ''}")
+
+    def empty_trash(self):
+        try:
+            count = len(os.listdir(TRASH_FILES)) if os.path.isdir(TRASH_FILES) else 0
+        except OSError:
+            count = 0
+        if not count:
+            self.status.setText("La papelera ya está vacía")
+            return
+        if QMessageBox.question(
+                self, "Vaciar papelera",
+                f"¿Vaciar la papelera? Se eliminarán {count} elemento(s) permanentemente.") != QMessageBox.Yes:
+            return
+        errors = []
+        for base_dir in (TRASH_FILES, TRASH_INFO):
+            if not os.path.isdir(base_dir):
+                continue
+            for name in os.listdir(base_dir):
+                p = os.path.join(base_dir, name)
+                try:
+                    if os.path.isdir(p) and not os.path.islink(p):
+                        shutil.rmtree(p)
+                    else:
+                        os.remove(p)
+                except Exception as e:
+                    errors.append(f"{name}: {e}")
+        if errors:
+            QMessageBox.warning(self, "Vaciar papelera", "\n".join(errors))
+        cwd = os.path.abspath(self.current_path)
+        if cwd == os.path.abspath(TRASH_FILES) or cwd.startswith(os.path.abspath(TRASH_FILES) + os.sep):
+            self.navigate(TRASH_FILES, record=False)
+
+    def duplicate_selected(self):
+        paths = self.selected_paths()
+        if not paths:
+            return
+        errors = []
+        for src in paths:
+            try:
+                src2 = src.rstrip("/") or "/"
+                self._copy_one(src2, os.path.dirname(src2))
+            except Exception as e:
+                errors.append(f"{os.path.basename(src)}: {e}")
+        if errors:
+            QMessageBox.warning(self, "Duplicar", "\n".join(errors))
+        self.reload_current()
+
+    def _copy_move_to(self, move=False):
+        paths = self.selected_paths()
+        if not paths:
+            return
+        title = "Mover a…" if move else "Copiar a…"
+        dest = QFileDialog.getExistingDirectory(self, title, HOME)
+        if not dest:
+            return
+        errors, done = [], 0
+        for src in paths:
+            try:
+                if os.path.isdir(src) and not os.path.islink(src):
+                    rs, rt = os.path.realpath(src), os.path.realpath(dest)
+                    if rt == rs or rt.startswith(rs.rstrip("/") + os.sep):
+                        raise OSError("no se puede copiar una carpeta dentro de sí misma")
+                if move:
+                    dst = os.path.join(dest, os.path.basename(src.rstrip("/")))
+                    if os.path.abspath(dst) == os.path.abspath(src):
+                        done += 1
+                        continue
+                    if os.path.lexists(dst):
+                        r = QMessageBox.question(
+                            self, title,
+                            f"«{os.path.basename(dst)}» ya existe en el destino.\n¿Sobrescribir?",
+                            QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
+                        if r != QMessageBox.Yes:
+                            continue
+                        if os.path.isdir(dst) and not os.path.islink(dst):
+                            shutil.rmtree(dst)
+                        else:
+                            os.remove(dst)
+                    shutil.move(src, dst)
+                else:
+                    self._copy_one(src, dest)
+                done += 1
+            except Exception as e:
+                errors.append(f"{os.path.basename(src)}: {e}")
+        if errors:
+            QMessageBox.warning(self, title, "\n".join(errors))
+        self.reload_current()
+        if done:
+            accion = "movido" if move else "copiado"
+            self.status.setText(f"{done} elemento{'s' if done != 1 else ''} {accion}{'s' if done != 1 else ''} a {dest}")
+
+    def _desktop_dirs(self):
+        dirs = [os.path.join(HOME, ".local/share/applications"), "/usr/share/applications",
+                "/var/lib/flatpak/exports/share/applications",
+                os.path.join(HOME, ".local/share/flatpak/exports/share/applications")]
+        for d in (os.environ.get("XDG_DATA_DIRS") or "").split(":"):
+            if d:
+                dirs.append(os.path.join(d, "applications"))
+        return [d for d in dict.fromkeys(dirs) if os.path.isdir(d)]
+
+    @staticmethod
+    def _parse_desktop_file(path):
+        kv = {}
+        try:
+            in_entry = False
+            with open(path, encoding="utf-8", errors="ignore") as fh:
+                for raw in fh:
+                    s = raw.strip()
+                    if s.startswith("["):
+                        if in_entry:
+                            break
+                        in_entry = (s == "[Desktop Entry]")
+                        continue
+                    if in_entry and "=" in s:
+                        k, v = s.split("=", 1)
+                        kv.setdefault(k.strip(), v.strip())
+        except OSError:
+            return {}
+        return kv
+
+    def _apps_for_file(self, path):
+        import mimetypes
+        mime = mimetypes.guess_type(path)[0] or ""
+        apps, seen = [], set()
+        if not mime:
+            return []
+        for d in self._desktop_dirs():
+            try:
+                names = sorted(os.listdir(d))
+            except OSError:
+                continue
+            for fn in names:
+                if not fn.endswith(".desktop"):
+                    continue
+                did = fn[:-8]
+                if did in seen:
+                    continue
+                kv = self._parse_desktop_file(os.path.join(d, fn))
+                if not kv or kv.get("NoDisplay", "").lower() == "true" or kv.get("Hidden", "").lower() == "true":
+                    continue
+                if kv.get("Terminal", "false").lower() == "true":
+                    continue
+                mimes = [x.strip() for x in (kv.get("MimeType") or "").split(";") if x.strip()]
+                if mime in mimes and kv.get("Exec"):
+                    seen.add(did)
+                    apps.append((kv.get("Name") or did, kv["Exec"]))
+        apps.sort(key=lambda x: x[0].lower())
+        return apps
+
+    @staticmethod
+    def _launch_desktop_exec(exec_line, path):
+        import shlex
+        try:
+            parts = shlex.split(exec_line)
+        except ValueError:
+            parts = exec_line.split()
+        out, used = [], False
+        for tok in parts:
+            if tok in ("%f", "%F", "%u", "%U"):
+                if not used:
+                    out.append(path)
+                    used = True
+                continue
+            tok = tok.replace("%f", path).replace("%F", path).replace("%u", path).replace("%U", path)
+            if tok.startswith("%"):
+                continue
+            out.append(tok)
+        if not used:
+            out.append(path)
+        subprocess.Popen(out, start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
     def show_properties(self):
         paths = self.selected_paths()
         if len(paths) != 1:
             return
         p = paths[0]
         try:
-            st = os.stat(p)
+            import stat as statmod, pwd, grp, mimetypes
+            st = os.lstat(p)
+            is_link = statmod.S_ISLNK(st.st_mode)
             is_dir = os.path.isdir(p)
             if is_dir:
-                try:
-                    total = 0
-                    for base, dirs, files in os.walk(p):
-                        for f in files:
-                            try:
-                                total += os.path.getsize(os.path.join(base, f))
-                            except OSError:
-                                pass
-                    size = human_size(total)
-                except Exception:
-                    size = "--"
+                total = 0
+                for base, dirs, files in os.walk(p):
+                    for f in files:
+                        try:
+                            total += os.lstat(os.path.join(base, f)).st_size
+                        except OSError:
+                            pass
+                size = human_size(total)
             else:
                 size = human_size(st.st_size)
+            try:
+                owner = pwd.getpwuid(st.st_uid).pw_name
+            except KeyError:
+                owner = str(st.st_uid)
+            try:
+                group = grp.getgrgid(st.st_gid).gr_name
+            except KeyError:
+                group = str(st.st_gid)
+            mime = "inode/directory" if is_dir else (mimetypes.guess_type(p)[0] or "")
+            kind = "Carpeta" if is_dir else ("Enlace simbólico" if is_link else "Archivo")
+            if mime:
+                kind += f" ({mime})"
+            fmt = "%d/%m/%Y %H:%M"
             info = [
-                f"<b>{os.path.basename(p)}</b>",
-                "",
-                f"Tipo: {'Carpeta' if is_dir else 'Archivo'}",
-                f"Ubicación: {os.path.dirname(p)}",
-                f"Tamaño: {size}",
-                f"Modificado: {datetime.fromtimestamp(st.st_mtime).strftime('%d/%m/%Y %H:%M')}",
-                f"Permisos: {oct(st.st_mode & 0o777)[2:]}",
+                ("Nombre", os.path.basename(p.rstrip("/")) or p),
+                ("Tipo", kind),
+                ("Ubicación", os.path.dirname(p)),
+                ("Tamaño", size),
+                ("Modificado", datetime.fromtimestamp(st.st_mtime).strftime(fmt)),
+                ("Accedido", datetime.fromtimestamp(st.st_atime).strftime(fmt)),
+                ("Creado", datetime.fromtimestamp(st.st_ctime).strftime(fmt)),
+                ("Permisos", f"{oct(st.st_mode & 0o777)[2:]}  ({statmod.filemode(st.st_mode)[1:]})"),
+                ("Propietario", f"{owner} · {group}"),
             ]
-            QMessageBox.information(self, "Propiedades", "\n".join(info))
+            dlg = QDialog(self)
+            dlg.setWindowTitle("Propiedades")
+            dlg.setMinimumWidth(420)
+            lay = QVBoxLayout(dlg)
+            lay.setContentsMargins(18, 16, 18, 14)
+            form = QFormLayout()
+            form.setSpacing(8)
+            for label, value in info:
+                vl = QLabel(str(value))
+                vl.setTextInteractionFlags(Qt.TextSelectableByMouse)
+                vl.setWordWrap(True)
+                form.addRow(label + ":", vl)
+            lay.addLayout(form)
+            btns = QDialogButtonBox(QDialogButtonBox.Close)
+            btns.button(QDialogButtonBox.Close).setText("Cerrar")
+            btns.rejected.connect(dlg.reject)
+            btns.accepted.connect(dlg.accept)
+            lay.addWidget(btns)
+            dlg.exec()
         except Exception as e:
             QMessageBox.critical(self, "Propiedades", str(e))
 
@@ -1344,10 +1773,17 @@ class FilesWindow(QMainWindow):
         m = self.main_menu
         m.clear()
         m.addAction(theme_icon("window-new", "window-new"), "Nueva ventana", lambda: self.new_window())
+        m.addAction(theme_icon("tab-new", "tab-new"), "Nueva pestaña", lambda: self.new_tab())
+        m.addAction(theme_icon("tab-close", "tab-close"), "Cerrar pestaña", lambda: self.close_tab())
         m.addAction(self.act_new)
         m.addAction(theme_icon("document-new", "document-new"), "Nuevo archivo de texto", self.new_text_file)
         m.addSeparator()
         m.addAction(self.act_hidden)
+        act_side = m.addAction(theme_icon("view-sidebar", "view-sidebar"), "Barra lateral")
+        act_side.setCheckable(True)
+        act_side.setChecked(self.side_wrap.isVisible())
+        act_side.triggered.connect(self.toggle_sidebar)
+        m.addAction(theme_icon("view-fullscreen", "view-fullscreen"), "Pantalla completa", self.toggle_fullscreen)
         m.addAction(theme_icon("view-refresh", "view-refresh"), "Recargar", self.reload_current)
         m.addSeparator()
         sm = m.addMenu(theme_icon("view-sort-ascending", "view-sort-ascending"), "Ordenar por")
@@ -1373,10 +1809,13 @@ class FilesWindow(QMainWindow):
         grp.addAction(a)
         m.addSeparator()
         m.addAction(theme_icon("edit-select-all", "edit-select-all"), "Seleccionar todo", self.select_all)
+        if os.path.abspath(self.current_path) == os.path.abspath(TRASH_FILES):
+            m.addAction(theme_icon("edit-clear-all", "edit-clear-all"), "Vaciar papelera", self.empty_trash)
         m.addAction(theme_icon("utilities-terminal", "utilities-terminal"), "Abrir en el terminal",
                     lambda: self.open_terminal(self.current_path))
         m.addSeparator()
         m.addAction(theme_icon("help-about", "help-about"), "Atajos de teclado", self.show_shortcuts)
+        m.addAction(theme_icon("help-about", "help-about"), "Acerca de Archivos", self.about_dialog)
 
     def new_window(self, path=None):
         exe = shutil.which("titan-files") or os.path.abspath(sys.argv[0])
@@ -1401,12 +1840,14 @@ class FilesWindow(QMainWindow):
     def show_shortcuts(self):
         QMessageBox.information(
             self, "Atajos de teclado",
-            "Ctrl+N  Nueva ventana\nCtrl+Shift+N  Nueva carpeta\n"
+            "Ctrl+N  Nueva ventana\nCtrl+T  Nueva pestaña\nCtrl+W  Cerrar pestaña\n"
+            "Ctrl+Tab / Ctrl+Mayús+Tab  Cambiar de pestaña\nCtrl+Shift+N  Nueva carpeta\n"
             "Ctrl+C / Ctrl+X / Ctrl+V  Copiar, cortar y pegar\nCtrl+A  Seleccionar todo\n"
             "Ctrl+F  Buscar\nCtrl+L  Editar la ruta\nCtrl+H  Archivos ocultos\n"
             "Ctrl+1  Cambiar vista\nCtrl++ / Ctrl+- / Ctrl+0  Zoom de iconos\n"
-            "F2  Cambiar nombre\nF5  Recargar\nSupr  Mover a la papelera\n"
-            "Mayús+Supr  Eliminar permanentemente\nAlt+← / → / ↑  Atrás, adelante, subir")
+            "F2  Cambiar nombre\nF5  Recargar\nF9  Barra lateral\nF11  Pantalla completa\n"
+            "Supr  Mover a la papelera\nMayús+Supr  Eliminar permanentemente\n"
+            "Alt+← / → / ↑  Atrás, adelante, subir")
 
     def new_text_file(self):
         name = "documento.txt"
@@ -1517,15 +1958,30 @@ class FilesWindow(QMainWindow):
         menu = QMenu(self)
         paths = self.selected_paths()
         has_clip = bool(self._clipboard_sources()[0])
+        in_trash = os.path.abspath(self.current_path) == os.path.abspath(TRASH_FILES)
         if paths:
+            if in_trash:
+                menu.addAction(theme_icon("edit-undo", "edit-undo"), "Restaurar",
+                               self.restore_from_trash)
+                menu.addSeparator()
             menu.addAction(theme_icon("document-open", "document-open"), "Abrir", lambda: self.item_activated(v.currentIndex()))
             if len(paths) == 1:
                 p0 = paths[0]
+                if os.path.isdir(p0):
+                    menu.addAction(theme_icon("tab-new", "tab-new"), "Abrir en una pestaña nueva",
+                                   lambda p=p0: self.new_tab(p))
                 menu.addAction(theme_icon("window-new", "window-new"), "Abrir en una ventana nueva",
                                lambda p=p0: self.new_window(p))
                 term_dir = p0 if os.path.isdir(p0) else os.path.dirname(p0)
                 menu.addAction(theme_icon("utilities-terminal", "utilities-terminal"), "Abrir en el terminal",
                                lambda d=term_dir: self.open_terminal(d))
+                if os.path.isfile(p0) and not self.is_archive(p0):
+                    apps = self._apps_for_file(p0)
+                    if apps:
+                        ow = menu.addMenu(theme_icon("document-open", "document-open"), "Abrir con")
+                        for app_name, exec_line in apps[:12]:
+                            ow.addAction(app_name, lambda checked=False, e=exec_line, p=p0:
+                                         self._launch_desktop_exec(e, p))
             menu.addSeparator()
             menu.addAction(theme_icon("edit-copy", "edit-copy"), "Copiar", self.copy_selected)
             menu.addAction(theme_icon("edit-cut", "edit-cut"), "Cortar", self.cut_selected)
@@ -1533,6 +1989,12 @@ class FilesWindow(QMainWindow):
                 menu.addAction(theme_icon("edit-paste", "edit-paste"),
                                f"Pegar en «{os.path.basename(paths[0])}»",
                                lambda d=paths[0]: self.paste_clipboard(d))
+            menu.addAction(theme_icon("edit-copy", "edit-copy"), "Duplicar", self.duplicate_selected)
+            menu.addSeparator()
+            menu.addAction(theme_icon("edit-copy", "edit-copy"), "Copiar a…",
+                           lambda: self._copy_move_to(False))
+            menu.addAction(theme_icon("edit-cut", "edit-cut"), "Mover a…",
+                           lambda: self._copy_move_to(True))
             menu.addSeparator()
             if any(os.path.isfile(p) and self.is_archive(p) for p in paths):
                 menu.addAction(theme_icon("archive-extract", "archive-extract"), "Extraer aquí",
@@ -1540,7 +2002,8 @@ class FilesWindow(QMainWindow):
             menu.addAction(theme_icon("package-x-generic", "package-x-generic"), "Comprimir…", self.compress_selected)
             menu.addSeparator()
             menu.addAction(theme_icon("edit-rename", "edit-rename"), "Cambiar nombre", self.rename_selected)
-            menu.addAction(theme_icon("user-trash", "user-trash"), "Mover a la papelera", self.trash_selected)
+            if not in_trash:
+                menu.addAction(theme_icon("user-trash", "user-trash"), "Mover a la papelera", self.trash_selected)
             menu.addAction(theme_icon("edit-delete", "edit-delete"), "Eliminar permanentemente", self.delete_selected)
             menu.addSeparator()
             menu.addAction("Copiar ruta", lambda: QApplication.clipboard().setText("\n".join(paths)))
@@ -1553,9 +2016,13 @@ class FilesWindow(QMainWindow):
                            lambda: self.open_terminal(self.current_path))
             menu.addAction(theme_icon("view-refresh", "view-refresh"), "Recargar", self.reload_current)
             menu.addAction(theme_icon("edit-select-all", "edit-select-all"), "Seleccionar todo", self.select_all)
+            if in_trash:
+                menu.addAction(theme_icon("edit-clear-all", "edit-clear-all"), "Vaciar papelera", self.empty_trash)
             menu.addSeparator()
             menu.addAction(theme_icon("folder-new", "folder-new"), "Nueva carpeta", self.new_folder)
             menu.addAction(theme_icon("document-new", "document-new"), "Nuevo archivo de texto", self.new_text_file)
+            menu.addAction(theme_icon("tab-new", "tab-new"), "Abrir en una pestaña nueva", lambda: self.new_tab(self.current_path))
+            menu.addAction(theme_icon("window-new", "window-new"), "Abrir en una ventana nueva", lambda: self.new_window(self.current_path))
         menu.exec(v.viewport().mapToGlobal(pos))
 
     def closeEvent(self, event):

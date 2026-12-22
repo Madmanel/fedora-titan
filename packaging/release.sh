@@ -119,6 +119,7 @@ if [ "$DO_PUSH" = 1 ]; then
             rm -rf "$TMP/repo" "$TMP/index.html"
             mkdir -p "$TMP/repo"
             cp -a "$DIST/repo/." "$TMP/repo/"
+            cp -a "$DIST/titan.repo" "$TMP/titan.repo"
             printf '<!doctype html><meta charset="utf-8"><title>Fedora Titan</title><h1>Fedora Titan</h1><p>Repositorio dnf: <a href="repo/">repo/</a></p>\n' > "$TMP/index.html"
             ( cd "$TMP" && git add -A && git commit -q -m "Repo dnf Fedora Titan $VERSION" || true && git push -q -f origin gh-pages )
             git worktree remove --force "$TMP" 2>/dev/null || rm -rf "$TMP"
