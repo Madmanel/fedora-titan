@@ -17,7 +17,7 @@ from PySide6.QtCore import Qt, QSize, QRectF, QSocketNotifier, QTimer, QSettings
 from PySide6.QtGui import (QAction, QColor, QDesktopServices, QFont, QFontMetricsF, QIcon, QKeySequence,
                            QPainter, QPen, QPixmap, QShortcut)
 from PySide6.QtWidgets import (
-    QApplication, QMainWindow, QWidget, QTabWidget, QToolBar, QVBoxLayout, QHBoxLayout,
+    QApplication, QMainWindow, QWidget, QTabWidget, QTabBar, QToolBar, QVBoxLayout, QHBoxLayout,
     QScrollBar, QLineEdit, QLabel, QPushButton, QToolButton, QMenu, QDialog, QFormLayout,
     QDialogButtonBox, QFontComboBox, QSpinBox, QSlider, QComboBox, QMessageBox,
 )
@@ -1250,8 +1250,10 @@ class TerminalWindow(QMainWindow):
             f"QToolBar QToolButton:hover {{ background: {c['hover']}; }}"
             f"QTabWidget::pane {{ border: none; background: {c['bg']}; }}"
             f"QTabBar {{ background: {c['tab']}; }}"
-            f"QTabBar::tab {{ background: {c['tab']}; color: {c['dim']}; padding: 6px 14px; border: none; }}"
+            f"QTabBar::tab {{ background: {c['tab']}; color: {c['dim']}; padding: 6px 6px 6px 14px; border: none; }}"
             f"QTabBar::tab:selected {{ background: {c['bg']}; color: {c['fg']}; }}"
+            f"QToolButton#tabClose {{ background: transparent; border: none; color: {c['dim']}; padding: 0; border-radius: 4px; }}"
+            f"QToolButton#tabClose:hover {{ background: {c['hover']}; color: {c['fg']}; }}"
             f"QLineEdit {{ background: {c['input']}; color: {c['fg']}; border: 1px solid {c['line']};"
             f" border-radius: 8px; padding: 5px 8px; selection-background-color: #4da3ff; }}"
             f"QLineEdit:focus {{ border-color: #4da3ff; }}"
@@ -1314,6 +1316,14 @@ class TerminalWindow(QMainWindow):
         view.set_scrollbar(bar)
         view.context_callback = lambda v, gp: self.show_context_menu(v, gp)
         idx = self.tabs.addTab(page, "Terminal")
+        close_btn = QToolButton()
+        close_btn.setObjectName("tabClose")
+        close_btn.setText("✕")
+        close_btn.setToolTip("Cerrar pestaña")
+        close_btn.setFixedSize(20, 20)
+        close_btn.setFocusPolicy(Qt.NoFocus)
+        close_btn.clicked.connect(lambda _=False, pg=page: self.close_tab(self.tabs.indexOf(pg)))
+        self.tabs.tabBar().setTabButton(idx, QTabBar.RightSide, close_btn)
         self.tabs.setCurrentIndex(idx)
         view.title_callback = lambda title, v=view: self.tab_title_changed(v, title)
         view.finished_callback = lambda v=view: self.view_finished(v)
