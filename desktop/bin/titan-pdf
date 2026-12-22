@@ -124,8 +124,8 @@ class PdfWindow(QMainWindow):
         tb.setToolButtonStyle(Qt.ToolButtonIconOnly)
         self.addToolBar(tb)
 
-        def act(icon, text, shortcut, slot, checkable=False):
-            a = QAction(tinted_icon(icon, self.fg), text, self)
+        def act(icon, text, shortcut, slot, checkable=False, color=None):
+            a = QAction(tinted_icon(icon, color or self.fg), text, self)
             if shortcut:
                 a.setShortcut(QKeySequence(shortcut))
             a.setCheckable(checkable)
@@ -134,12 +134,12 @@ class PdfWindow(QMainWindow):
             tb.addAction(a)
             return a
 
-        act("document-open", "Abrir", "Ctrl+O", self.open_dialog)
-        self.act_sidebar = act("view-sidebar", "Barra lateral", "F9", self.toggle_sidebar, True)
+        act("document-open", "Abrir", "Ctrl+O", self.open_dialog, color=self.accent)
+        self.act_sidebar = act("view-sidebar", "Barra lateral", "F9", self.toggle_sidebar, True, self.accent)
         self.act_sidebar.setChecked(str(self.settings.value("sidebar", "true")).lower() not in ("0", "false", "no"))
         tb.addSeparator()
 
-        self.act_prev = act("go-previous", "Página anterior", "Ctrl+Left", lambda: self.step_page(-1))
+        self.act_prev = act("go-previous", "Página anterior", "Ctrl+Left", lambda: self.step_page(-1), color=self.accent)
         self.spin_page = QSpinBox()
         self.spin_page.setMinimum(1)
         self.spin_page.setMaximum(1)
@@ -148,18 +148,18 @@ class PdfWindow(QMainWindow):
         self.spin_page.setToolTip("Ir a la página")
         self.spin_page.valueChanged.connect(self.page_spin_changed)
         tb.addWidget(self.spin_page)
-        self.act_next = act("go-next", "Página siguiente", "Ctrl+Right", lambda: self.step_page(1))
+        self.act_next = act("go-next", "Página siguiente", "Ctrl+Right", lambda: self.step_page(1), color=self.accent)
         tb.addSeparator()
 
-        act("zoom-out", "Alejar", "Ctrl+-", lambda: self.zoom(1 / 1.2))
+        act("zoom-out", "Alejar", "Ctrl+-", lambda: self.zoom(1 / 1.2), color=self.accent)
         self.lbl_zoom = QLabel("100 %")
         self.lbl_zoom.setMinimumWidth(46)
         self.lbl_zoom.setAlignment(Qt.AlignCenter)
         self.lbl_zoom.setStyleSheet(f"color: {self.fg}; padding: 0 2px;")
         tb.addWidget(self.lbl_zoom)
-        act("zoom-in", "Acercar", "Ctrl+=", lambda: self.zoom(1.2))
-        act("zoom-fit-best", "Ajustar ancho", "Ctrl+0", self.fit_width)
-        act("zoom-original", "Ajustar página", "Ctrl+1", self.fit_page)
+        act("zoom-in", "Acercar", "Ctrl+=", lambda: self.zoom(1.2), color=self.accent)
+        act("zoom-fit-best", "Ajustar ancho", "Ctrl+0", self.fit_width, color=self.accent)
+        act("zoom-original", "Ajustar página", "Ctrl+1", self.fit_page, color=self.accent)
         tb.addSeparator()
 
         self.search = QLineEdit()
@@ -170,15 +170,15 @@ class PdfWindow(QMainWindow):
         self.search.textChanged.connect(self._search_text_changed)
         self.search.returnPressed.connect(self._run_search_now)
         tb.addWidget(self.search)
-        self.act_prev_match = act("go-up-search", "Coincidencia anterior", "Shift+F3", lambda: self.next_match(-1))
-        self.act_next_match = act("go-down-search", "Siguiente coincidencia", "F3", lambda: self.next_match(1))
+        self.act_prev_match = act("go-up-search", "Coincidencia anterior", "Shift+F3", lambda: self.next_match(-1), color=self.accent)
+        self.act_next_match = act("go-down-search", "Siguiente coincidencia", "F3", lambda: self.next_match(1), color=self.accent)
         self.lbl_search = QLabel("")
         self.lbl_search.setStyleSheet(f"padding: 0 4px; color: {self.dim};")
         self.lbl_search.setMinimumWidth(58)
         tb.addWidget(self.lbl_search)
         tb.addSeparator()
 
-        act("view-fullscreen", "Pantalla completa", "F11", self.toggle_fullscreen)
+        act("view-fullscreen", "Pantalla completa", "F11", self.toggle_fullscreen, color=self.accent)
 
         self.btn_menu = QToolButton()
         self.btn_menu.setIcon(tinted_icon("open-menu-symbolic", self.fg))
@@ -258,6 +258,8 @@ class PdfWindow(QMainWindow):
         self.search_model.countChanged.connect(self._on_search_updated)
         self.search_model.statusChanged.connect(self._on_search_updated)
         self.act_sidebar.toggled.connect(self.toggle_sidebar)
+        self.act_sidebar.toggled.connect(self._update_sidebar_icon)
+        self._update_sidebar_icon(self.act_sidebar.isChecked())
 
         self._search_timer = QTimer(self)
         self._search_timer.setSingleShot(True)
@@ -286,16 +288,16 @@ class PdfWindow(QMainWindow):
     def _fill_menu(self):
         m = self.main_menu
         m.clear()
-        m.addAction(tinted_icon("document-open", self.fg), "Abrir…", self.open_dialog)
-        m.addAction(tinted_icon("view-refresh", self.fg), "Recargar", self.reload_document)
-        m.addAction(tinted_icon("folder-open", self.fg), "Mostrar en Archivos", self.show_in_files)
-        m.addAction(tinted_icon("edit-copy", self.fg), "Copiar ruta", self.copy_path)
-        m.addAction(tinted_icon("document-properties", self.fg), "Propiedades…", self.show_properties)
+        m.addAction(tinted_icon("document-open", self.accent), "Abrir…", self.open_dialog)
+        m.addAction(tinted_icon("view-refresh", self.accent), "Recargar", self.reload_document)
+        m.addAction(tinted_icon("folder-open", self.accent), "Mostrar en Archivos", self.show_in_files)
+        m.addAction(tinted_icon("edit-copy", self.accent), "Copiar ruta", self.copy_path)
+        m.addAction(tinted_icon("document-properties", self.accent), "Propiedades…", self.show_properties)
         m.addSeparator()
-        m.addAction(tinted_icon("document-print", self.fg), "Imprimir…", self.print_pdf)
-        m.addAction(tinted_icon("image-x-generic", self.fg), "Exportar página como imagen…", self.export_page)
+        m.addAction(tinted_icon("document-print", self.accent), "Imprimir…", self.print_pdf)
+        m.addAction(tinted_icon("image-x-generic", self.accent), "Exportar página como imagen…", self.export_page)
         m.addSeparator()
-        pm = m.addMenu(tinted_icon("view-paged", self.fg), "Modo de página")
+        pm = m.addMenu(tinted_icon("view-paged", self.accent), "Modo de página")
         grp = QActionGroup(pm)
         grp.setExclusive(True)
         a = pm.addAction("Continua")
@@ -525,6 +527,10 @@ class PdfWindow(QMainWindow):
     def set_page_mode(self, mode):
         self.view.setPageMode(QPdfView.PageMode.SinglePage if mode == "single" else QPdfView.PageMode.MultiPage)
         self.settings.setValue("page_mode", mode)
+
+    def _update_sidebar_icon(self, checked):
+        color = "#ffffff" if checked else self.accent
+        self.act_sidebar.setIcon(tinted_icon("view-sidebar", color))
 
     def toggle_sidebar(self, checked=None):
         if checked is None:
