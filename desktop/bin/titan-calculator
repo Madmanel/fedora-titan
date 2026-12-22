@@ -8,7 +8,7 @@ import os
 import re
 import sys
 
-from PySide6.QtCore import Qt, QSettings, QTimer
+from PySide6.QtCore import Qt, QSettings, QTimer, QSize
 from PySide6.QtGui import QIcon, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QGridLayout,
@@ -180,11 +180,14 @@ class Calculator(QMainWindow):
         self.preview.setMinimumHeight(20)
         root.addWidget(self.preview)
 
-        # ------------------------- panel científico (oculto por defecto)
+        # ------------------------- fila de teclados: científico (izq.) + básico (der.)
+        keypad_row = QHBoxLayout()
+        keypad_row.setSpacing(10)
+
         self.sci_panel = QWidget()
         sci_grid = QGridLayout(self.sci_panel)
         sci_grid.setContentsMargins(0, 0, 0, 0)
-        sci_grid.setSpacing(7)
+        sci_grid.setSpacing(8)
         sci_buttons = [
             ("(", "("), (")", ")"), ("√", "√("), ("x²", "²"),
             ("xʸ", "^"), ("π", "π"), ("1/x", "1/("), ("n!", "fact("),
@@ -195,12 +198,12 @@ class Calculator(QMainWindow):
         for i, (text, action) in enumerate(sci_buttons):
             b = QPushButton(text)
             b.setFocusPolicy(Qt.NoFocus)
-            b.setMinimumHeight(36)
+            b.setMinimumHeight(46)
             b.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
             b.setStyleSheet(
                 f"QPushButton {{ background: {self.btn_bg}; color: {self.accent};"
-                f" border: 1px solid rgba(128,128,128,0.22); border-radius: 10px;"
-                f" font-size: 14px; font-weight: 400; }}"
+                f" border: 1px solid rgba(128,128,128,0.22); border-radius: 12px;"
+                f" font-size: 15px; font-weight: 400; }}"
                 f"QPushButton:hover {{ background: {self.btn_hover}; }}"
                 f"QPushButton:pressed {{ background: {self.accent}; color: white; }}")
             if action == "angle":
@@ -210,13 +213,16 @@ class Calculator(QMainWindow):
             else:
                 b.clicked.connect(lambda checked=False, a=action: self.press(a))
             sci_grid.addWidget(b, i // 4, i % 4)
+        self.sci_panel.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
         self.sci_panel.setVisible(False)
-        root.addWidget(self.sci_panel)
+        keypad_row.addWidget(self.sci_panel, 1)
 
-        # ------------------------- teclado básico
-        grid = QGridLayout()
+        keypad_widget = QWidget()
+        grid = QGridLayout(keypad_widget)
+        grid.setContentsMargins(0, 0, 0, 0)
         grid.setSpacing(8)
-        root.addLayout(grid, 1)
+        keypad_row.addWidget(keypad_widget, 1)
+        root.addLayout(keypad_row, 1)
 
         buttons = [
             ("C", "clear"), ("⌫", "back"), ("%", "percent"), ("÷", "÷"),
@@ -250,30 +256,31 @@ class Calculator(QMainWindow):
 
         # ------------------------- barra inferior: modos + asa de tamaño
         bar = QHBoxLayout()
-        bar.setSpacing(6)
+        bar.setSpacing(8)
         btn_style = (
-            f"QPushButton {{ background: {self.btn_bg}; color: {self.accent};"
-            f" border: 1px solid rgba(128,128,128,0.22); border-radius: 9px;"
-            f" padding: 5px 11px; font-size: 13px; font-weight: 400; }}"
+            f"QPushButton {{ background: {self.num_bg}; color: {self.fg};"
+            f" border: 1px solid rgba(128,128,128,0.28); border-radius: 11px;"
+            f" padding: 7px 12px; font-size: 13px; font-weight: 400; }}"
             f"QPushButton:hover {{ background: {self.btn_hover}; }}"
-            f"QPushButton:checked {{ background: {self.accent}; color: white; border: none; }}")
+            f"QPushButton:checked {{ background: {self.accent}; color: white; border: 1px solid {self.accent}; }}")
         self.btn_sci = QPushButton("Científica")
         self.btn_sci.setCheckable(True)
         self.btn_sci.setFocusPolicy(Qt.NoFocus)
-        self.btn_sci.setMinimumHeight(30)
+        self.btn_sci.setMinimumHeight(34)
+        self.btn_sci.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.btn_sci.setToolTip("Mostrar u ocultar las funciones científicas (Ctrl+E)")
         self.btn_sci.setStyleSheet(btn_style)
         self.btn_sci.toggled.connect(self.set_scientific)
-        bar.addWidget(self.btn_sci)
+        bar.addWidget(self.btn_sci, 1)
         self.btn_hist = QPushButton("Historial")
         self.btn_hist.setCheckable(True)
         self.btn_hist.setFocusPolicy(Qt.NoFocus)
-        self.btn_hist.setMinimumHeight(30)
+        self.btn_hist.setMinimumHeight(34)
+        self.btn_hist.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.btn_hist.setToolTip("Mostrar u ocultar el historial de operaciones (Ctrl+H)")
         self.btn_hist.setStyleSheet(btn_style)
         self.btn_hist.toggled.connect(self.set_history)
-        bar.addWidget(self.btn_hist)
-        bar.addStretch(1)
+        bar.addWidget(self.btn_hist, 1)
         self.grip = QSizeGrip(self)
         self.grip.setToolTip("Arrastra para cambiar el tamaño de la ventana")
         bar.addWidget(self.grip, 0, Qt.AlignBottom | Qt.AlignRight)
@@ -327,6 +334,10 @@ class Calculator(QMainWindow):
 
         self._load_history()
         self.update_display()
+
+        central.layout().activate()
+        self._sci_extra_w = 300
+        self._apply_minimum_size()
 
         # restaurar estado guardado (modo científico, historial y tamaño)
         saved_sci = str(self.settings.value("scientific", "false")).lower() in ("1", "true", "yes")
@@ -403,7 +414,21 @@ class Calculator(QMainWindow):
         self.btn_angle.setText("DEG" if self.angle_mode == "deg" else "RAD")
         self.update_display()
 
+    def _apply_minimum_size(self):
+        c = self.centralWidget()
+        if c is None or c.layout() is None:
+            return
+        c.layout().activate()
+        ms = c.layout().minimumSize()
+        min_w = 280
+        if self.scientific:
+            min_w += 280
+        if self.history_visible:
+            min_w += 215
+        self.setMinimumSize(min_w, max(380, ms.height()))
+
     def set_scientific(self, on, adjust=True):
+        was = self.scientific
         self.scientific = bool(on)
         self.sci_panel.setVisible(self.scientific)
         if self.btn_sci.isChecked() != self.scientific:
@@ -412,17 +437,15 @@ class Calculator(QMainWindow):
             self.btn_sci.blockSignals(False)
         self.btn_sci.setText("Básica" if self.scientific else "Científica")
         if not adjust:
+            self._apply_minimum_size()
             return
-        extra = 232
+        panel_w = getattr(self, "_sci_extra_w", 240)
         if self.scientific:
-            target = self.height() + extra
-            screen = QApplication.primaryScreen()
-            if screen is not None:
-                avail = screen.availableGeometry()
-                target = min(target, max(self.minimumHeight(), avail.height() - 40))
-            self.resize(self.width(), max(target, 660))
+            self.resize(self.width() + panel_w, self.height())
+            self._apply_minimum_size()
         else:
-            self.resize(self.width(), max(self.minimumHeight(), self.height() - extra))
+            self._apply_minimum_size()
+            self.resize(max(self.minimumWidth(), self.width() - panel_w), self.height())
 
     def set_history(self, on, adjust=True):
         self.history_visible = bool(on)
@@ -432,17 +455,15 @@ class Calculator(QMainWindow):
             self.btn_hist.setChecked(self.history_visible)
             self.btn_hist.blockSignals(False)
         if not adjust:
+            self._apply_minimum_size()
             return
         extra_w = 215
         if self.history_visible:
-            target = self.width() + extra_w
-            screen = QApplication.primaryScreen()
-            if screen is not None:
-                avail = screen.availableGeometry()
-                target = min(target, max(330, avail.width() - 40))
-            self.resize(max(target, 540), self.height())
+            self.resize(self.width() + extra_w, self.height())
+            self._apply_minimum_size()
         else:
-            self.resize(max(290, self.width() - extra_w), self.height())
+            self._apply_minimum_size()
+            self.resize(max(self.minimumWidth(), self.width() - extra_w), self.height())
 
     # ------------------------------------------------------------ acciones
     def _shortcut(self, action):
