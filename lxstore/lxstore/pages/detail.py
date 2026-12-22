@@ -220,7 +220,7 @@ class DetailPage(QWidget):
         self.name_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         info_col.addWidget(self.name_label)
         self.dev_label = make_label("", "body")
-        self.dev_label.setStyleSheet(f"font-size: 12px; font-weight: 600; color: {ctx.theme.muted.name()};")
+        self.dev_label.setStyleSheet(f"font-size: 12px; color: {ctx.theme.muted.name()};")
         info_col.addWidget(self.dev_label)
         self.summary_label = make_label("", "body", wrap=True)
         self.summary_label.setStyleSheet("font-size: 13px;")
@@ -599,7 +599,7 @@ class DetailPage(QWidget):
             else:
                 val_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
                 val_label.setWordWrap(True)
-            val_label.setStyleSheet(f"font-size: 12px; font-weight: 600; color: {theme.text.name()}; background: transparent;")
+            val_label.setStyleSheet(f"font-size: 12px; color: {theme.text.name()}; background: transparent;")
             val_label.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
             self.info_grid.addWidget(key_label, r, 0)
             self.info_grid.addWidget(val_label, r, 1)

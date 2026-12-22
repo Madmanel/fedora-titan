@@ -225,7 +225,7 @@ class AboutDialog(QDialog):
             row.setContentsMargins(0, 0, 0, 0)
             lbl = make_label(label, "muted")
             val = make_label(value, "body")
-            val.setStyleSheet("font-weight: 600;")
+            val.setStyleSheet("")
             val.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
             row.addWidget(lbl)
             row.addStretch(1)

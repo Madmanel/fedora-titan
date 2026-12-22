@@ -46,7 +46,7 @@ class CategoryTile(ClickableFrame):
         layout.addWidget(icon_label)
         text = QLabel(category.label, self)
         text.setWordWrap(True)
-        text.setStyleSheet("font-size: 12px; font-weight: 700; background: transparent;")
+        text.setStyleSheet("font-size: 12px; background: transparent;")
         layout.addWidget(text, 1)
         self.setToolTip(f"{category.label}: {category.description}")
 

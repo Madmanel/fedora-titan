@@ -527,7 +527,7 @@ class AppCard(ClickableFrame):
 
         self.status_label = QLabel("", self)
         self.status_label.setProperty("role", "caption")
-        self.status_label.setStyleSheet(f"color: {ctx.theme.accent_text.name()}; font-weight: 700;")
+        self.status_label.setStyleSheet(f"color: {ctx.theme.accent_text.name()};")
         self.status_label.setAlignment(Qt.AlignmentFlag.AlignHCenter)
         self.status_label.setFixedHeight(28)
         self.status_label.setWordWrap(True)
@@ -1076,12 +1076,12 @@ class HeroSlide(QWidget):
         left.setContentsMargins(0, 0, 0, 0)
         left.setSpacing(3)
         eyebrow = QLabel("Destacada", self)
-        eyebrow.setStyleSheet(f"color: {ctx.theme.accent_text.name()}; font-size: 12px; font-weight: 700;")
+        eyebrow.setStyleSheet(f"color: {ctx.theme.accent_text.name()}; font-size: 12px;")
         left.addWidget(eyebrow)
 
         self.name_label = QLabel(entry.name, self)
         self.name_label.setWordWrap(True)
-        self.name_label.setStyleSheet(f"color: {ctx.theme.text.name()}; font-size: 23px; font-weight: 800;")
+        self.name_label.setStyleSheet(f"color: {ctx.theme.text.name()}; font-size: 23px;")
         self.name_label.setMaximumHeight(54)
         left.addWidget(self.name_label)
 

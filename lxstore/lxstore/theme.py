@@ -186,7 +186,7 @@ QFrame#HeaderBar {
 }
 QPushButton#NavTab {
     background: transparent; border: 1px solid transparent; border-radius: 9px;
-    padding: 5px 11px; font-size: 13px; font-weight: 600; color: $muted; min-height: 20px;
+    padding: 5px 11px; font-size: 13px; color: $muted; min-height: 20px;
 }
 QPushButton#NavTab:hover { color: $text; background: $accent_a12; }
 QPushButton#NavTab:focus { border-color: $accent; }
@@ -219,20 +219,20 @@ QMenu::separator { height: 1px; background: $border; margin: 4px 6px; }
 QMenu::icon { padding-left: 8px; }
 
 /* ---------- Tipografía por rol ---------- */
-QLabel[role="h1"] { font-size: 21px; font-weight: 800; color: $text; }
-QLabel[role="h2"] { font-size: 16px; font-weight: 700; color: $text; }
-QLabel[role="h3"] { font-size: 13px; font-weight: 700; color: $text; }
+QLabel[role="h1"] { font-size: 21px; color: $text; }
+QLabel[role="h2"] { font-size: 16px; color: $text; }
+QLabel[role="h3"] { font-size: 13px; color: $text; }
 QLabel[role="body"] { font-size: 13px; color: $text; }
 QLabel[role="muted"] { font-size: 12px; color: $muted; }
 QLabel[role="caption"] { font-size: 11px; color: $muted; }
 QLabel[role="link"] { font-size: 12px; color: $accent_text; }
-QLabel[role="eyebrow"] { font-size: 10px; font-weight: 800; color: $muted; }
-QLabel[role="section"] { font-size: 16px; font-weight: 700; color: $text; }
+QLabel[role="eyebrow"] { font-size: 10px; color: $muted; }
+QLabel[role="section"] { font-size: 16px; color: $text; }
 QLabel[role="count"] { font-size: 12px; color: $muted; }
 
 /* ---------- Etiquetas (pills) ---------- */
 QLabel[pill="true"] {
-    border-radius: 7px; padding: 1px 7px; font-size: 10px; font-weight: 700; min-height: 15px;
+    border-radius: 7px; padding: 1px 7px; font-size: 10px; min-height: 15px;
 }
 QLabel[pill="true"][tone="neutral"] { background: $surface_alt; color: $muted; border: 1px solid $border; }
 QLabel[pill="true"][tone="accent"] { background: $accent_soft; color: $accent_text; }
@@ -243,7 +243,7 @@ QLabel[pill="true"][tone="outline"] { background: transparent; color: $muted; bo
 
 /* ---------- Botones ---------- */
 QPushButton {
-    border-radius: 8px; padding: 5px 12px; font-size: 12px; font-weight: 600;
+    border-radius: 8px; padding: 5px 12px; font-size: 12px;
     border: 1px solid transparent; background: transparent; color: $text;
     min-height: 18px;
 }
@@ -272,7 +272,7 @@ QPushButton[variant="danger"]:focus { border-color: $danger; }
 
 QPushButton[variant="chip"] {
     background: $surface; border: 1px solid $border; border-radius: 12px;
-    padding: 4px 10px; font-size: 12px; font-weight: 600; color: $muted; min-height: 16px;
+    padding: 4px 10px; font-size: 12px; color: $muted; min-height: 16px;
 }
 QPushButton[variant="chip"]:hover { border-color: $accent; color: $text; }
 QPushButton[variant="chip"]:checked { background: $accent_soft; border-color: $accent; color: $accent_text; }
@@ -299,7 +299,7 @@ QFrame#InfoCard { background: $surface; border: 1px solid $border; border-radius
 
 QFrame#TaskBar { background: $surface; border-top: 1px solid $border; }
 QFrame#ToastFrame { border-radius: 10px; background: $text; }
-QLabel#ToastLabel { color: $surface; font-size: 12px; font-weight: 600; }
+QLabel#ToastLabel { color: $surface; font-size: 12px; }
 QFrame#ToastFrame[kind="error"] { background: $danger; }
 QFrame#ToastFrame[kind="error"] QLabel#ToastLabel { color: #ffffff; }
 QFrame#ToastFrame[kind="success"] { background: $success; }
@@ -329,7 +329,7 @@ QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal { background: t
 
 QComboBox {
     background: $surface; border: 1px solid $border_strong; border-radius: 8px;
-    padding: 4px 26px 4px 9px; font-size: 12px; font-weight: 600; color: $text; min-height: 18px;
+    padding: 4px 26px 4px 9px; font-size: 12px; color: $text; min-height: 18px;
 }
 QComboBox:hover { border-color: $accent; }
 QComboBox:focus { border-color: $accent; }
