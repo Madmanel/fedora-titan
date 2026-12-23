@@ -7,14 +7,17 @@ import shutil
 import stat
 import sys
 
-HOME = "/home/manel"
+# Todo sale del repositorio (desktop/, lxstore/): nada del home de quien compila.
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-BUILD = os.path.join(HOME, "Proyectos/fedora-titan-build")
+SRC = os.path.join(REPO, "desktop")
+BUILD = os.environ.get("TITAN_BUILD_DIR") or os.path.join(os.path.dirname(REPO), "fedora-titan-build")
 P = os.path.join(BUILD, "payload")
-QTD = os.path.join(HOME, ".local/share/qt-desktop")
-LOCALBIN = os.path.join(HOME, ".local/bin")
-APPS = os.path.join(HOME, ".local/share/applications")
-ICONS = os.path.join(HOME, ".local/share/icons/hicolor/scalable/apps")
+SKEL_SRC = os.path.join(SRC, "skel")
+ICONS = os.path.join(SRC, "icons")
+APPS = os.path.join(SRC, "desktop-entries")
+# Plugins de Wayfire ya compilados: TITAN_WAYFIRE_LIBS, BUILD/wayfire o los instalados
+WAYFIRE_LIBS = [x for x in (os.environ.get("TITAN_WAYFIRE_LIBS"), os.path.join(BUILD, "wayfire"),
+                            "/usr/lib64/titan/wayfire") if x]
 PY_SITE = "/usr/lib/python3.15/site-packages"
 WAYFIRE_PLUGINS = "/usr/lib64/titan/wayfire"
 WAYFIRE_META = "/usr/share/titan/wayfire/metadata"
@@ -82,8 +85,8 @@ for name in ("titan-archive", "titan-calculator", "titan-control", "titan-files"
              "titan-monitor", "titan-notes", "titan-pdf",
              "titan-screenshot", "titan-stats", "titan-terminal", "titan-volume", "titan-bluetooth",
              "titan-app-remove", "titan-polkit-agent", "titan-gtk-theme", "qt-firewall", "qt-net-tray", "qt-webapp"):
-    copy_file(os.path.join(QTD, "bin", name), f"usr/bin/{name}", 0o755)
-copy_file(os.path.join(QTD, "bin", "titan_common.py"), f"{PY_SITE}/titan_common.py", 0o644)
+    copy_file(os.path.join(SRC, "bin", name), f"usr/bin/{name}", 0o755)
+copy_file(os.path.join(SRC, "bin", "titan_common.py"), f"{PY_SITE}/titan_common.py", 0o644)
 print("apps copiadas")
 
 # 2. Parches de titan-control
@@ -99,7 +102,7 @@ replace(tc, [
 ])
 
 # 3. Scripts de sesión / utilidades
-copy_file(os.path.join(LOCALBIN, "titan-logout"), "usr/bin/titan-logout", 0o755)
+copy_file(os.path.join(SRC, "session/titan-logout"), "usr/bin/titan-logout", 0o755)
 
 # carrusel de fondos: ~/Imágenes y, si está vacía, los del sistema
 copy_file(os.path.join(REPO, "desktop/session/titan-nasa-carousel"), "usr/bin/titan-nasa-carousel", 0o755)
@@ -110,16 +113,16 @@ write("usr/bin/lxstore", """#!/bin/sh
 export PYTHONPATH="/usr/share/lxstore${PYTHONPATH:+:$PYTHONPATH}"
 exec /usr/bin/python3 -m lxstore "$@"
 """, 0o755)
-copy_tree(os.path.join(HOME, ".local/share/lxstore/lxstore"), "usr/share/lxstore/lxstore",
+copy_tree(os.path.join(REPO, "lxstore/lxstore"), "usr/share/lxstore/lxstore",
           ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
 print("scripts copiados")
 
 # 4. Shell QML y configuración de labwc
 SHELL_REL = "usr/lib/titan/labwc/shell"
-copy_tree(os.path.join(QTD, "labwc/shell"), SHELL_REL, ignore=shutil.ignore_patterns("*.log", "__pycache__"))
-copy_tree(os.path.join(QTD, "labwc/config"), "usr/lib/titan/labwc/config",
+copy_tree(os.path.join(SRC, "shell"), SHELL_REL, ignore=shutil.ignore_patterns("*.log", "__pycache__"))
+copy_tree(os.path.join(SRC, "labwc/config"), "usr/lib/titan/labwc/config",
           ignore=shutil.ignore_patterns("*.log"))
-copy_file(os.path.join(QTD, "labwc/modo.py"), "usr/lib/titan/labwc/modo.py", 0o755)
+copy_file(os.path.join(SRC, "labwc/modo.py"), "usr/lib/titan/labwc/modo.py", 0o755)
 replace(d("usr/lib/titan/labwc/modo.py"), [
     ('night = os.path.join(HOME, ".local/share/backgrounds/Cupertino-Dark.png")',
      'night = "/usr/share/backgrounds/titan/Cupertino-Dark.png"'),
@@ -171,14 +174,22 @@ write("usr/lib/titan/labwc/config/autostart", s, 0o755)
 print("shell y labwc copiados")
 
 # 5. Plugins de Wayfire (redondeo + decoración parcheada)
-copy_file(os.path.join(QTD, "wayfire/decoration/libdecoration.so"),
-          f"{WAYFIRE_PLUGINS}/libdecoration.so", 0o755)
-copy_file("/usr/lib64/wayfire/librounded-corners.so",
-          f"{WAYFIRE_PLUGINS}/librounded-corners.so", 0o755)
-copy_file("/usr/share/wayfire/metadata/rounded-corners.xml",
+def _wayfire_lib(name):
+    for base in WAYFIRE_LIBS:
+        f = os.path.join(base, name)
+        if os.path.isfile(f):
+            return f
+    raise SystemExit(f"Falta {name}: compílalo (desktop/wayfire) o indica TITAN_WAYFIRE_LIBS")
+
+
+for _lib in ("libdecoration.so", "librounded-corners.so"):
+    _f = _wayfire_lib(_lib)
+    print(f"  {_lib} <- {_f}")
+    copy_file(_f, f"{WAYFIRE_PLUGINS}/{_lib}", 0o755)
+copy_file(os.path.join(SRC, "wayfire/rounded-corners/metadata/rounded-corners.xml"),
           f"{WAYFIRE_META}/rounded-corners.xml", 0o644)
 for sub in ("decoration", "rounded-corners"):
-    src = os.path.join(QTD, "wayfire", sub)
+    src = os.path.join(SRC, "wayfire", sub)
     if os.path.isdir(src):
         copy_tree(src, f"usr/src/titan/wayfire/{sub}",
                   ignore=shutil.ignore_patterns("*.o", "*.so", "config.h", "__pycache__", "build"))
@@ -186,7 +197,8 @@ print("plugins wayfire copiados")
 
 # 6. Iconos y entradas .desktop
 for f in os.listdir(ICONS):
-    if f.endswith(".svg") and (f.startswith("titan-") or f.startswith("qt-") or f == "lxstore.svg"):
+    if f.endswith(".svg") and (f.startswith("titan-") or f.startswith("qt-") or f == "lxstore.svg") \
+            and f != "titan-images.svg":   # el visor de imágenes es visor-imagenes (suite)
         copy_file(os.path.join(ICONS, f), f"usr/share/icons/hicolor/scalable/apps/{f}", 0o644)
 
 EXECS = {
@@ -217,17 +229,17 @@ print("iconos y .desktop copiados")
 SDDM = "usr/share/sddm/themes/titan"
 copy_tree(os.path.join(REPO, "desktop/labwc/sddm/titan"), SDDM)
 try:
-    _th = json.loads(read(os.path.join(HOME, ".config/qt-shell/theme.json")))
+    _th = json.loads(read(os.path.join(SKEL_SRC, "theme.json")))
 except Exception:
     _th = {}
 
 
 def _fondo_repo(ruta):
-    """Devuelve el fichero del repo para una imagen de ~/Imágenes, o None."""
+    """Devuelve el fichero del repo para una imagen @HOME@/Imágenes/..., o None."""
     try:
-        ruta = os.path.abspath(str(ruta))
-        if ruta.startswith(os.path.abspath(os.path.join(HOME, "Imágenes")) + os.sep):
-            rel = os.path.relpath(ruta, os.path.join(HOME, "Imágenes"))
+        ruta = str(ruta)
+        if ruta.startswith("@HOME@/Imágenes/"):
+            rel = ruta[len("@HOME@/Imágenes/"):]
             cand = os.path.join(REPO, "desktop/backgrounds/imagenes", rel)
             if os.path.isfile(cand):
                 return cand
@@ -243,9 +255,9 @@ copy_file(_bg_oscuro, f"{SDDM}/fondo-oscuro.png", 0o644)
 write("etc/sddm.conf.d/titan.conf", "[Theme]\nCurrent=titan\n")
 
 # 8. Fondos de pantalla
-copy_file(os.path.join(HOME, ".local/share/backgrounds/Cupertino-Light.png"),
+copy_file(os.path.join(SRC, "backgrounds/Cupertino-Light.png"),
           "usr/share/backgrounds/titan/Cupertino-Light.png")
-copy_file(os.path.join(HOME, ".local/share/backgrounds/Cupertino-Dark.png"),
+copy_file(os.path.join(SRC, "backgrounds/Cupertino-Dark.png"),
           "usr/share/backgrounds/titan/Cupertino-Dark.png")
 copy_tree(os.path.join(REPO, "desktop/backgrounds/nasa"), "usr/share/titan/backgrounds/nasa",
           ignore=shutil.ignore_patterns("*.tmp"))
@@ -260,49 +272,17 @@ print("tema sddm y fondos copiados")
 
 # 9. Configuración por defecto para usuarios nuevos (skel de Titan)
 SKEL = "usr/share/titan/skel"
-theme = json.loads(read(os.path.join(HOME, ".config/qt-shell/theme.json")))
-
-
-def _a_home(ruta):
-    try:
-        r = os.path.abspath(str(ruta))
-        base = os.path.abspath(HOME) + os.sep
-        if r.startswith(base):
-            return "@HOME@/" + r[len(base):]
-    except Exception:
-        pass
-    return ruta
-
-
-if theme.get("wallpaper"):
-    theme["wallpaper"] = _a_home(theme["wallpaper"])
-if theme.get("wallpaper_dark"):
-    theme["wallpaper_dark"] = _a_home(theme["wallpaper_dark"])
-write(f"{SKEL}/theme.json", json.dumps(theme, indent=2, ensure_ascii=False) + "\n")
-for name in ("widget.json", "menu.json", "nasa-carousel.json", "modo-claro.json", "modo-oscuro.json", "pinned.json", "launcher.json"):
-    src = os.path.join(HOME, ".config/qt-shell", name)
-    if os.path.isfile(src):
-        write(f"{SKEL}/{name}", read(src))
-if not os.path.isfile(f"{SKEL}/pinned.json"):
+for name in sorted(os.listdir(SKEL_SRC)):
+    if name == "wayfire.ini":
+        continue
+    write(f"{SKEL}/{name}", read(os.path.join(SKEL_SRC, name)))
+if not os.path.isfile(d(f"{SKEL}/pinned.json")):
     write(f"{SKEL}/pinned.json", json.dumps({"pinned": [
         "titan-files", "titan-terminal", "visor-imagenes", "titan-notes",
         "titan-calculator", "titan-store", "titan-control",
     ]}, indent=2) + "\n")
-if not os.path.isfile(f"{SKEL}/launcher.json"):
-    write(f"{SKEL}/launcher.json", json.dumps({"recent": [], "favorites": []}, indent=2) + "\n")
-
-lxqt = read(os.path.join(HOME, ".config/lxqt/lxqt.conf"))
-lxqt = "\n".join(ln for ln in lxqt.splitlines()
-                 if not ln.startswith("__theme_updated__") and not ln.startswith("__userfile__")) + "\n"
-write(f"{SKEL}/lxqt.conf", lxqt)
-
-# Plantilla de wayfire.ini con rutas del sistema
-wf = read(os.path.join(HOME, ".config/wayfire.ini"))
-wf = wf.replace("/home/manel/.local/bin/titan-wayfire-session", "/usr/bin/titan-wayfire-session")
-wf = wf.replace("/home/manel/.local/share/qt-desktop/bin/", "/usr/bin/")
-wf = wf.replace("/home/manel/.local/bin/qt-shell-labwc", "/usr/bin/qt-shell-labwc")
-wf = wf.replace("# Titan · sesión Wayfire (prueba)", "# Titan · sesión Wayfire")
-write("usr/share/titan/wayfire.ini", wf)
+# Plantilla de wayfire.ini (copia de desktop/skel/wayfire.ini)
+write("usr/share/titan/wayfire.ini", read(os.path.join(SKEL_SRC, "wayfire.ini")))
 print("skel y wayfire.ini copiados")
 
 # 10. Sesión de escritorio

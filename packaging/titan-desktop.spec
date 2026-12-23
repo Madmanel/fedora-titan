@@ -1,5 +1,7 @@
 %global __os_install_post %{nil}
 %global debug_package %{nil}
+# Directorio con payload/ (lo pasa release.sh; por defecto, junto al repositorio)
+%{!?titan_build_dir:%global titan_build_dir %{_sourcedir}/../..}
 
 Name:           titan-desktop
 Version:        %{?titan_version}%{!?titan_version:1.0}
@@ -46,7 +48,7 @@ Centro de control, Red, Cortafuegos, Bluetooth y sesión Wayfire con esquinas re
 
 %install
 mkdir -p %{buildroot}
-cp -a /home/manel/Proyectos/fedora-titan-build/payload/. %{buildroot}/
+cp -a %{titan_build_dir}/payload/. %{buildroot}/
 
 %post
 gtk-update-icon-cache -q -t -f /usr/share/icons/hicolor 2>/dev/null || :

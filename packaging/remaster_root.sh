@@ -6,7 +6,7 @@ if [ "${TITAN_ISO_NS:-}" != "1" ]; then
     exec env TITAN_ISO_NS=1 unshare -m --propagation private "$0" "$@"
 fi
 
-W=/home/manel/Proyectos/fedora-titan-build
+W="${TITAN_BUILD_DIR:-$(cd "$(dirname "$0")/../.." && pwd)/fedora-titan-build}"
 R=$W/rootfs
 L=$W/ero-k
 U=$W/ov-upper

@@ -12,7 +12,9 @@ set -euo pipefail
 REPO_DIR=$(cd "$(dirname "$0")/.." && pwd)
 TITAN_GITHUB_USER="${TITAN_GITHUB_USER:-Madmanel}"
 TITAN_GITHUB_REPO="${TITAN_GITHUB_REPO:-fedora-titan}"
-BUILD_DIR="${TITAN_BUILD_DIR:-$HOME/Proyectos/fedora-titan-build}"
+BUILD_DIR="${TITAN_BUILD_DIR:-$(dirname "$REPO_DIR")/fedora-titan-build}"
+export TITAN_BUILD_DIR="$BUILD_DIR"
+RELEASE="${TITAN_RELEASE:-1}"
 DIST="$REPO_DIR/dist"
 NAS_ROOT="${TITAN_NAS_ROOT:-/mnt/nube/Fedora Titan}"
 ISO_NAME="Fedora-Titan-45-x86_64.iso"
@@ -44,9 +46,10 @@ find "$BUILD_DIR/payload" \( -type f -o -type l \) | sed "s|^$BUILD_DIR/payload|
     | sed '/[[:space:]]/s/.*/"&"/' > "$BUILD_DIR/rpmbuild/SOURCES/files.list"
 
 rpmbuild --define "_topdir $BUILD_DIR/rpmbuild" \
-         --define "titan_version $VERSION" --define "titan_release 1" \
+         --define "titan_version $VERSION" --define "titan_release $RELEASE" \
+         --define "titan_build_dir $BUILD_DIR" \
          -bb "$REPO_DIR/packaging/titan-desktop.spec" > "$BUILD_DIR/rpmbuild.log" 2>&1
-RPM=$(ls "$BUILD_DIR"/rpmbuild/RPMS/x86_64/titan-desktop-"$VERSION"-1.fc45.x86_64.rpm)
+RPM=$(ls "$BUILD_DIR"/rpmbuild/RPMS/x86_64/titan-desktop-"$VERSION"-"$RELEASE".fc45.x86_64.rpm)
 echo "    RPM: $RPM"
 
 # 2. Repositorio dnf --------------------------------------------------------
