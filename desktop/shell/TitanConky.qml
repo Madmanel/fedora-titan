@@ -20,6 +20,7 @@ PanelWindow {
     property var st: ({})
     property var clock: null
     property var cfg: ({})
+    signal bellClicked()
     readonly property var defaultMetrics: ["cpu", "ram", "disk", "net", "battery", "temp", "top"]
 
     function val(key, fallback) {
@@ -221,6 +222,104 @@ PanelWindow {
             font.pixelSize: win.intVal("date_size", 17)
             color: win.col("date", "#b9c8e0")
             font.weight: Font.Normal
+        }
+
+        Item {
+            id: notifItem
+            width: body.width
+            height: Math.max(30, notifCol.implicitHeight + 12)
+            visible: win.val("show_notifications", true) !== false
+
+            Rectangle {
+                anchors.fill: parent
+                radius: 12
+                color: notifMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.13) : Qt.rgba(1, 1, 1, 0.0)
+                border.color: notifMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.14) : "transparent"
+                Behavior on color { ColorAnimation { duration: 120 } }
+            }
+            Row {
+                id: notifCol
+                anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; leftMargin: 6; rightMargin: 6 }
+                spacing: 8
+                Item {
+                    width: 28; height: 28
+                    anchors.verticalCenter: parent.verticalCenter
+                    Glyph {
+                        id: bellGlyph
+                        name: Notifs.quiet ? "notifications-disabled-symbolic"
+                              : (Notifs.unread > 0 ? "notification-new-symbolic" : "notifications-symbolic")
+                        tint: (Notifs.unread > 0 && !Notifs.quiet) ? Theme.accent
+                              : win.col("notif", win.col("value", "#ffffff"))
+                        implicitSize: 20
+                        anchors.centerIn: parent
+                    }
+                    Rectangle {
+                        id: badge
+                        visible: Notifs.unread > 0
+                        width: Math.max(16, badgeTxt.implicitWidth + 8)
+                        height: 16
+                        radius: 8
+                        color: Theme.accent
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        anchors.verticalCenter: parent.verticalCenter
+                        anchors.horizontalCenterOffset: 10
+                        anchors.verticalCenterOffset: -8
+                        z: 2
+                        Txt {
+                            id: badgeTxt
+                            anchors.centerIn: parent
+                            text: Notifs.unread > 9 ? "9+" : String(Notifs.unread)
+                            color: "#ffffff"
+                            font.pixelSize: 9
+                            font.weight: Font.Normal
+                        }
+                    }
+                }
+                Column {
+                    spacing: 1
+                    width: parent.width - 44
+                    anchors.verticalCenter: parent.verticalCenter
+                    Txt {
+                        width: parent.width
+                        text: Notifs.unread > 0
+                              ? (Notifs.unread === 1 ? "1 notificación nueva" : Notifs.unread + " notificaciones nuevas")
+                              : "Notificaciones"
+                        font.pixelSize: win.intVal("value_size", 12)
+                        font.weight: Font.Normal
+                        color: (Notifs.unread > 0 && !Notifs.quiet) ? Theme.accent
+                               : win.col("notif", win.col("title", "#ffffff"))
+                        elide: Text.ElideRight
+                    }
+                    Txt {
+                        visible: Notifs.unread > 0 && Notifs.latestTitle.length > 0
+                        width: parent.width
+                        text: Notifs.latestTitle
+                        font.pixelSize: win.intVal("metric_size", 11)
+                        font.weight: Font.Normal
+                        color: win.col("notif_dim", win.col("date", "#ffffff"))
+                        elide: Text.ElideRight
+                    }
+                }
+            }
+            MouseArea {
+                id: notifMouse
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: win.bellClicked()
+            }
+            SequentialAnimation {
+                id: bellShake
+                NumberAnimation { target: bellGlyph; property: "rotation"; from: 0; to: -12; duration: 70 }
+                NumberAnimation { target: bellGlyph; property: "rotation"; from: -12; to: 12; duration: 90 }
+                NumberAnimation { target: bellGlyph; property: "rotation"; from: 12; to: -8; duration: 80 }
+                NumberAnimation { target: bellGlyph; property: "rotation"; from: -8; to: 8; duration: 80 }
+                NumberAnimation { target: bellGlyph; property: "rotation"; from: 8; to: 0; duration: 90 }
+            }
+            Connections {
+                target: Notifs
+                function onUnreadChanged() { if (Notifs.unread > 0) bellShake.restart() }
+            }
         }
 
         Repeater {

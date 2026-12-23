@@ -31,7 +31,7 @@ ShellRoot {
                 launcher.open = !launcher.open
                 if (launcher.open) {
                     quick.overLauncher = false; power.overLauncher = false
-                    quick.open = false; power.open = false; calendar.open = false
+                    quick.open = false; power.open = false; calendar.open = false; notifMenu.open = false
                 }
             }
             onCornerHovered: root.openLauncherFromCorner(modelData)
@@ -44,19 +44,19 @@ ShellRoot {
         visible: !Theme.barVisible
         onHovered: root.openLauncherFromCorner(hotCorner.screen)
     }
-    TitanConky { id: titanConky }
+    TitanConky { id: titanConky; onBellClicked: root.only(notifMenu) }
     Launcher {
         id: launcher
         onQuickRequested: {
             var want = !quick.open
-            power.open = false; calendar.open = false
+            power.open = false; calendar.open = false; notifMenu.open = false
             if (launcher.screen) quick.screen = launcher.screen
             quick.overLauncher = want
             quick.open = want
         }
         onPowerRequested: {
             var want = !power.open
-            quick.open = false; calendar.open = false
+            quick.open = false; calendar.open = false; notifMenu.open = false
             if (launcher.screen) power.screen = launcher.screen
             power.overLauncher = want
             power.open = want
@@ -65,7 +65,8 @@ ShellRoot {
     QuickSettings { id: quick }
     SessionMenu { id: power }
     CalendarMenu { id: calendar }
-    Notifications { covered: calendar.open || quick.open || power.open }
+    NotifsMenu { id: notifMenu }
+    Notifications { covered: calendar.open || quick.open || power.open || notifMenu.open }
     Osd { suppressed: quick.open }
 
 
@@ -74,11 +75,11 @@ ShellRoot {
         if (screen) launcher.screen = screen
         launcher.open = true
         quick.overLauncher = false; power.overLauncher = false
-        quick.open = false; power.open = false; calendar.open = false
+        quick.open = false; power.open = false; calendar.open = false; notifMenu.open = false
     }
 
     function only(menu) {
-        [launcher, quick, power, calendar].forEach(m => { if (m !== menu) m.open = false })
+        [launcher, quick, power, calendar, notifMenu].forEach(m => { if (m !== menu) m.open = false })
         if (menu === quick || menu === launcher || menu === calendar) quick.overLauncher = false
         if (menu === power || menu === launcher || menu === calendar) power.overLauncher = false
         menu.open = !menu.open
@@ -90,6 +91,7 @@ ShellRoot {
         function ajustes(): void { root.only(quick) }
         function sesion(): void { root.only(power) }
         function calendario(): void { root.only(calendar) }
+        function notificaciones(): void { root.only(notifMenu) }
         function brillo(delta: int): void { Backlight.set(Backlight.value + delta / 100) }
     }
 }

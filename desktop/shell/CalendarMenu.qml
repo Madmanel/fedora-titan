@@ -10,7 +10,7 @@ Sheet {
     property int month: today.getMonth()
     cardWidth: 660
     cardHeight: 372
-    onOpened: { today = new Date(); year = today.getFullYear(); month = today.getMonth() }
+    onOpened: { today = new Date(); year = today.getFullYear(); month = today.getMonth(); Notifs.markRead() }
     function step(n) { var d = new Date(year, month + n, 1); year = d.getFullYear(); month = d.getMonth() }
 
     component Btn: Rectangle {

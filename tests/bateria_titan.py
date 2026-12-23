@@ -461,6 +461,20 @@ def test_system():
         ok("gsettings color-scheme sincronizado", esperado)
     else:
         fail("gsettings color-scheme", out.strip() or err.strip())
+    # Campanilla de notificaciones en el widget de escritorio (conky)
+    sh = os.path.join(HOME, ".local/share/qt-desktop/labwc/shell")
+    try:
+        conky = open(os.path.join(sh, "TitanConky.qml"), encoding="utf-8").read()
+        shellq = open(os.path.join(sh, "shell.qml"), encoding="utf-8").read()
+        notifs = open(os.path.join(sh, "Notifs.qml"), encoding="utf-8").read()
+        menuok = os.path.isfile(os.path.join(sh, "NotifsMenu.qml"))
+        if ("bellClicked" in conky and "NotifsMenu" in shellq and "unread" in notifs
+                and "markRead" in notifs and menuok):
+            ok("Campanilla de notificaciones en conky", "interactiva y con centro de notificaciones")
+        else:
+            fail("Campanilla de notificaciones en conky", "faltan piezas QML")
+    except Exception as exc:
+        fail("Campanilla de notificaciones en conky", str(exc))
     # Diálogo de autenticación propio (PolicyKit) con estilo de Titan
     agente = os.path.join(BIN, "titan-polkit-agent")
     sesion = os.path.join(HOME, ".local/bin/titan-wayfire-session")
