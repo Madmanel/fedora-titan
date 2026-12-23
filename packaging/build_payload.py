@@ -80,7 +80,7 @@ ensure_dir(P)
 for name in ("titan-archive", "titan-calculator", "titan-control", "titan-files",
              "titan-images", "titan-monitor", "titan-notes", "titan-pdf",
              "titan-screenshot", "titan-stats", "titan-terminal", "titan-volume",
-             "titan-app-remove", "qt-firewall", "qt-net-tray", "qt-software", "qt-webapp"):
+             "titan-app-remove", "qt-firewall", "qt-net-tray", "qt-webapp"):
     copy_file(os.path.join(QTD, "bin", name), f"usr/bin/{name}", 0o755)
 copy_file(os.path.join(QTD, "bin", "titan_common.py"), f"{PY_SITE}/titan_common.py", 0o644)
 print("apps copiadas")
@@ -211,7 +211,6 @@ EXECS = {
     "titan-volume.desktop": "/usr/bin/titan-volume %U",
     "qt-firewall.desktop": "/usr/bin/qt-firewall",
     "qt-net.desktop": "/usr/bin/qt-net-tray --window",
-    "qt-software.desktop": "/usr/bin/qt-software",
 }
 for fn, execline in EXECS.items():
     src = os.path.join(APPS, fn)
