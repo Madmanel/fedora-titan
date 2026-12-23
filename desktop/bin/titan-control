@@ -816,16 +816,21 @@ class PanelPreview(QFrame):
 class ClickableCard(QFrame):
     clicked = Signal()
 
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, dark=False):
         super().__init__(parent)
         self.setObjectName("titanCard")
         self.setCursor(Qt.PointingHandCursor)
         self.setAttribute(Qt.WA_Hover, True)
         self.setMinimumHeight(94)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
-        self.setStyleSheet(
-            "QFrame#titanCard { background: #ffffff; border: 1px solid #d8e0eb; border-radius: 12px; }"
-            "QFrame#titanCard:hover { border: 1px solid #6aa4ff; background: #f7faff; }")
+        if dark:
+            self.setStyleSheet(
+                "QFrame#titanCard { background: #222633; border: 1px solid #343a4a; border-radius: 12px; }"
+                "QFrame#titanCard:hover { border: 1px solid #4da3ff; background: #272c3b; }")
+        else:
+            self.setStyleSheet(
+                "QFrame#titanCard { background: #ffffff; border: 1px solid #d8e0eb; border-radius: 12px; }"
+                "QFrame#titanCard:hover { border: 1px solid #6aa4ff; background: #f7faff; }")
 
     def mouseReleaseEvent(self, event):
         if event.button() == Qt.LeftButton:
@@ -861,6 +866,52 @@ class AppearanceWindow(QMainWindow):
         self._building = True
         self._searchables = []
 
+        self._dark = is_dark_mode()
+        if self._dark:
+            self._bg, self._card_bg, self._input = "#171922", "#222633", "#1b1e28"
+            self._fg, self._dim, self._muted = "#f2f5fb", "#9aa5b8", "#b3bdd0"
+            self._line, self._hover, self._panel = "#343a4a", "#2c303d", "#222633"
+            self._accent_soft, self._accent_text = "#2c3a52", "#8fc1ff"
+            self._hero_a, self._hero_b, self._hero_line = "#263147", "#1e2433", "#3a4b68"
+        else:
+            self._bg, self._card_bg, self._input = "#f3f5fa", "#ffffff", "#ffffff"
+            self._fg, self._dim, self._muted = "#1d1d1f", "#6f7680", "#85858b"
+            self._line, self._hover, self._panel = "#dce2ec", "#e5ebf4", "#f0f3f8"
+            self._accent_soft, self._accent_text = "#d8e7ff", "#14305a"
+            self._hero_a, self._hero_b, self._hero_line = "#e8f1ff", "#f6f9ff", "#cfe0fa"
+        acc = QColor(self.st.get("accent", "#007aff"))
+        acc_css = acc.name() if acc.isValid() else "#007aff"
+        self.setStyleSheet(
+            f"QMainWindow {{ background: {self._bg}; }}"
+            f"QWidget {{ color: {self._fg}; }}"
+            f"QDialog {{ background: {self._bg}; }}"
+            f"QGroupBox {{ background: {self._card_bg}; border: 1px solid {self._line}; border-radius: 10px;"
+            f" margin-top: 12px; padding: 12px 10px 10px 10px; }}"
+            f"QGroupBox::title {{ subcontrol-origin: margin; subcontrol-position: top left;"
+            f" left: 12px; padding: 0 5px; color: {self._dim}; }}"
+            f"QGroupBox QLabel {{ background: transparent; }}"
+            f"QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox {{ background: {self._input}; color: {self._fg};"
+            f" border: 1px solid {self._line}; border-radius: 8px; padding: 4px 8px; }}"
+            f"QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus {{ border-color: {acc_css}; }}"
+            f"QComboBox QAbstractItemView {{ background: {self._card_bg}; color: {self._fg};"
+            f" selection-background-color: {acc_css}; selection-color: #ffffff; outline: 0; }}"
+            f"QPushButton {{ background: {self._card_bg}; color: {self._fg}; border: 1px solid {self._line};"
+            f" border-radius: 8px; padding: 6px 12px; }}"
+            f"QPushButton:hover {{ border-color: {acc_css}; background: {self._hover}; }}"
+            f"QPushButton:disabled {{ color: {self._dim}; }}"
+            f"QListWidget, QTreeWidget {{ background: {self._card_bg}; border: 1px solid {self._line};"
+            f" border-radius: 10px; color: {self._fg}; }}"
+            f"QTreeWidget {{ alternate-background-color: {self._panel}; }}"
+            f"QScrollArea {{ background: transparent; border: none; }}"
+            f"QScrollArea > QWidget > QWidget {{ background: transparent; }}"
+            f"QTabWidget::pane {{ border: none; }}"
+            f"QTabBar::tab {{ background: transparent; color: {self._dim}; padding: 7px 14px; border: none; }}"
+            f"QTabBar::tab:selected {{ color: {self._fg}; border-bottom: 2px solid {acc_css}; }}"
+            f"QCheckBox {{ color: {self._fg}; spacing: 6px; }}"
+            f"QCheckBox::indicator {{ width: 15px; height: 15px; border-radius: 4px;"
+            f" border: 1px solid {self._line}; background: {self._input}; }}"
+            f"QCheckBox::indicator:checked {{ background: {acc_css}; border-color: {acc_css}; }}")
+
         central = QWidget()
         self.setCentralWidget(central)
         root = QVBoxLayout(central)
@@ -876,7 +927,7 @@ class AppearanceWindow(QMainWindow):
         title.setFont(f)
         titlebox.addWidget(title)
         sub = QLabel("Ajustes del escritorio: apariencia, panel, widget, menú de aplicaciones, ventanas, GTK y sistema.")
-        sub.setStyleSheet("color: #85858b;")
+        sub.setStyleSheet(f"color: {self._muted};")
         titlebox.addWidget(sub)
         header.addLayout(titlebox, 1)
         self.edit_search = QLineEdit()
@@ -896,10 +947,10 @@ class AppearanceWindow(QMainWindow):
         self.nav.setIconSize(QSize(20, 20))
         self.nav.setSpacing(2)
         self.nav.setStyleSheet(
-            "QListWidget { border: none; background: #f0f3f8; border-radius: 12px; padding: 6px; outline: none; }"
-            "QListWidget::item { height: 36px; padding-left: 8px; border-radius: 9px; }"
-            "QListWidget::item:selected { background: #d8e7ff; color: #14305a; }"
-            "QListWidget::item:hover:!selected { background: #e5ebf4; }")
+            f"QListWidget {{ border: none; background: {self._panel}; border-radius: 12px; padding: 6px; outline: none; }}"
+            f"QListWidget::item {{ height: 36px; padding-left: 8px; border-radius: 9px; }}"
+            f"QListWidget::item:selected {{ background: {self._accent_soft}; color: {self._accent_text}; }}"
+            f"QListWidget::item:hover:!selected {{ background: {self._hover}; }}")
         body.addWidget(self.nav)
 
         self.stack = QStackedWidget()
@@ -925,7 +976,7 @@ class AppearanceWindow(QMainWindow):
 
         bottom = QHBoxLayout()
         self.status = QLabel("")
-        self.status.setStyleSheet("color: #85858b;")
+        self.status.setStyleSheet(f"color: {self._muted};")
         bottom.addWidget(self.status, 1)
         self.btn_apply = QPushButton("Aplicar")
         self.btn_apply.setIcon(QIcon.fromTheme("dialog-ok-apply"))
@@ -959,7 +1010,7 @@ class AppearanceWindow(QMainWindow):
         self.nav.setCurrentRow(index)
 
     def _card(self, title, description, icon_name, keywords, action):
-        card = ClickableCard()
+        card = ClickableCard(dark=getattr(self, "_dark", False))
         lay = QHBoxLayout(card)
         lay.setContentsMargins(14, 12, 14, 12)
         lay.setSpacing(12)
@@ -974,7 +1025,7 @@ class AppearanceWindow(QMainWindow):
         f = QFont(); f.setPointSize(12)
         t.setFont(f)
         d = QLabel(description)
-        d.setStyleSheet("color: #6f7680;")
+        d.setStyleSheet(f"color: {self._dim};")
         d.setWordWrap(True)
         col.addWidget(t)
         col.addWidget(d)
@@ -1006,8 +1057,8 @@ class AppearanceWindow(QMainWindow):
         hero = QFrame()
         hero.setObjectName("titanHero")
         hero.setStyleSheet(
-            "QFrame#titanHero { background: qlineargradient(x1:0,y1:0,x2:1,y2:1, stop:0 #e8f1ff, stop:1 #f6f9ff);"
-            " border: 1px solid #cfe0fa; border-radius: 14px; }")
+            f"QFrame#titanHero {{ background: qlineargradient(x1:0,y1:0,x2:1,y2:1, stop:0 {self._hero_a}, stop:1 {self._hero_b});"
+            f" border: 1px solid {self._hero_line}; border-radius: 14px; }}")
         hl = QVBoxLayout(hero)
         hl.setContentsMargins(18, 14, 18, 14)
         hl.setSpacing(3)
@@ -1019,7 +1070,7 @@ class AppearanceWindow(QMainWindow):
         except Exception:
             user = os.environ.get("USER", "")
         h2 = QLabel(f"Hola, {user} · {platform.node()} · Fedora Linux + Wayfire + Quickshell")
-        h2.setStyleSheet("color: #5f6b7c;")
+        h2.setStyleSheet(f"color: {self._dim};")
         hl.addWidget(h1)
         hl.addWidget(h2)
         lay.addWidget(hero)
@@ -1057,12 +1108,30 @@ class AppearanceWindow(QMainWindow):
         agrid.setSpacing(10)
         self._grid_apps = agrid
         apps = [
-            ("Calculadora", "Calculadora rápida con teclado y operaciones básicas.", "titan-calculator",
-             ["calculadora", "cuentas", "matematicas"], os.path.join(HOME, ".local/share/qt-desktop/bin/titan-calculator")),
-            ("Bloc de notas", "Editor de texto sencillo con abrir, guardar y pestañas de edición.", "titan-notes",
+            ("Archivos", "Explorador con miniaturas, pestañas, USB y compresión.", "titan-files",
+             ["archivos", "explorador", "carpetas", "usb"], os.path.join(HOME, ".local/share/qt-desktop/bin/titan-files")),
+            ("Terminal", "Terminal con pestañas, búsqueda y preferencias.", "titan-terminal",
+             ["terminal", "consola", "shell"], os.path.join(HOME, ".local/share/qt-desktop/bin/titan-terminal")),
+            ("Tienda", "Aplicaciones Flatpak/RPM y paquetes del sistema.", "titan-store",
+             ["tienda", "software", "instalar", "flatpak", "rpm", "paquetes"], os.path.join(HOME, ".local/bin/lxstore")),
+            ("Calculadora", "Calculadora básica y científica con historial.", "titan-calculator",
+             ["calculadora", "cuentas", "matematicas", "cientifica"], os.path.join(HOME, ".local/share/qt-desktop/bin/titan-calculator")),
+            ("Bloc de notas", "Editor de texto con abrir, guardar y deshacer.", "titan-notes",
              ["notas", "bloc", "editor", "texto", "apuntes"], os.path.join(HOME, ".local/share/qt-desktop/bin/titan-notes")),
-            ("Tienda", "Instalar, quitar y actualizar aplicaciones Flatpak y RPM.", "titan-store",
-             ["tienda", "software", "instalar", "flatpak", "rpm"], os.path.join(HOME, ".local/bin/lxstore")),
+            ("Visor de imágenes", "Imágenes con zoom y tema claro/oscuro.", "titan-images",
+             ["imagenes", "visor", "fotos"], os.path.join(HOME, ".local/share/qt-desktop/bin/titan-images")),
+            ("Visor de PDF", "PDF con índice, búsqueda, miniaturas e impresión.", "titan-pdf",
+             ["pdf", "visor", "documentos"], os.path.join(HOME, ".local/share/qt-desktop/bin/titan-pdf")),
+            ("Monitor de procesos", "Procesos, árbol, recursos y acciones.", "titan-monitor",
+             ["monitor", "procesos", "recursos", "cpu", "ram"], os.path.join(HOME, ".local/share/qt-desktop/bin/titan-monitor")),
+            ("Red", "Wi-Fi, bandas 2,4/5/6 GHz y conexiones guardadas.", "qt-net",
+             ["red", "wifi", "internet", "ethernet", "vpn"], os.path.join(HOME, ".local/share/qt-desktop/bin/qt-net-tray")),
+            ("Cortafuegos", "Zonas, servicios, puertos y modo pánico.", "qt-firewall",
+             ["cortafuegos", "firewall", "firewalld", "red"], os.path.join(HOME, ".local/share/qt-desktop/bin/qt-firewall")),
+            ("Sonido", "Salida, entrada, aplicaciones y perfiles de audio.", "titan-volume",
+             ["sonido", "audio", "volumen", "microfono"], os.path.join(HOME, ".local/share/qt-desktop/bin/titan-volume")),
+            ("Captura de pantalla", "Capturas de pantalla y región.", "titan-screenshot",
+             ["captura", "pantalla", "screenshot"], os.path.join(HOME, ".local/share/qt-desktop/bin/titan-screenshot")),
         ]
         for i, (name, desc, icon, keys, exe) in enumerate(apps):
             card = self._card(name, desc, icon, keys, lambda e=exe: self._launch(e))
@@ -1071,7 +1140,7 @@ class AppearanceWindow(QMainWindow):
 
         self.lbl_no_results = QLabel("No hay ajustes que coincidan con la búsqueda.")
         self.lbl_no_results.setAlignment(Qt.AlignCenter)
-        self.lbl_no_results.setStyleSheet("color: #85858b; padding: 24px;")
+        self.lbl_no_results.setStyleSheet(f"color: {self._muted}; padding: 24px;")
         self.lbl_no_results.setVisible(False)
         lay.addWidget(self.lbl_no_results)
         lay.addStretch(1)
@@ -1148,8 +1217,8 @@ class AppearanceWindow(QMainWindow):
         hero = QFrame()
         hero.setObjectName("titanHero")
         hero.setStyleSheet(
-            "QFrame#titanHero { background: qlineargradient(x1:0,y1:0,x2:1,y2:1, stop:0 #eef2ff, stop:1 #f7f9ff);"
-            " border: 1px solid #d5dcf5; border-radius: 14px; }")
+            f"QFrame#titanHero {{ background: qlineargradient(x1:0,y1:0,x2:1,y2:1, stop:0 {self._hero_a}, stop:1 {self._hero_b});"
+            f" border: 1px solid {self._hero_line}; border-radius: 14px; }}")
         hl = QHBoxLayout(hero)
         hl.setContentsMargins(18, 16, 18, 16)
         ic = QLabel()
@@ -1159,8 +1228,8 @@ class AppearanceWindow(QMainWindow):
         t = QLabel("Titan")
         f = QFont(); f.setPointSize(18)
         t.setFont(f)
-        st = QLabel("Escritorio Qt personalizado sobre Fedora Linux · labwc + Quickshell")
-        st.setStyleSheet("color: #5f6b7c;")
+        st = QLabel("Escritorio Qt personalizado sobre Fedora Linux · Wayfire + Quickshell")
+        st.setStyleSheet(f"color: {self._dim};")
         col.addWidget(t); col.addWidget(st)
         hl.addLayout(col, 1)
         lay.addWidget(hero)
@@ -1175,7 +1244,7 @@ class AppearanceWindow(QMainWindow):
             ("Arquitectura:", platform.machine()),
             ("Procesador:", cpu or "Desconocido"),
             ("Memoria:", mem or "Desconocida"),
-            ("Escritorio:", "Titan (labwc + Quickshell)"),
+            ("Escritorio:", "Titan (Wayfire + Quickshell)"),
             ("Qt / PySide6:", f"Qt 6 · PySide6 {PySide6.__version__} (Python {platform.python_version()})"),
             ("Modo de color:", "Oscuro" if is_dark_mode() else "Claro"),
         ]
@@ -1188,10 +1257,18 @@ class AppearanceWindow(QMainWindow):
         box2 = QGroupBox("Aplicaciones propias")
         v = QVBoxLayout(box2)
         own = [
-            ("Centro de control", "Ajustes del escritorio, panel, menú y sistema."),
-            ("Calculadora", "Calculadora básica con soporte de teclado."),
+            ("Centro de control", "Ajustes del escritorio, panel, menú, ventanas y sistema."),
+            ("Archivos", "Explorador de archivos con miniaturas, pestañas, USB y compresión."),
+            ("Tienda", "Aplicaciones Flatpak/RPM y herramienta avanzada de paquetes del sistema."),
+            ("Terminal", "Emulador de terminal con pestañas, búsqueda y preferencias."),
+            ("Calculadora", "Calculadora básica y científica con historial y memoria."),
             ("Bloc de notas", "Editor de texto rápido con abrir y guardar."),
-            ("Tienda LXQt", "Instalación y actualización de aplicaciones Flatpak y RPM."),
+            ("Visor de imágenes y Visor de PDF", "Visores con tema claro/oscuro, miniaturas y búsqueda."),
+            ("Monitor de procesos", "Procesos, árbol, recursos y acciones con menú contextual."),
+            ("Red", "Wi-Fi con bandas 2,4/5/6 GHz, conexiones guardadas y detalles."),
+            ("Cortafuegos", "Zonas, servicios, puertos y modo pánico de firewalld."),
+            ("Sonido", "Salida, entrada, aplicaciones y perfiles de PipeWire."),
+            ("Captura de pantalla", "Capturas de pantalla y región."),
         ]
         for n, d in own:
             row = QHBoxLayout()
@@ -1241,7 +1318,7 @@ class AppearanceWindow(QMainWindow):
         form.addRow("Estilo de widgets Qt:", self.cmb_qt_theme)
         note_qt = QLabel("Wayfire solo dibuja el marco y la barra de título de las ventanas (se ajustan en «Ventanas»). "
                          "Esto cambia el aspecto interior de las apps Qt: botones, menús, textos, selección e iconos.")
-        note_qt.setStyleSheet("color: #85858b;")
+        note_qt.setStyleSheet(f"color: {self._muted};")
         note_qt.setWordWrap(True)
         form.addRow("", note_qt)
         lay.addWidget(box)
@@ -1281,7 +1358,7 @@ class AppearanceWindow(QMainWindow):
 
         self.wp_preview = QLabel()
         self.wp_preview.setFixedSize(240, 135)
-        self.wp_preview.setStyleSheet("border: 1px solid #c9d2df; border-radius: 8px; background: #eef2f7;")
+        self.wp_preview.setStyleSheet(f"border: 1px solid {self._line}; border-radius: 8px; background: {self._panel};")
         self.wp_preview.setAlignment(Qt.AlignCenter)
         self.update_wallpaper_preview(self.st["wallpaper"])
         form2.addRow("", self.wp_preview)
@@ -1375,7 +1452,7 @@ class AppearanceWindow(QMainWindow):
         form3.addRow("", self.chk_panel_seconds)
         note = QLabel("Los cambios se aplican al instante al pulsar «Aplicar».\n"
                       "Para fijar accesos directos, usa la chincheta del menú de aplicaciones.")
-        note.setStyleSheet("color: #85858b;")
+        note.setStyleSheet(f"color: {self._muted};")
         note.setWordWrap(True)
         form3.addRow("", note)
         lay.addWidget(box3)
@@ -1652,7 +1729,7 @@ class AppearanceWindow(QMainWindow):
 
         note = QLabel("Los cambios se aplican en vivo al pulsar «Aplicar».\n"
                       "Marca o desmarca métricas y usa Subir/Bajar para cambiar su orden.")
-        note.setStyleSheet("color: #85858b;")
+        note.setStyleSheet(f"color: {self._muted};")
         note.setWordWrap(True)
         lay.addWidget(note)
         lay.addStretch(1)
@@ -1691,7 +1768,7 @@ class AppearanceWindow(QMainWindow):
         v.addLayout(searchrow)
 
         self.lbl_menu_count = QLabel("")
-        self.lbl_menu_count.setStyleSheet("color: #85858b;")
+        self.lbl_menu_count.setStyleSheet(f"color: {self._muted};")
         v.addWidget(self.lbl_menu_count)
 
         self.menu_list = QTreeWidget()
@@ -1736,7 +1813,7 @@ class AppearanceWindow(QMainWindow):
         note = QLabel("Selecciona una aplicación y elige su categoría de destino para moverla.\n"
                       "Puedes crear categorías nuevas, quitar categorías (sus apps pasan a «Otras») y marcar o desmarcar elementos.\n"
                       "Los cambios se aplican al pulsar «Aplicar».")
-        note.setStyleSheet("color: #85858b;")
+        note.setStyleSheet(f"color: {self._muted};")
         note.setWordWrap(True)
         v.addWidget(note)
         lay.addWidget(box, 1)
@@ -1923,7 +2000,7 @@ class AppearanceWindow(QMainWindow):
         lay.setSpacing(10)
         head = QLabel("Ventanas y decoración (Wayfire): todo lo relativo a las ventanas está aquí. "
                       "Se guarda en ~/.config/wayfire.ini y Wayfire lo aplica al momento.")
-        head.setStyleSheet("color: #6f7680;")
+        head.setStyleSheet(f"color: {self._dim};")
         head.setWordWrap(True)
         lay.addWidget(head)
 
@@ -2226,7 +2303,7 @@ class AppearanceWindow(QMainWindow):
                       "Las apps GTK modernas (libadwaita, como Nautilus) dibujan su propia cabecera y no usan el marco de Wayfire; "
                       "las demás ventanas (Qt, X11, etc.) sí llevan la decoración de Wayfire.\n"
                       "Los cambios se aplican al reiniciar cada app GTK.")
-        note.setStyleSheet("color: #85858b;")
+        note.setStyleSheet(f"color: {self._muted};")
         note.setWordWrap(True)
         form.addRow("", note)
         lay.addWidget(box)
