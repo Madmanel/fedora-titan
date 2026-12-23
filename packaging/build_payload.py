@@ -87,6 +87,8 @@ for name in ("titan-archive", "titan-calculator", "titan-control", "titan-files"
              "titan-app-remove", "titan-polkit-agent", "titan-gtk-theme", "qt-firewall", "qt-net-tray", "qt-webapp"):
     copy_file(os.path.join(SRC, "bin", name), f"usr/bin/{name}", 0o755)
 copy_file(os.path.join(SRC, "bin", "titan_common.py"), f"{PY_SITE}/titan_common.py", 0o644)
+copy_file(os.path.join(SRC, "bin", "titan_cuentas.py"), f"{PY_SITE}/titan_cuentas.py", 0o644)
+copy_file(os.path.join(SRC, "bin", "titan_cuentas_ui.py"), f"{PY_SITE}/titan_cuentas_ui.py", 0o644)
 print("apps copiadas")
 
 # 2. Parches de titan-control

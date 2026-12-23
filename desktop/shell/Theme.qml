@@ -30,6 +30,8 @@ Singleton {
     readonly property int radius: 16
     readonly property int fast: 160
     // Configuración de la barra superior (la escribe «Apariencia y escritorio»)
+    // Transparencia del fondo del menú de aplicaciones (0-60 %), desde el Centro de control
+    readonly property int launcherTransparency: Math.max(0, Math.min(60, Number(val("launcher_transparency", 20)) || 0))
     readonly property bool barVisible: false   // Titan no tiene barra: el menú se abre con la línea superior o Super
     readonly property int topInset: barVisible ? barHeight : 0
     readonly property string panelPosition: String(pick("panel_position", "top"))

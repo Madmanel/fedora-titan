@@ -14,7 +14,7 @@ Sheet {
     signal quickRequested()
     signal powerRequested()
     // Algo de transparencia: deja intuir el escritorio sin perder legibilidad
-    cardAlpha: Theme.dark ? 0.82 : 0.78
+    cardAlpha: 1 - Theme.launcherTransparency / 100
     cardWidth: launcherW
     cardHeight: launcherH
 

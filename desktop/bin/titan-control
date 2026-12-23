@@ -386,6 +386,7 @@ def load_state():
         "panel_position": "top", "panel_height": 38, "panel_icon_size": 18,
         "panel_show_labels": True, "panel_clock_date": True, "panel_clock_seconds": False,
         "panel_opacity": 90,
+        "launcher_transparency": 20,
         "carousel": True,
     }
     cp = read_ini(LXQT_CONF)
@@ -419,7 +420,7 @@ def load_state():
             if k in th and th[k]:
                 st[k] = th[k]
         for k in ("panel_visible", "panel_position", "panel_height", "panel_icon_size",
-                  "panel_show_labels", "panel_clock_date", "panel_clock_seconds"):
+                  "panel_show_labels", "panel_clock_date", "panel_clock_seconds", "launcher_transparency"):
             if k in th and th[k] is not None:
                 st[k] = th[k]
     except Exception:
@@ -569,6 +570,7 @@ def apply_shell(st):
         "panel_show_labels": bool(st.get("panel_show_labels", True)),
         "panel_clock_date": bool(st.get("panel_clock_date", True)),
         "panel_clock_seconds": bool(st.get("panel_clock_seconds", False)),
+        "launcher_transparency": max(0, min(60, int(st.get("launcher_transparency", 20)))),
         "wallpaper": st["wallpaper"],
     })
     os.makedirs(os.path.dirname(SHELL_THEME), exist_ok=True)
@@ -1037,6 +1039,7 @@ PAGE_SUBTITLES = {
     "Energía y batería": "Batería, alimentación y rendimiento.",
     "Impresoras": "Estado de CUPS e impresoras configuradas.",
     "Bluetooth": "Adaptador y dispositivos emparejados.",
+    "Cuentas": "Cuentas en línea para el correo, el calendario, los contactos y los archivos.",
     "Sistema": "Información del equipo y aplicaciones de Titan.",
 }
 
@@ -1276,6 +1279,7 @@ class AppearanceWindow(QMainWindow):
             ("Energía y batería", "preferences-system-power", self.build_tab_power()),
             ("Impresoras", "printer", self.build_tab_printers()),
             ("Bluetooth", "bluetooth", self.build_tab_bluetooth()),
+            ("Cuentas", "goa-panel", self.build_tab_accounts()),
             ("Sistema", "computer", self.build_page_system()),
         ]
         self._page_heads = []
@@ -1446,8 +1450,11 @@ class AppearanceWindow(QMainWindow):
              ["impresora", "impresoras", "cups", "imprimir"], 7),
             ("Bluetooth", "Activar Bluetooth, visibilidad y dispositivos emparejados.", "bluetooth",
              ["bluetooth", "dispositivos", "emparejar", "auriculares"], 8),
+            ("Cuentas", "Google, Microsoft y otras cuentas de correo, calendario, contactos y archivos.", "goa-panel",
+             ["cuentas", "google", "gmail", "microsoft", "outlook", "hotmail", "correo", "imap", "calendario",
+              "contactos", "onedrive"], 9),
             ("Sistema", "Información del equipo, del escritorio y versiones.", "computer",
-             ["sistema", "informacion", "acerca", "version", "kernel", "equipo"], 9),
+             ["sistema", "informacion", "acerca", "version", "kernel", "equipo"], 10),
         ]
         self._grid_settings = grid
         for i, (name, desc, icon, keys, page) in enumerate(modules):
@@ -2107,6 +2114,26 @@ class AppearanceWindow(QMainWindow):
         lay = QVBoxLayout(w)
         lay.setContentsMargins(14, 14, 14, 14)
         lay.setSpacing(10)
+
+        box_look = QGroupBox("Aspecto del menú")
+        fl = QFormLayout(box_look)
+        row = QHBoxLayout()
+        self.slider_launcher_tr = QSlider(Qt.Horizontal)
+        self.slider_launcher_tr.setRange(0, 60)
+        self.slider_launcher_tr.setValue(int(self.st.get("launcher_transparency", 20)))
+        lbl_tr = QLabel()
+        lbl_tr.setMinimumWidth(44)
+        upd = lambda v: lbl_tr.setText("Opaco" if v == 0 else f"{v} %")  # noqa: E731
+        upd(self.slider_launcher_tr.value())
+        self.slider_launcher_tr.valueChanged.connect(upd)
+        row.addWidget(self.slider_launcher_tr, 1)
+        row.addWidget(lbl_tr)
+        fl.addRow("Transparencia:", row)
+        note_tr = QLabel("Solo el fondo del menú: el texto y los iconos se ven siempre nítidos.")
+        note_tr.setObjectName("muted")
+        note_tr.setWordWrap(True)
+        fl.addRow("", note_tr)
+        lay.addWidget(box_look)
 
         box = QGroupBox("Árbol de categorías y aplicaciones")
         v = QVBoxLayout(box)
@@ -3129,6 +3156,22 @@ class AppearanceWindow(QMainWindow):
         self._btn_cups.setEnabled(bool(info["cups"]))
 
     # ------------------------------------------------------ bluetooth
+    def build_tab_accounts(self):
+        try:
+            from titan_cuentas_ui import PaginaCuentas
+            return PaginaCuentas({"card": self._card_bg, "line": self._line, "hover": self._hover,
+                                  "accent": self._accent, "muted": self._muted})
+        except Exception as e:   # sin python3-gobject o sin el servicio de cuentas
+            w = QWidget()
+            lay = QVBoxLayout(w)
+            lay.setContentsMargins(14, 14, 14, 14)
+            lbl = QLabel(f"Las cuentas en línea no están disponibles: {e}")
+            lbl.setObjectName("muted")
+            lbl.setWordWrap(True)
+            lay.addWidget(lbl)
+            lay.addStretch(1)
+            return w
+
     def build_tab_bluetooth(self):
         w = QWidget()
         lay = QVBoxLayout(w)
@@ -3289,6 +3332,7 @@ class AppearanceWindow(QMainWindow):
         st["carousel"] = bool(self.chk_carousel.isChecked())
         self._sync_title_colors_from_wf_widgets()
         st["panel_visible"] = False   # Titan no tiene barra
+        st["launcher_transparency"] = int(self.slider_launcher_tr.value())
         st["panel_position"] = self.cmb_panel_pos.currentData()
         st["panel_height"] = int(self.spin_panel_height.value())
         st["panel_icon_size"] = int(self.spin_panel_icon.value())
