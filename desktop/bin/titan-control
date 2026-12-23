@@ -1471,45 +1471,8 @@ class AppearanceWindow(QMainWindow):
         lay.addLayout(grid)
         self._home_settings_count = len(self._searchables)
 
-        self._home_apps_title = self._section_title("Aplicaciones incluidas")
-        lay.addWidget(self._home_apps_title)
-        agrid = QGridLayout()
-        agrid.setSpacing(10)
-        self._grid_apps = agrid
-        apps = [
-            ("Archivos", "Explorador con miniaturas, pestañas, USB y compresión.", "titan-files",
-             ["archivos", "explorador", "carpetas", "usb"], "titan-files"),
-            ("Terminal", "Terminal con pestañas, búsqueda y preferencias.", "titan-terminal",
-             ["terminal", "consola", "shell"], "titan-terminal"),
-            ("Tienda", "Aplicaciones Flatpak/RPM y paquetes del sistema.", "titan-store",
-             ["tienda", "software", "instalar", "flatpak", "rpm", "paquetes"], "lxstore"),
-            ("Calculadora", "Calculadora básica y científica con historial.", "titan-calculator",
-             ["calculadora", "cuentas", "matematicas", "cientifica"], "titan-calculator"),
-            ("Bloc de notas", "Editor de texto con abrir, guardar y deshacer.", "titan-notes",
-             ["notas", "bloc", "editor", "texto", "apuntes"], "titan-notes"),
-            ("Visor de imágenes", "Imágenes con zoom y tema claro/oscuro.", "visor-imagenes",
-             ["imagenes", "visor", "fotos"], "/usr/libexec/visor-imagenes"),
-            ("Visor de PDF", "PDF con índice, búsqueda, miniaturas e impresión.", "titan-pdf",
-             ["pdf", "visor", "documentos"], "titan-pdf"),
-            ("Monitor de procesos", "Procesos, árbol, recursos y acciones.", "titan-monitor",
-             ["monitor", "procesos", "recursos", "cpu", "ram"], "titan-monitor"),
-            ("Red", "Wi-Fi, bandas 2,4/5/6 GHz y conexiones guardadas.", "qt-net",
-             ["red", "wifi", "internet", "ethernet", "vpn"], "qt-net-tray"),
-            ("Cortafuegos", "Zonas, servicios, puertos y modo pánico.", "qt-firewall",
-             ["cortafuegos", "firewall", "firewalld", "red"], "qt-firewall"),
-            ("Sonido", "Salida, entrada, aplicaciones y perfiles de audio.", "titan-volume",
-             ["sonido", "audio", "volumen", "microfono"], "titan-volume"),
-            ("Captura de pantalla", "Capturas de pantalla y región.", "titan-screenshot",
-             ["captura", "pantalla", "screenshot"], "titan-screenshot"),
-            ("Bluetooth", "Emparejar, conectar y administrar dispositivos Bluetooth.", "bluetooth",
-             ["bluetooth", "dispositivos", "auriculares", "emparejar"], "titan-bluetooth"),
-        ]
-        # Solo las que están instaladas (las de la suite van en paquetes aparte)
-        apps = [a for a in apps if self._resolve_exe(a[4])]
-        for i, (name, desc, icon, keys, exe) in enumerate(apps):
-            card = self._card(name, desc, icon, keys, lambda e=exe: self._launch(e))
-            agrid.addWidget(card, i // 2, i % 2)
-        lay.addLayout(agrid)
+        # (las aplicaciones se abren desde el menú: aquí solo hay ajustes)
+        self._home_apps_title = None
 
         self.lbl_no_results = QLabel("No hay ajustes que coincidan con la búsqueda.")
         self.lbl_no_results.setAlignment(Qt.AlignCenter)
@@ -1554,7 +1517,8 @@ class AppearanceWindow(QMainWindow):
             settings_any = any(vis for w, _ in self._searchables[:n_settings] for vis in [not w.isHidden()])
             apps_any = any(vis for w, _ in self._searchables[n_settings:] for vis in [not w.isHidden()])
             self._home_settings_title.setVisible((not q) or settings_any)
-            self._home_apps_title.setVisible((not q) or apps_any)
+            if self._home_apps_title is not None:
+                self._home_apps_title.setVisible((not q) or apps_any)
         if q and self.stack.currentIndex() != 0:
             self.nav.blockSignals(True)
             self.nav.setCurrentRow(0)

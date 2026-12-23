@@ -9,7 +9,7 @@ from PySide6.QtCore import QSize, Qt, QTimer
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QDialog, QFormLayout, QFrame, QGroupBox, QHBoxLayout, QLabel, QLineEdit,
-    QMessageBox, QPushButton, QSizePolicy, QStackedWidget, QVBoxLayout, QWidget,
+    QMessageBox, QPushButton, QScrollArea, QSizePolicy, QStackedWidget, QVBoxLayout, QWidget,
 )
 
 import titan_cuentas as tc
@@ -222,21 +222,59 @@ class DialogoAlta(QDialog):
         t = QLabel("¿Qué cuenta quieres añadir?")
         t.setStyleSheet("font-size: 16px; font-weight: 600;")
         v.addWidget(t)
-        v.addWidget(self._tarjeta("goa-account-google", "Google",
-                                  "Gmail, Google Calendar y contactos.", lambda: self.oauth("google")))
-        v.addWidget(self._tarjeta("goa-account-microsoft", "Microsoft",
-                                  "Outlook, Hotmail y Microsoft 365: correo, calendario, contactos y OneDrive.",
-                                  lambda: self.oauth("ms_graph")))
-        v.addWidget(self._tarjeta("mail-send", "Otra cuenta de correo",
-                                  "Cualquier proveedor con IMAP y SMTP.", lambda: self.pila.setCurrentIndex(2)))
-        v.addStretch(1)
+        self.buscar = QLineEdit()
+        self.buscar.setPlaceholderText("Buscar proveedor…")
+        self.buscar.setClearButtonEnabled(True)
+        self.buscar.textChanged.connect(self._filtrar)
+        v.addWidget(self.buscar)
+        cont = QWidget()
+        self.lista_prov = QVBoxLayout(cont)
+        self.lista_prov.setContentsMargins(0, 0, 4, 0)
+        self.lista_prov.setSpacing(8)
+        self._tarjetas = []      # (widget, texto para buscar)
+
+        def seccion(texto):
+            l = QLabel(texto)
+            l.setStyleSheet("font-weight: 600; margin-top: 6px;")
+            self.lista_prov.addWidget(l)
+            self._tarjetas.append((l, None))
+
+        def tarjeta(icono, titulo, texto, accion, claves=""):
+            b = self._tarjeta(icono, titulo, texto, accion)
+            self.lista_prov.addWidget(b)
+            self._tarjetas.append((b, f"{titulo} {texto} {claves}".lower()))
+
+        seccion("Correo, calendario, contactos y archivos")
+        tarjeta("goa-account-google", "Google", "Gmail, Google Calendar y contactos.",
+                lambda: self.oauth("google"), "gmail")
+        tarjeta("goa-account-microsoft", "Microsoft",
+                "Outlook, Hotmail y Microsoft 365, con OneDrive.",
+                lambda: self.oauth("ms_graph"), "outlook hotmail live office onedrive")
+        seccion("Correo")
+        for pr in tc.CORREO_PRESETS:
+            tarjeta(pr[2], pr[1], pr[3], lambda _=False, pr=pr: self._abrir_imap(pr), pr[0])
+        tarjeta("mail-send", "Otra cuenta de correo", "Cualquier proveedor con IMAP y SMTP.",
+                lambda: self._abrir_imap(None), "imap smtp")
+        self.lista_prov.addStretch(1)
+        sc = QScrollArea()
+        sc.setWidgetResizable(True)
+        sc.setFrameShape(QFrame.NoFrame)
+        sc.setWidget(cont)
+        sc.setMinimumHeight(380)
+        v.addWidget(sc, 1)
         fila = QHBoxLayout()
-        fila.addStretch(1)
+        fila.addWidget(_muted("Netflix, HBO, Amazon y similares no ofrecen cuentas para el escritorio: "
+                              "se usan desde el navegador."), 1)
         b = QPushButton("Cancelar")
         b.clicked.connect(self.reject)
-        fila.addWidget(b)
+        fila.addWidget(b, 0, Qt.AlignBottom)
         v.addLayout(fila)
         return w
+
+    def _filtrar(self, texto):
+        q = texto.strip().lower()
+        for wdg, clave in self._tarjetas:
+            wdg.setVisible(not q if clave is None else (not q or q in clave))
 
     # ----------------------------------------------------------- Google / Microsoft
     def _pagina_espera(self):
@@ -329,9 +367,14 @@ class DialogoAlta(QDialog):
         v = QVBoxLayout(w)
         v.setContentsMargins(0, 0, 0, 0)
         v.setSpacing(10)
-        t = QLabel("Otra cuenta de correo")
-        t.setStyleSheet("font-size: 16px; font-weight: 600;")
-        v.addWidget(t)
+        self.i_titulo = QLabel("Otra cuenta de correo")
+        self.i_titulo.setStyleSheet("font-size: 16px; font-weight: 600;")
+        v.addWidget(self.i_titulo)
+        self.i_nota = QLabel("")
+        self.i_nota.setWordWrap(True)
+        self.i_nota.setStyleSheet(f"background: {self.c['hover']}; border-radius: 8px; padding: 8px 10px;")
+        v.addWidget(self.i_nota)
+        self._aceptar_ssl = False
         f = QFormLayout()
         f.setSpacing(8)
         self.i_nombre = QLineEdit()
@@ -389,6 +432,31 @@ class DialogoAlta(QDialog):
         v.addLayout(fila)
         return w
 
+    def _abrir_imap(self, pr):
+        """Prepara el formulario: con los servidores del proveedor elegido, o vacío."""
+        for campo in (self.i_imap, self.i_smtp, self.i_imap_user, self.i_smtp_user):
+            campo.clear()
+            campo.setModified(False)
+        self.i_estado.clear()
+        if pr is None:
+            self.i_titulo.setText("Otra cuenta de correo")
+            self.i_nota.hide()
+            self._aceptar_ssl = False
+        else:
+            _id, nombre, _ic, _d, imap, iseg, smtp, sseg, nota, ssl_propio = pr
+            self.i_titulo.setText(nombre)
+            self.i_imap.setText(imap)
+            self.i_smtp.setText(smtp)
+            for campo in (self.i_imap, self.i_smtp):
+                campo.setModified(True)          # que no los cambie la sugerencia por dominio
+            self.i_imap_seg.setCurrentIndex(self.i_imap_seg.findData(iseg))
+            self.i_smtp_seg.setCurrentIndex(self.i_smtp_seg.findData(sseg))
+            self.i_nota.setText(nota)
+            self.i_nota.setVisible(bool(nota))
+            self._aceptar_ssl = ssl_propio
+        self.pila.setCurrentIndex(2)
+        self.i_correo.setFocus()
+
     def _sugerir(self, correo):
         dom = correo.split("@", 1)[1] if "@" in correo else ""
         for campo, val in ((self.i_imap, f"imap.{dom}" if dom else ""), (self.i_smtp, f"smtp.{dom}" if dom else ""),
@@ -401,7 +469,7 @@ class DialogoAlta(QDialog):
              "pass": self.i_pass.text(), "imap": self.i_imap.text().strip(),
              "imap_user": self.i_imap_user.text().strip(), "imap_seg": self.i_imap_seg.currentData(),
              "smtp": self.i_smtp.text().strip(), "smtp_user": self.i_smtp_user.text().strip(),
-             "smtp_seg": self.i_smtp_seg.currentData()}
+             "smtp_seg": self.i_smtp_seg.currentData(), "ssl_propio": self._aceptar_ssl}
         if "@" not in d["correo"] or not d["imap"] or not d["smtp"] or not d["pass"]:
             self._estado("Rellena el correo, la contraseña y los dos servidores.", True)
             return
@@ -423,7 +491,8 @@ class DialogoAlta(QDialog):
 
     def _imap_probar(self, d):
         try:
-            ctx = ssl.create_default_context()
+            # Proton Mail Bridge usa un certificado propio en 127.0.0.1
+            ctx = ssl._create_unverified_context() if d["ssl_propio"] else ssl.create_default_context()
             h, p = self._host_port(d["imap"], 993 if d["imap_seg"] == "ssl" else 143)
             m = imaplib.IMAP4_SSL(h, p, ssl_context=ctx, timeout=15) if d["imap_seg"] == "ssl" \
                 else imaplib.IMAP4(h, p, timeout=15)
@@ -457,7 +526,7 @@ class DialogoAlta(QDialog):
             return
         try:
             tc.alta_imap(d["nombre"] or d["correo"], d["correo"], d["imap"], d["imap_user"], d["pass"],
-                         d["smtp"], d["smtp_user"], d["pass"], d["imap_seg"], d["smtp_seg"])
+                         d["smtp"], d["smtp_user"], d["pass"], d["imap_seg"], d["smtp_seg"], d["ssl_propio"])
         except tc.ErrorCuentas as e:
             self._estado(str(e), True)
             return

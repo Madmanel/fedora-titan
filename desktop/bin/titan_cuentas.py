@@ -88,6 +88,41 @@ ICONOS_PROVEEDOR = {"google": "goa-account-google", "ms_graph": "goa-account-mic
                     "owncloud": "goa-account-owncloud", "webdav": "folder-remote"}
 
 
+# Proveedores de correo con IMAP/SMTP ya configurados: (id, nombre, icono, descripción,
+#  imap, seguridad imap, smtp, seguridad smtp, nota, aceptar certificado propio)
+CORREO_PRESETS = [
+    ("icloud", "iCloud Mail", "mail-send", "Correo de Apple (@icloud.com, @me.com).",
+     "imap.mail.me.com:993", "ssl", "smtp.mail.me.com:587", "tls",
+     "Apple exige una contraseña de aplicación: créala en appleid.apple.com → Inicio de sesión y seguridad.", False),
+    ("yahoo", "Yahoo Mail", "mail-send", "Correo de Yahoo.",
+     "imap.mail.yahoo.com:993", "ssl", "smtp.mail.yahoo.com:465", "ssl",
+     "Yahoo exige una contraseña de aplicación: créala en la seguridad de tu cuenta de Yahoo.", False),
+    ("proton", "Proton Mail", "mail-send", "Con Proton Mail Bridge abierto en este equipo.",
+     "127.0.0.1:1143", "tls", "127.0.0.1:1025", "tls",
+     "Proton solo permite IMAP a través de Proton Mail Bridge: ábrelo, inicia sesión allí y usa el "
+     "usuario y la contraseña que te muestra Bridge (no la de tu cuenta).", True),
+    ("gmx", "GMX", "mail-send", "Correo de GMX.",
+     "imap.gmx.com:993", "ssl", "mail.gmx.com:587", "tls",
+     "Activa el acceso POP3/IMAP en los ajustes de tu buzón de GMX.", False),
+    ("fastmail", "Fastmail", "mail-send", "Correo de Fastmail.",
+     "imap.fastmail.com:993", "ssl", "smtp.fastmail.com:465", "ssl",
+     "Fastmail exige una contraseña de aplicación (Ajustes → Privacidad y seguridad).", False),
+    ("zoho", "Zoho Mail", "mail-send", "Correo de Zoho.",
+     "imap.zoho.eu:993", "ssl", "smtp.zoho.eu:465", "ssl",
+     "Si tu cuenta de Zoho no es europea, cambia «.eu» por «.com» en los servidores.", False),
+    ("aol", "AOL Mail", "mail-send", "Correo de AOL.",
+     "imap.aol.com:993", "ssl", "smtp.aol.com:465", "ssl",
+     "AOL exige una contraseña de aplicación.", False),
+    ("yandex", "Yandex Mail", "mail-send", "Correo de Yandex.",
+     "imap.yandex.com:993", "ssl", "smtp.yandex.com:465", "ssl",
+     "Activa el acceso IMAP y crea una contraseña de aplicación en Yandex.", False),
+    ("mailboxorg", "mailbox.org", "mail-send", "Correo de mailbox.org.",
+     "imap.mailbox.org:993", "ssl", "smtp.mailbox.org:465", "ssl", "", False),
+    ("posteo", "Posteo", "mail-send", "Correo de Posteo.",
+     "posteo.de:993", "ssl", "posteo.de:587", "tls", "", False),
+]
+
+
 class ErrorCuentas(Exception):
     pass
 
@@ -305,7 +340,7 @@ class AltaOAuth:
 # ---------------------------------------------------------------- alta de correo IMAP/SMTP
 
 def alta_imap(nombre, correo, imap_host, imap_user, imap_pass, smtp_host, smtp_user, smtp_pass,
-              imap_seguridad="ssl", smtp_seguridad="tls"):
+              imap_seguridad="ssl", smtp_seguridad="tls", aceptar_ssl=False):
     """Da de alta una cuenta de correo IMAP/SMTP. seguridad: "ssl", "tls" (STARTTLS) o "ninguna"."""
     for c in listar():
         if c["tipo"] == "imap_smtp" and c["identidad"].lower() == correo.lower():
@@ -315,11 +350,11 @@ def alta_imap(nombre, correo, imap_host, imap_user, imap_pass, smtp_host, smtp_u
         "MailEnabled": "true", "EmailAddress": correo, "Name": nombre,
         "ImapHost": imap_host, "ImapUserName": imap_user,
         "ImapUseSsl": b(imap_seguridad == "ssl"), "ImapUseTls": b(imap_seguridad == "tls"),
-        "ImapAcceptSslErrors": "false",
+        "ImapAcceptSslErrors": b(aceptar_ssl),
         "SmtpHost": smtp_host, "SmtpUserName": smtp_user, "SmtpUseAuth": b(bool(smtp_user)),
         "SmtpAuthLogin": "false", "SmtpAuthPlain": "true",
         "SmtpUseSsl": b(smtp_seguridad == "ssl"), "SmtpUseTls": b(smtp_seguridad == "tls"),
-        "SmtpAcceptSslErrors": "false",
+        "SmtpAcceptSslErrors": b(aceptar_ssl),
     }
     cred = {"imap-password": GLib.Variant("s", imap_pass), "smtp-password": GLib.Variant("s", smtp_pass)}
     _call(MANAGER, IF_MANAGER, "AddAccount",
