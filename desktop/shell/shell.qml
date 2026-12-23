@@ -32,12 +32,11 @@ ShellRoot {
                     quick.open = false; power.open = false; calendar.open = false; notifMenu.open = false
                 }
             }
-            onCornerHovered: root.openLauncherFromCorner(modelData)
             onPowerClicked: { power.screen = modelData; power.open = !power.open }
             onQuickClicked: { quick.screen = modelData; quick.open = !quick.open }
         }
     }
-    Variants {   // borde superior: esquina activa y línea para desplegar el menú arrastrando
+    Variants {   // borde superior: línea para desplegar el menú arrastrando
         model: Quickshell.screens
         TopEdge {
             required property var modelData
