@@ -6,7 +6,7 @@ import Quickshell.Widgets
 import Quickshell.Services.UPower
 
 // Menú de aplicaciones, centrado arriba. Se abre con la tecla Super, la esquina activa, el botón de
-// la barra o arrastrando hacia abajo la línea de la parte superior de la pantalla (PullHandle).
+// la barra o arrastrando hacia abajo la línea de la parte superior de la pantalla (TopEdge).
 // Buscador, categorías en una fila, aplicaciones en cuadrícula y, abajo, el usuario, las ventanas
 // abiertas y los accesos de red, sonido, ajustes y apagado.
 Sheet {

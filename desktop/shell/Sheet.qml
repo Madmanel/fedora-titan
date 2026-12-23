@@ -11,7 +11,7 @@ PanelWindow {
     property int cardHeight: 400
     property bool centered: true
     property bool overLauncher: false
-    // peek (0-1): la tarjeta asoma mientras se arrastra la línea superior (PullHandle) sin estar abierta
+    // peek (0-1): la tarjeta asoma mientras se arrastra la línea superior (TopEdge) sin estar abierta
     property real peek: 0
     property bool dragging: false
     readonly property int edge: 22
