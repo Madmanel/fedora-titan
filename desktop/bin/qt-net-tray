@@ -1363,7 +1363,7 @@ class NetTrayApp(QApplication):
         if self.server.listen(SERVER_NAME):
             self.server.newConnection.connect(self.on_new_connection)
 
-    def notify(self, message, error=False):
+    def notify_user(self, message, error=False):
         if self.tray is not None and self.tray.supportsMessages():
             icon = QSystemTrayIcon.MessageIcon.Warning if error else QSystemTrayIcon.MessageIcon.Information
             self.tray.showMessage("Red", message, icon, 3500)
@@ -1394,7 +1394,7 @@ class NetTrayApp(QApplication):
         if code != 0 and self.proc is not None:
             err = bytes(self.proc.readAllStandardError()).decode(errors="ignore").strip()
             msg = "No se pudo completar la operación." + (("\n" + err[:220]) if err else "")
-            self.notify(msg, error=True)
+            self.notify_user(msg, error=True)
         self.refresh_tray()
         if on_done:
             on_done()
