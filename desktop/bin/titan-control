@@ -1260,16 +1260,16 @@ class AppearanceWindow(QMainWindow):
         # En pantallas muy anchas el contenido no se estira de lado a lado
         self.stack.setMaximumWidth(1080)
         # Titan no tiene barra (el menú se abre con la línea superior o Super) y el widget del
-        # escritorio tiene un diseño fijo: sus páginas se construyen para que Aplicar/Restablecer
+        # escritorio y las ventanas tienen un diseño fijo: sus páginas se construyen para que Aplicar/Restablecer
         # sigan teniendo sus controles, pero no se muestran.
         self._panel_page = self.build_tab_panel()
         self._widget_page = self.build_tab_widget()   # el widget del escritorio tiene un diseño fijo
+        self._windows_page = self.build_tab_windows() # las ventanas son como son: sin retoques
         self.chk_panel_visible.setChecked(False)
         pages = [
             ("Inicio", "go-home", self.build_page_home()),
             ("Apariencia", "preferences-desktop-theme", self.build_tab_general()),
             ("Menú de aplicaciones", "applications-other", self.build_tab_menu()),
-            ("Ventanas", "preferences-system-windows", self.build_tab_windows()),
             ("Pantalla", "video-display", self.build_tab_display()),
             ("Teclado y ratón", "input-keyboard", self.build_tab_input()),
             ("Fecha y hora", "preferences-system-time", self.build_tab_datetime()),
@@ -1434,23 +1434,20 @@ class AppearanceWindow(QMainWindow):
              ["tema", "color", "iconos", "fuente", "fondo", "general"], 1),
             ("Menú de aplicaciones", "Categorías, aplicaciones visibles y organización del menú.", "applications-other",
              ["menu", "categorias", "aplicaciones", "ocultar", "mover"], 2),
-            ("Ventanas y decoración", "Decoración, barra de título, colores, esquinas, sombras, movimiento, teselado y efectos.", "preferences-system-windows",
-             ["ventanas", "decoracion", "titulo", "barras", "bordes", "wayfire", "esquinas", "sombras", "efectos", "animaciones",
-              "wobbly", "grid", "rejilla", "teselado", "mover", "redimensionar"], 3),
             ("Pantalla", "Brillo, resolución y escala de la pantalla.", "video-display",
-             ["pantalla", "brillo", "resolucion", "escala", "monitor"], 4),
+             ["pantalla", "brillo", "resolucion", "escala", "monitor"], 3),
             ("Teclado y ratón", "Distribución del teclado, repetición, ratón y panel táctil.", "input-keyboard",
-             ["teclado", "raton", "touchpad", "panel tactil", "distribucion", "xkb", "input"], 5),
+             ["teclado", "raton", "touchpad", "panel tactil", "distribucion", "xkb", "input"], 4),
             ("Fecha y hora", "Zona horaria, sincronización NTP e idioma del sistema.", "preferences-system-time",
-             ["fecha", "hora", "zona horaria", "ntp", "idioma", "reloj"], 6),
+             ["fecha", "hora", "zona horaria", "ntp", "idioma", "reloj"], 5),
             ("Energía y batería", "Estado de la batería, alimentación y rendimiento.", "preferences-system-power",
-             ["energia", "bateria", "cpu", "gobernador", "rendimiento", "power"], 7),
+             ["energia", "bateria", "cpu", "gobernador", "rendimiento", "power"], 6),
             ("Impresoras", "Estado de CUPS y impresoras configuradas.", "printer",
-             ["impresora", "impresoras", "cups", "imprimir"], 8),
+             ["impresora", "impresoras", "cups", "imprimir"], 7),
             ("Bluetooth", "Activar Bluetooth, visibilidad y dispositivos emparejados.", "bluetooth",
-             ["bluetooth", "dispositivos", "emparejar", "auriculares"], 9),
+             ["bluetooth", "dispositivos", "emparejar", "auriculares"], 8),
             ("Sistema", "Información del equipo, del escritorio y versiones.", "computer",
-             ["sistema", "informacion", "acerca", "version", "kernel", "equipo"], 10),
+             ["sistema", "informacion", "acerca", "version", "kernel", "equipo"], 9),
         ]
         self._grid_settings = grid
         for i, (name, desc, icon, keys, page) in enumerate(modules):
