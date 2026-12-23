@@ -250,7 +250,7 @@ for name in ("widget.json", "menu.json", "nasa-carousel.json", "modo-claro.json"
         write(f"{SKEL}/{name}", read(src))
 write(f"{SKEL}/pinned.json", json.dumps({"pinned": [
     "titan-files", "titan-terminal", "titan-images", "titan-notes",
-    "titan-calculator", "titan-archive", "titan-store", "titan-control",
+    "titan-calculator", "titan-store", "titan-control",
 ]}, indent=2) + "\n")
 write(f"{SKEL}/launcher.json", json.dumps({"recent": [], "favorites": []}, indent=2) + "\n")
 

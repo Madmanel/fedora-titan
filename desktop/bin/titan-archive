@@ -104,7 +104,7 @@ class ArchiveWindow(QMainWindow):
         self._buf = ""
         self._done_cb = done_callback
         dlg = QProgressDialog(title, "Cancelar", 0, 100, self)
-        dlg.setWindowTitle("Compresor de archivos")
+        dlg.setWindowTitle("Compresor")
         dlg.setWindowModality(Qt.WindowModal)
         dlg.setMinimumDuration(0)
         dlg.setAutoClose(False)
@@ -135,7 +135,7 @@ class ArchiveWindow(QMainWindow):
         proc.start()
         if not proc.waitForStarted(3000):
             self._cleanup_proc()
-            QMessageBox.critical(self, "Compresor de archivos", "No se pudo iniciar 7z.")
+            QMessageBox.critical(self, "Compresor", "No se pudo iniciar 7z.")
 
     def _proc_finished(self, code, status):
         proc = self._proc
@@ -146,7 +146,7 @@ class ArchiveWindow(QMainWindow):
             cb(code == 0)
         if code != 0:
             tail = self._buf.strip().splitlines()[-8:]
-            QMessageBox.warning(self, "Compresor de archivos", "7-Zip terminó con errores:\n\n" + "\n".join(tail))
+            QMessageBox.warning(self, "Compresor", "7-Zip terminó con errores:\n\n" + "\n".join(tail))
 
     def _proc_error(self, error):
         if error == QProcess.Crash:
@@ -185,7 +185,7 @@ class ArchiveWindow(QMainWindow):
         self.populate_from_slt(res)
         self.title.setText(f"<b>{os.path.basename(path)}</b>  ·  {os.path.dirname(path)}")
         self.settings.setValue("lastDir", os.path.dirname(path))
-        self.setWindowTitle(f"{os.path.basename(path)} — Compresor de archivos")
+        self.setWindowTitle(f"{os.path.basename(path)} — Compresor")
 
     def populate_from_slt(self, text):
         self.tree.clear()
@@ -329,7 +329,7 @@ class ArchiveWindow(QMainWindow):
             return
         def done(ok):
             if ok:
-                QMessageBox.information(self, "Compresor de archivos", "El archivo está correcto: no se encontraron errores.")
+                QMessageBox.information(self, "Compresor", "El archivo está correcto: no se encontraron errores.")
         self.run_7z(["t", self.archive], "Comprobando integridad…", done)
 
     def context_menu(self, pos):
