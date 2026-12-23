@@ -117,7 +117,8 @@ print("scripts copiados")
 import subprocess as _sp
 _sp.run([sys.executable, os.path.join(REPO, "desktop/icons/tema-titan/generar.py")], check=True,
         stdout=_sp.DEVNULL)
-copy_tree(os.path.join(REPO, "desktop/icons/tema-titan/Titan"), "usr/share/icons/Titan")
+for _t in ("Titan", "Titan-Dark"):
+    copy_tree(os.path.join(REPO, "desktop/icons/tema-titan", _t), "usr/share/icons/" + _t)
 
 # 4. Shell QML y configuración de labwc
 SHELL_REL = "usr/lib/titan/labwc/shell"
@@ -403,6 +404,10 @@ systemctl --user stop graphical-session.target >/dev/null 2>&1 || true
 systemctl --user start titan-session.target >/dev/null 2>&1 || true
 systemctl --user start xdg-desktop-portal.service xdg-desktop-portal-gtk.service xdg-desktop-portal-wlr.service >/dev/null 2>&1 || true
 
+# Titan solo tiene modo claro u oscuro, con iconos y colores fijos: se vuelven a poner
+# en cada inicio para que ningún ajuste antiguo o externo deje el escritorio a medias.
+timeout 10 /usr/bin/qt-shell-labwc modo actual >/dev/null 2>&1 || true
+
 # Shell de Titan (fondo, widget, lanzador, hot corner, notificaciones...)
 (sleep 0.4; /usr/bin/qt-shell-labwc panel >/dev/null 2>&1) &
 
@@ -500,7 +505,7 @@ def write_if_missing(path, content):
 
 ensure(QT)
 for name in ("theme.json", "widget.json", "menu.json", "pinned.json",
-             "nasa-carousel.json", "modo-claro.json", "launcher.json"):
+             "nasa-carousel.json", "launcher.json"):
     src = os.path.join(SKEL, name)
     if os.path.isfile(src):
         with open(src, encoding="utf-8") as fh:

@@ -146,24 +146,6 @@ BUILTIN_HIDDEN = {
     "org.mageia.dnfdragora-localinstall", "org.mageia.dnfdragora-updater",
 }
 
-PRESETS = {
-    "Cupertino": {
-        "accent": "#007aff", "theme": "Cupertino",
-        "title_active_top": "#f7f8fa", "title_active_bottom": "#eceff4",
-        "title_inactive_top": "#f2f3f6", "title_inactive_bottom": "#e9ecf1",
-        "title_text_active": "#1d1d1f", "title_text_inactive": "#6e6e73",
-        "panel_color": "#e6fafafc", "panel_text": "#1d1d1f",
-    },
-    "Lumina": {
-        "accent": "#2f6ac4", "theme": "Lumina",
-        "title_active_top": "#f7f9fc", "title_active_bottom": "#edf2f8",
-        "title_inactive_top": "#f3f5f8", "title_inactive_bottom": "#e9edf2",
-        "title_text_active": "#1b2430", "title_text_inactive": "#5f6b7a",
-        "panel_color": "#e6fafcff", "panel_text": "#1b2430",
-    },
-}
-
-
 def as_bool(v, default=True):
     if isinstance(v, bool):
         return v
@@ -476,39 +458,14 @@ def load_state():
     return st
 
 
-def list_icon_themes():
-    names = []
-    for base in (os.path.join(HOME, ".local/share/icons"), "/usr/share/icons"):
-        if not os.path.isdir(base):
-            continue
-        for d in sorted(os.listdir(base)):
-            idx = os.path.join(base, d, "index.theme")
-            if os.path.isfile(idx) and d not in names:
-                names.append(d)
-    return names
-
-
-def list_gtk_themes():
-    names = ["Adwaita", "Adwaita-dark", "HighContrast", "HighContrastInverse"]
-    for base in (os.path.join(HOME, ".themes"), "/usr/share/themes"):
-        if not os.path.isdir(base):
-            continue
-        for d in sorted(os.listdir(base)):
-            p3 = os.path.join(base, d, "gtk-3.0")
-            p4 = os.path.join(base, d, "gtk-4.0")
-            if (os.path.isdir(p3) or os.path.isdir(p4)) and d not in names:
-                names.append(d)
-    return names
-
-
 def apply_lxqt(st):
     cp = read_ini(LXQT_CONF)
     for sec in ("General", "Palette", "Qt"):
         if not cp.has_section(sec):
             cp.add_section(sec)
     cp.set("General", "__userfile__", "true")
-    cp.set("General", "theme", st["theme"])
-    cp.set("General", "icon_theme", st["icon_theme"])
+    cp.set("General", "theme", "Cupertino")
+    cp.set("General", "icon_theme", "Titan")
     cp.set("General", "icon_follow_color_scheme", "false")
     if not cp.has_option("General", "wallpaper_override"):
         cp.set("General", "wallpaper_override", "false")
@@ -541,10 +498,7 @@ def apply_gtk(st):
         cp = read_ini(path)
         if not cp.has_section("Settings"):
             cp.add_section("Settings")
-        cp.set("Settings", "gtk-theme-name", st["gtk_theme"])
-        cp.set("Settings", "gtk-icon-theme-name", st["gtk_icon_theme"])
         cp.set("Settings", "gtk-font-name", st["gtk_font"])
-        cp.set("Settings", "gtk-application-prefer-dark-theme", "1" if st["gtk_dark"] else "0")
         if not cp.has_option("Settings", "gtk-cursor-theme-name"):
             cp.set("Settings", "gtk-cursor-theme-name", "Adwaita")
         write_ini(cp, path)
@@ -1072,7 +1026,7 @@ def read_bluetooth_center():
 
 
 PAGE_SUBTITLES = {
-    "Apariencia": "Tema, color de acento, iconos, fuente y fondo de pantalla.",
+    "Apariencia": "Modo claro u oscuro, color de acento, fuente y fondo de pantalla.",
     "Barra y panel": "Posición, tamaño, colores y elementos de la barra superior.",
     "Widget de escritorio": "Reloj, fecha y métricas del widget del escritorio.",
     "Menú de aplicaciones": "Qué aplicaciones aparecen en el menú y en qué categoría.",
@@ -1083,7 +1037,6 @@ PAGE_SUBTITLES = {
     "Energía y batería": "Batería, alimentación y rendimiento.",
     "Impresoras": "Estado de CUPS e impresoras configuradas.",
     "Bluetooth": "Adaptador y dispositivos emparejados.",
-    "Estilo de apps GTK": "Tema, iconos y fuente de las aplicaciones GTK.",
     "Sistema": "Información del equipo y aplicaciones de Titan.",
 }
 
@@ -1319,7 +1272,6 @@ class AppearanceWindow(QMainWindow):
             ("Energía y batería", "preferences-system-power", self.build_tab_power()),
             ("Impresoras", "printer", self.build_tab_printers()),
             ("Bluetooth", "bluetooth", self.build_tab_bluetooth()),
-            ("Estilo de apps GTK", "applications-graphics", self.build_tab_gtk()),
             ("Sistema", "computer", self.build_page_system()),
         ]
         self._page_heads = []
@@ -1497,10 +1449,8 @@ class AppearanceWindow(QMainWindow):
              ["impresora", "impresoras", "cups", "imprimir"], 10),
             ("Bluetooth", "Activar Bluetooth, visibilidad y dispositivos emparejados.", "bluetooth",
              ["bluetooth", "dispositivos", "emparejar", "auriculares"], 11),
-            ("Estilo de apps GTK", "Tema, iconos, fuente y modo oscuro de las aplicaciones GTK.", "applications-graphics",
-             ["gtk", "tema", "iconos", "fuente", "oscuro"], 12),
             ("Sistema", "Información del equipo, del escritorio y versiones.", "computer",
-             ["sistema", "informacion", "acerca", "version", "kernel", "equipo"], 13),
+             ["sistema", "informacion", "acerca", "version", "kernel", "equipo"], 12),
         ]
         self._grid_settings = grid
         for i, (name, desc, icon, keys, page) in enumerate(modules):
@@ -1713,54 +1663,27 @@ class AppearanceWindow(QMainWindow):
         lay.setContentsMargins(14, 14, 14, 14)
         lay.setSpacing(12)
 
-        box = QGroupBox("Estilo de las aplicaciones Qt (LXQt / Qt)")
+        box = QGroupBox("Modo y color")
         form = QFormLayout(box)
         form.setSpacing(10)
-        self.cmb_preset = QComboBox()
-        self.cmb_preset.addItem("Personalizado", "custom")
-        for name in PRESETS:
-            self.cmb_preset.addItem(name + " (claro)", name)
-        self.cmb_preset.currentIndexChanged.connect(self.on_preset)
-        form.addRow("Estilo de tema:", self.cmb_preset)
+        self.cmb_mode = QComboBox()
+        self.cmb_mode.addItem("Claro", "claro")
+        self.cmb_mode.addItem("Oscuro", "oscuro")
+        self.cmb_mode.setCurrentIndex(1 if is_dark_mode() else 0)
+        form.addRow("Modo:", self.cmb_mode)
 
         self.btn_accent = ColorButton(self.st["accent"], "Color de acento")
-        self.btn_accent.colorChanged = lambda c: self.on_accent_changed()
         form.addRow("Color de acento:", self.btn_accent)
-
-        self.cmb_qt_theme = QComboBox()
-        themes = ["Cupertino", "Lumina"]
-        for base in (os.path.join(HOME, ".local/share/lxqt/themes"), "/usr/share/lxqt/themes"):
-            if os.path.isdir(base):
-                for d in sorted(os.listdir(base)):
-                    if os.path.isdir(os.path.join(base, d)) and d not in themes and d not in ("dark",):
-                        themes.append(d)
-        for t in themes:
-            self.cmb_qt_theme.addItem(t, t)
-        idx = self.cmb_qt_theme.findData(self.st["theme"])
-        if idx < 0:
-            self.cmb_qt_theme.addItem(self.st["theme"], self.st["theme"])
-            idx = self.cmb_qt_theme.count() - 1
-        self.cmb_qt_theme.setCurrentIndex(idx)
-        form.addRow("Estilo de widgets Qt:", self.cmb_qt_theme)
-        note_qt = QLabel("Wayfire solo dibuja el marco y la barra de título de las ventanas (se ajustan en «Ventanas»). "
-                         "Esto cambia el aspecto interior de las apps Qt: botones, menús, textos, selección e iconos.")
-        note_qt.setStyleSheet(f"color: {self._muted};")
-        note_qt.setWordWrap(True)
-        form.addRow("", note_qt)
+        note_mode = QLabel("Titan tiene dos modos, claro y oscuro, con sus iconos y colores fijos para que todo "
+                           "el escritorio se vea igual y sin sorpresas. También se cambia desde los ajustes rápidos de la barra.")
+        note_mode.setObjectName("muted")
+        note_mode.setWordWrap(True)
+        form.addRow("", note_mode)
         lay.addWidget(box)
 
-        box2 = QGroupBox("Iconos, fuente y fondo de pantalla")
+        box2 = QGroupBox("Fuente y fondo de pantalla")
         form2 = QFormLayout(box2)
         form2.setSpacing(10)
-        self.cmb_icons = QComboBox()
-        icons = list_icon_themes()
-        if self.st["icon_theme"] not in icons:
-            icons.insert(0, self.st["icon_theme"])
-        for ic in icons:
-            self.cmb_icons.addItem(ic, ic)
-        self.cmb_icons.setCurrentIndex(max(0, self.cmb_icons.findData(self.st["icon_theme"])))
-        form2.addRow("Tema de iconos:", self.cmb_icons)
-
         fontrow = QHBoxLayout()
         self.cmb_font = QFontComboBox()
         ff = QFont(self.st["font_family"])
@@ -3297,51 +3220,6 @@ class AppearanceWindow(QMainWindow):
                     else:
                         self._apply_errors.append(f"Bluetooth {cmd}: {err or out or 'no se pudo cambiar'}")
 
-    def build_tab_gtk(self):
-        w = QWidget()
-        lay = QVBoxLayout(w)
-        lay.setContentsMargins(14, 14, 14, 14)
-        lay.setSpacing(12)
-
-        box = QGroupBox("Estilo de las aplicaciones GTK")
-        form = QFormLayout(box)
-        form.setSpacing(10)
-        self.cmb_gtk_theme = QComboBox()
-        gtk_themes = list_gtk_themes()
-        if self.st["gtk_theme"] not in gtk_themes:
-            gtk_themes.insert(0, self.st["gtk_theme"])
-        for t in gtk_themes:
-            self.cmb_gtk_theme.addItem(t, t)
-        self.cmb_gtk_theme.setCurrentIndex(max(0, self.cmb_gtk_theme.findData(self.st["gtk_theme"])))
-        form.addRow("Tema GTK:", self.cmb_gtk_theme)
-
-        self.cmb_gtk_icons = QComboBox()
-        gtk_icons = list_icon_themes()
-        if self.st["gtk_icon_theme"] not in gtk_icons:
-            gtk_icons.insert(0, self.st["gtk_icon_theme"])
-        for ic in gtk_icons:
-            self.cmb_gtk_icons.addItem(ic, ic)
-        self.cmb_gtk_icons.setCurrentIndex(max(0, self.cmb_gtk_icons.findData(self.st["gtk_icon_theme"])))
-        form.addRow("Iconos GTK:", self.cmb_gtk_icons)
-
-        self.edit_gtk_font = QLineEdit(self.st["gtk_font"])
-        form.addRow("Fuente GTK:", self.edit_gtk_font)
-
-        self.chk_gtk_dark = QCheckBox("Preferir variante oscura en apps GTK")
-        self.chk_gtk_dark.setChecked(bool(self.st["gtk_dark"]))
-        form.addRow("", self.chk_gtk_dark)
-
-        note = QLabel("Wayfire no decora por dentro las apps GTK: su tema, iconos, fuente y modo oscuro se ajustan aquí.\n"
-                      "Las apps GTK modernas (libadwaita, como Nautilus) dibujan su propia cabecera y no usan el marco de Wayfire; "
-                      "las demás ventanas (Qt, X11, etc.) sí llevan la decoración de Wayfire.\n"
-                      "Los cambios se aplican al reiniciar cada app GTK.")
-        note.setStyleSheet(f"color: {self._muted};")
-        note.setWordWrap(True)
-        form.addRow("", note)
-        lay.addWidget(box)
-        lay.addStretch(1)
-        return w
-
     # --------------------------------------------------------------- helpers
     def update_wallpaper_preview(self, path):
         if path and os.path.exists(path):
@@ -3397,34 +3275,6 @@ class AppearanceWindow(QMainWindow):
         self.chk_panel_seconds.setChecked(False)
         self.update_panel_preview()
 
-    def on_preset(self):
-        if self._building:
-            return
-        key = self.cmb_preset.currentData()
-        if key not in PRESETS:
-            return
-        p = PRESETS[key]
-        self.btn_accent.set_color(p["accent"])
-        self._set_combo(self.cmb_qt_theme, p["theme"])
-        self._set_wf_decoration_color("active_color", p["title_active_top"])
-        self._set_wf_decoration_color("inactive_color", p["title_inactive_top"])
-        self._set_wf_decoration_color("font_color", p["title_text_active"])
-        pc = QColor(p["panel_color"])
-        self.btn_panel.set_color(opaque(pc))
-        self.slider_panel_opacity.setValue(max(25, min(100, round(pc.alpha() * 100 / 255))))
-        self.lbl_panel_opacity.setText(str(self.slider_panel_opacity.value()) + " %")
-        self.btn_panel_text.set_color(p["panel_text"])
-        self.update_panel_preview()
-
-    def on_accent_changed(self):
-        if not self._building:
-            self.cmb_preset.setCurrentIndex(0)
-        self._sync_gtk_to_qt_if_linked()
-
-    def _sync_gtk_to_qt_if_linked(self):
-        # Mantener GTK sincronizado con Qt por defecto salvo que el usuario lo cambie
-        self._set_combo(self.cmb_gtk_icons, self.cmb_icons.currentData())
-
     @staticmethod
     def _set_combo(cmb, value):
         i = cmb.findData(value)
@@ -3436,8 +3286,6 @@ class AppearanceWindow(QMainWindow):
         st = self.st
         accent = self.btn_accent.color().name()
         st["accent"] = accent
-        st["theme"] = self.cmb_qt_theme.currentData()
-        st["icon_theme"] = self.cmb_icons.currentData()
         st["font_family"] = self.cmb_font.currentFont().family()
         st["font_size"] = int(self.spin_font.value())
         st["wallpaper"] = self.lbl_wallpaper.text().strip() or WALLPAPER_DEFAULT
@@ -3453,10 +3301,9 @@ class AppearanceWindow(QMainWindow):
         st["panel_opacity"] = int(self.slider_panel_opacity.value())
         st["panel_color"] = self._panel_color_with_alpha().name(QColor.HexArgb)
         st["panel_text"] = self.btn_panel_text.color().name()
-        st["gtk_theme"] = self.cmb_gtk_theme.currentData()
-        st["gtk_icon_theme"] = self.cmb_gtk_icons.currentData()
-        st["gtk_font"] = self.edit_gtk_font.text().strip() or "Adwaita Sans 10"
-        st["gtk_dark"] = bool(self.chk_gtk_dark.isChecked())
+        # GTK usa la misma fuente que el resto del escritorio
+        st["gtk_font"] = f'{st["font_family"]} {int(st["font_size"])}'
+        want_mode = self.cmb_mode.currentData()
 
         old_wp = self.st.get("_old_wallpaper", WALLPAPER_DEFAULT)
         menu_hidden = self.selected_menu_hidden()
@@ -3502,11 +3349,11 @@ class AppearanceWindow(QMainWindow):
                     self._apply_errors.append(str(exc))
             self.menu_hidden = menu_hidden
             self.widget_cfg = widget_cfg
-            dark = is_dark_mode()
-            # Titan: barras de título y, si está puesto, el modo oscuro encima de lo aplicado
+            # Modo (claro/oscuro): paleta, iconos Titan, GTK y barras de título
             wrapper = shutil.which("qt-shell-labwc") or "/usr/bin/qt-shell-labwc"
             if os.path.exists(wrapper):
-                subprocess.run([wrapper, "modo", "actual"], timeout=15)
+                subprocess.run([wrapper, "modo", want_mode], timeout=15)
+            dark = want_mode == "oscuro"
         except Exception as e:
             QMessageBox.critical(self, "Apariencia", f"No se pudo aplicar algún cambio:\n{e}")
             return

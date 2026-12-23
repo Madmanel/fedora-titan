@@ -1,10 +1,13 @@
 #!/usr/bin/python3
 """Genera el tema de iconos «Titan»: carpetas con el estilo de los iconos de Titan
 (degradado azul suave, esquinas redondeadas, símbolo blanco). El resto de iconos se
-hereda de Papirus. Uso: python3 generar.py  → escribe Titan/ junto a este archivo."""
+hereda de Papirus. Uso: python3 generar.py  → escribe Titan/ y Titan-Dark/ junto a este archivo."""
 import os
 
-BASE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "Titan")
+HERE = os.path.dirname(os.path.abspath(__file__))
+# Titan (modo claro, hereda de Papirus) y Titan-Dark (modo oscuro, hereda de Papirus-Dark:
+# los iconos de línea salen claros). Las carpetas son las mismas en los dos.
+VARIANTES = {"Titan": "Papirus", "Titan-Dark": "Papirus-Dark"}
 
 BACK = ('<path d="M12 30a10 10 0 0 1 10-10h28a8 8 0 0 1 6 2.6L64 31h42a10 10 0 0 1 10 10v8H12z" '
         'fill="url(#b)"/>')
@@ -60,17 +63,19 @@ def svg(emblem):
 
 
 def main():
-    d = os.path.join(BASE, "places", "scalable")
-    os.makedirs(d, exist_ok=True)
-    for name, emblem in EMBLEMS.items():
-        for n in [name] + ALIASES.get(name, []):
-            with open(os.path.join(d, n + ".svg"), "w", encoding="utf-8") as fh:
-                fh.write(svg(emblem))
-    with open(os.path.join(BASE, "index.theme"), "w", encoding="utf-8") as fh:
-        fh.write("[Icon Theme]\nName=Titan\nComment=Carpetas de Titan; el resto, de Papirus\n"
-                 "Inherits=Papirus,Adwaita,hicolor\nDirectories=places/scalable\n\n"
-                 "[places/scalable]\nContext=Places\nSize=64\nMinSize=16\nMaxSize=512\nType=Scalable\n")
-    print("tema generado en", BASE)
+    for nombre, padre in VARIANTES.items():
+        base = os.path.join(HERE, nombre)
+        d = os.path.join(base, "places", "scalable")
+        os.makedirs(d, exist_ok=True)
+        for name, emblem in EMBLEMS.items():
+            for n in [name] + ALIASES.get(name, []):
+                with open(os.path.join(d, n + ".svg"), "w", encoding="utf-8") as fh:
+                    fh.write(svg(emblem))
+        with open(os.path.join(base, "index.theme"), "w", encoding="utf-8") as fh:
+            fh.write(f"[Icon Theme]\nName={nombre}\nComment=Iconos de Titan (carpetas propias; el resto, de {padre})\n"
+                     f"Inherits={padre},Adwaita,hicolor\nDirectories=places/scalable\n\n"
+                     "[places/scalable]\nContext=Places\nSize=64\nMinSize=16\nMaxSize=512\nType=Scalable\n")
+        print("tema generado en", base)
 
 
 if __name__ == "__main__":

@@ -2,8 +2,9 @@
 """Modo claro u oscuro en todo el escritorio: panel, ventanas, apps Qt, GTK y web.
 
 Uso: modo.py claro | oscuro | alternar | actual
-«actual» vuelve a aplicar el modo en uso (lo llama «Apariencia y escritorio»).
-Lo claro se guarda al oscurecer y se restaura tal cual al volver.
+«actual» vuelve a aplicar el modo en uso (lo llama el Centro de control).
+Titan solo tiene dos modos y ambos son fijos: iconos Titan / Titan-Dark, paletas de
+abajo y GTK Adwaita / Adwaita-dark. Solo el color de acento viene de theme.json.
 """
 import configparser, json, os, subprocess, sys, time
 
@@ -11,15 +12,18 @@ HOME = os.path.expanduser("~")
 CONF = os.environ.get("XDG_CONFIG_HOME", os.path.join(HOME, ".config"))
 BASE = os.path.dirname(os.path.abspath(__file__))
 THEME = os.path.join(CONF, "qt-shell/theme.json")
-SAVED = os.path.join(CONF, "qt-shell/modo-claro.json")
 LXQT = os.path.join(CONF, "lxqt/lxqt.conf")
 GTK = [os.path.join(CONF, d, "settings.ini") for d in ("gtk-3.0", "gtk-4.0")]
 OVERRIDE = os.path.join(BASE, "config/themerc-override")
 IFACE = "org.gnome.desktop.interface"
 
+LIGHT_PALETTE = {
+    "base_color": "#ffffff", "window_color": "#f5f5f7", "text_color": "#1d1d1f", "window_text_color": "#1d1d1f",
+    "tooltip_base_color": "#fbfbfd", "tooltip_text_color": "#1d1d1f", "link_visited_color": "#5856d6",
+}
 DARK_PALETTE = {
     "base_color": "#1e1e21", "window_color": "#2a2a2e", "text_color": "#f5f5f7", "window_text_color": "#f5f5f7",
-    "tooltip_base_color": "#3a3a3e", "tooltip_text_color": "#f5f5f7", "link_color": "#4da3ff", "link_visited_color": "#a5a2ff",
+    "tooltip_base_color": "#3a3a3e", "tooltip_text_color": "#f5f5f7", "link_visited_color": "#a5a2ff",
 }
 DARK_WINDOWS = """# Lo escribe modo.py en modo oscuro
 window.active.border.color: #48484c
@@ -96,11 +100,6 @@ def save_ini(cp, path):
     write(path, "\n".join(lines))
 
 
-def gget(key):
-    r = subprocess.run(["gsettings", "get", IFACE, key], capture_output=True, text=True)
-    return r.stdout.strip().strip("'")
-
-
 def gset(key, value):
     subprocess.run(["gsettings", "set", IFACE, key, value], check=False)
 
@@ -133,18 +132,10 @@ def aplicar_pantalla_inicio():
         pass
 
 
-def is_light(color):
-    c = color.lstrip("#")[-6:]
-    return sum(int(c[i:i + 2], 16) for i in (0, 2, 4)) > 380
-
-
-def dark_icons(name):
-    """Variante oscura del tema de iconos, si está instalada."""
-    for base in (os.path.join(HOME, ".local/share/icons"), "/usr/share/icons"):
-        for cand in (name + "-Dark", name + "-dark"):
-            if os.path.exists(os.path.join(base, cand, "index.theme")):
-                return cand
-    return name
+def on_color(hexcolor):
+    c = hexcolor.lstrip("#")[-6:]
+    r, g, b = (int(c[i:i + 2], 16) for i in (0, 2, 4))
+    return "#1d1d1f" if (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255 > 0.62 else "#ffffff"
 
 
 def main():
@@ -153,59 +144,45 @@ def main():
     if want == "alternar":
         want = "claro" if theme.get("mode") == "dark" else "oscuro"
     if want == "actual":
-        if theme.get("mode") != "dark":
-            apply_windows(theme, False)   # lo demás ya lo ha escrito «Apariencia»
-            aplicar_gtk_titan()
-            aplicar_pantalla_inicio()
-            return
-        want = "oscuro"
+        want = "oscuro" if theme.get("mode") == "dark" else "claro"
     if want not in ("claro", "oscuro"):
         sys.exit(__doc__)
     dark = want == "oscuro"
-    saved = load(SAVED)
+    acento = str(theme.get("accent") or "#007aff")
+    if not (acento.startswith("#") and len(acento) in (7, 9)):
+        acento = "#007aff"
+    acento = "#" + acento.lstrip("#")[-6:]
+    icons = "Titan-Dark" if dark else "Titan"
+
+    # Apps Qt (lxqt.conf: paleta, iconos y tema)
     lx = ini(LXQT)
-    if not lx.has_section("Palette"):
-        lx.add_section("Palette")
-    palette = dict(lx.items("Palette"))
-    gtk = {p: ini(p) for p in GTK if os.path.exists(p)}
-
-    if dark:
-        # Solo se guarda si lo que hay ahora es claro (también tras usar «Apariencia»)
-        if is_light(palette.get("base_color", "#ffffff")):
-            saved["palette"] = {k: palette[k] for k in DARK_PALETTE if k in palette}
-            saved["lxqt_theme"] = lx.get("General", "theme", fallback="Cupertino")
-        name = gget("gtk-theme")
-        if name and not name.lower().endswith("dark"):
-            saved["gtk_theme"] = name
-        name = gget("icon-theme")
-        if name and not name.lower().endswith("dark"):
-            saved["gtk_icons"] = name
-        icons = lx.get("General", "icon_theme", fallback="Papirus")
-        if not icons.lower().endswith("dark"):
-            saved["icon_theme"] = icons
-        write(SAVED, json.dumps(saved, indent=2, ensure_ascii=False))
-
-    for k, v in (DARK_PALETTE if dark else saved.get("palette", {})).items():
+    for sec in ("General", "Palette"):
+        if not lx.has_section(sec):
+            lx.add_section(sec)
+    pal = dict(DARK_PALETTE if dark else LIGHT_PALETTE)
+    pal["highlight_color"] = acento
+    pal["highlighted_text_color"] = on_color(acento)
+    pal["link_color"] = mix(acento, "#ffffff", 0.25) if dark else mix(acento, "#000000", 0.13)
+    for k, v in pal.items():
         lx.set("Palette", k, v)
-    icons = saved.get("icon_theme", "Papirus")
-    if dark:
-        icons = dark_icons(icons)
-    if lx.has_section("General"):
-        lx.set("General", "icon_theme", icons)
-        lx.set("General", "theme", "dark" if dark else saved.get("lxqt_theme", "Cupertino"))
-        lx.set("General", "__theme_updated__", str(int(time.time() * 1000)))
+    lx.set("General", "icon_theme", icons)
+    lx.set("General", "icon_follow_color_scheme", "false")
+    lx.set("General", "theme", "dark" if dark else "Cupertino")
+    lx.set("General", "__theme_updated__", str(int(time.time() * 1000)))
     save_ini(lx, LXQT)
 
-    light_gtk = saved.get("gtk_theme", "Adwaita")
-    for path, cp in gtk.items():
-        if cp.has_section("Settings"):
-            cp.set("Settings", "gtk-application-prefer-dark-theme", "1" if dark else "0")
-            cp.set("Settings", "gtk-icon-theme-name", icons)
-            save_ini(cp, path)
+    # Apps GTK
+    for path in GTK:
+        cp = ini(path)
+        if not cp.has_section("Settings"):
+            cp.add_section("Settings")
+        cp.set("Settings", "gtk-theme-name", "Adwaita")
+        cp.set("Settings", "gtk-application-prefer-dark-theme", "1" if dark else "0")
+        cp.set("Settings", "gtk-icon-theme-name", icons)
+        save_ini(cp, path)
     gset("color-scheme", "prefer-dark" if dark else "prefer-light")
-    gset("gtk-theme", "Adwaita-dark" if dark else light_gtk)
-
-    gset("icon-theme", icons if dark else saved.get("gtk_icons", icons))
+    gset("gtk-theme", "Adwaita-dark" if dark else "Adwaita")
+    gset("icon-theme", icons)
 
     apply_windows(theme, dark)
 

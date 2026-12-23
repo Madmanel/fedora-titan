@@ -49,17 +49,15 @@ def theme_icon(name, fallback="qt-appearance"):
     return ic
 
 
+def titan_icon_theme(dark=None):
+    """Tema de iconos de Titan (fijo): «Titan» en modo claro y «Titan-Dark» en oscuro."""
+    if dark is None:
+        dark = is_dark()
+    return "Titan-Dark" if dark else "Titan"
+
+
 def setup_icon_theme():
-    """Asegura que Qt use el tema de iconos configurado en LXQt/Titan."""
-    theme = "Papirus"
-    try:
-        import configparser
-        cp = configparser.ConfigParser(interpolation=None, strict=False)
-        cp.read(os.path.join(HOME, ".config/lxqt/lxqt.conf"), encoding="utf-8")
-        if cp.has_section("General"):
-            theme = cp.get("General", "icon_theme", fallback=theme) or theme
-    except Exception:
-        pass
+    """Pone el tema de iconos de Titan en la app (no se puede cambiar: escritorio sólido)."""
     paths = list(QIcon.themeSearchPaths())
     # TITAN_ICONS: carpeta extra de temas (pruebas desde el repositorio)
     extra = [os.environ.get("TITAN_ICONS", ""), os.path.join(HOME, ".local/share/icons"),
@@ -71,9 +69,9 @@ def setup_icon_theme():
         QIcon.setThemeSearchPaths(paths)
     except Exception:
         pass
-    # «Titan» = carpetas con el estilo de los iconos de Titan + todo lo demás de Papirus
-    if theme == "Papirus" and any(os.path.isfile(os.path.join(p, "Titan", "index.theme")) for p in paths):
-        theme = "Titan"
+    theme = titan_icon_theme()
+    if not any(os.path.isfile(os.path.join(p, theme, "index.theme")) for p in paths):
+        theme = "Papirus-Dark" if theme.endswith("Dark") else "Papirus"
     try:
         QIcon.setThemeName(theme)
     except Exception:
