@@ -375,6 +375,14 @@ def test_logic():
         ok("Cortafuegos: lectura XML y catálogo", f"{len(cat)} servicios")
     except Exception as exc:
         fail("Cortafuegos: lógica", str(exc))
+    # Agente PolicyKit: mensaje en español y sin selector de identidad
+    try:
+        m = load_module("tpk", os.path.join(BIN, "titan-polkit-agent"))
+        msg = m.traducir_mensaje("Authentication is needed to run `/bin/true' as the super user", "", {})
+        assert "administrador" in msg and "/bin/true" in msg, msg
+        ok("Agente PolicyKit: mensaje traducido", msg[:60])
+    except Exception as exc:
+        fail("Agente PolicyKit: lógica", str(exc))
     # Centro de control: lectores del sistema
     try:
         m = load_module("tctrl", os.path.join(BIN, "titan-control"))
@@ -421,6 +429,17 @@ def test_system():
         ok("firewalld responde")
     else:
         warn("firewalld no responde", f"rc={rc} {err[:80]}")
+    # Diálogo de autenticación propio (PolicyKit) con estilo de Titan
+    agente = os.path.join(BIN, "titan-polkit-agent")
+    sesion = os.path.join(HOME, ".local/bin/titan-wayfire-session")
+    sesion_ok = os.path.isfile(sesion) and "titan-polkit-agent" in open(sesion, encoding="utf-8").read() \
+        and "lxqt-policykit-agent" not in open(sesion, encoding="utf-8").read()
+    rc, out, err = run(["pgrep", "-f", "/usr/libexec/lxqt-policykit-agent"], timeout=5)
+    if os.path.isfile(agente) and os.access(agente, os.X_OK) and sesion_ok and rc != 0:
+        ok("Agente PolicyKit propio de Titan")
+    else:
+        fail("Agente PolicyKit propio de Titan",
+             f"agente={os.path.isfile(agente)} sesion={sesion_ok} lxqt_vivo={rc == 0}")
     # Configuración Wayfire: input y output
     ini = os.path.join(HOME, ".config/wayfire.ini")
     if os.path.isfile(ini):
