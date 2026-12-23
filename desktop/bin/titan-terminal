@@ -56,6 +56,43 @@ def apply_scheme(name):
     BASE16 = list(sc["base16"])
 
 
+_LAST_CLIPBOARD = ""
+
+
+def clipboard_set(text):
+    global _LAST_CLIPBOARD
+    _LAST_CLIPBOARD = text or ""
+    try:
+        QApplication.clipboard().setText(_LAST_CLIPBOARD)
+    except Exception:
+        pass
+    # Si Qt no está anunciando el portapapeles en Wayland, wl-copy lo publica.
+    if shutil.which("wl-copy"):
+        try:
+            subprocess.Popen(["wl-copy"], stdin=subprocess.PIPE,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).communicate(
+                _LAST_CLIPBOARD.encode("utf-8"), timeout=1.0)
+        except Exception:
+            pass
+
+
+def clipboard_get():
+    try:
+        text = QApplication.clipboard().text()
+    except Exception:
+        text = ""
+    if text:
+        return text
+    if shutil.which("wl-paste"):
+        try:
+            r = subprocess.run(["wl-paste", "-n"], capture_output=True, text=True, timeout=1.2)
+            if r.returncode == 0 and r.stdout:
+                return r.stdout
+        except Exception:
+            pass
+    return _LAST_CLIPBOARD
+
+
 def tinted_icon(name, color, fallback="utilities-terminal", size=64):
     ic = theme_icon(name, fallback)
     if ic.isNull():
@@ -889,7 +926,7 @@ class TerminalView(QWidget):
                 self.context_callback(self, event.globalPosition().toPoint())
             return
         if event.button() == Qt.MiddleButton:
-            self.write_input(QApplication.clipboard().text().encode("utf-8"))
+            self.write_input(clipboard_get().encode("utf-8"))
             return
         if event.button() != Qt.LeftButton:
             return
@@ -989,12 +1026,17 @@ class TerminalView(QWidget):
         mods = event.modifiers()
         ctrl = bool(mods & Qt.ControlModifier)
         shift = bool(mods & Qt.ShiftModifier)
-        if ctrl and shift and event.key() == Qt.Key_C:
+        if (ctrl and shift and event.key() == Qt.Key_C) or (ctrl and event.key() == Qt.Key_Insert):
             text = self.selected_text() or self.screen.text()
-            QApplication.clipboard().setText(text)
+            clipboard_set(text)
             return
-        if ctrl and shift and event.key() == Qt.Key_V:
-            self.write_input(QApplication.clipboard().text().encode("utf-8"))
+        if ctrl and not shift and event.key() == Qt.Key_C:
+            selected = self.selected_text()
+            if selected:
+                clipboard_set(selected)
+                return
+        if (ctrl and shift and event.key() == Qt.Key_V) or (shift and event.key() == Qt.Key_Insert):
+            self.write_input(clipboard_get().encode("utf-8"))
             return
         if shift and event.key() == Qt.Key_PageUp:
             self.scroll_offset = min(len(self.screen.scrollback), self.scroll_offset + self.screen.rows)
@@ -1234,8 +1276,8 @@ class TerminalWindow(QMainWindow):
             return act
 
         self.act_new = mk("tab-new", "Nueva pestaña", "Ctrl+Shift+T", lambda: self.add_tab(self.current_cwd()))
-        self.act_copy = mk("edit-copy", "Copiar", "Ctrl+Shift+C", self.copy_current)
-        self.act_paste = mk("edit-paste", "Pegar", "Ctrl+Shift+V", self.paste_current)
+        self.act_copy = mk("edit-copy", "Copiar", ["Ctrl+Shift+C", "Ctrl+Insert"], self.copy_current)
+        self.act_paste = mk("edit-paste", "Pegar", ["Ctrl+Shift+V", "Shift+Insert"], self.paste_current)
         self.act_zoom_out = mk("zoom-out", "Reducir tamaño de letra", ["Ctrl+minus", "Ctrl+-"], lambda: self.zoom(-1))
         self.act_zoom_in = mk("zoom-in", "Aumentar tamaño de letra", ["Ctrl+plus", "Ctrl+="], lambda: self.zoom(1))
         self.act_reset_zoom = mk("zoom-original", "Tamaño normal (100 %)", "Ctrl+0", self.reset_zoom)
@@ -1471,12 +1513,12 @@ class TerminalWindow(QMainWindow):
         v = self.current_view()
         if v:
             text = v.selected_text() or v.screen.text()
-            QApplication.clipboard().setText(text)
+            clipboard_set(text)
 
     def paste_current(self):
         v = self.current_view()
         if v:
-            v.write_input(QApplication.clipboard().text().encode("utf-8"))
+            v.write_input(clipboard_get().encode("utf-8"))
             v.setFocus()
 
     def select_all_current(self):
@@ -1703,7 +1745,7 @@ class TerminalWindow(QMainWindow):
             self, "Atajos del Terminal",
             "Ctrl+Shift+T  Nueva pestaña (en la carpeta actual)\nCtrl+Shift+W  Cerrar pestaña\n"
             "Ctrl+Tab / Ctrl+Mayús+Tab  Cambiar de pestaña\nCtrl+Shift+N  Nueva ventana\n"
-            "Ctrl+Shift+C  Copiar selección\nCtrl+Shift+V  Pegar\nCtrl+Shift+A  Seleccionar todo\n"
+            "Ctrl+Shift+C / Ctrl+Insert  Copiar selección (Ctrl+C si hay selección)\nCtrl+Shift+V / Shift+Insert  Pegar\nCtrl+Shift+A  Seleccionar todo\n"
             "Ctrl+Shift+F  Buscar\nIntro / Mayús+Intro  Siguiente / anterior coincidencia (en búsqueda)\n"
             "Ctrl++ / Ctrl+- / Ctrl+0  Zoom\nF11  Pantalla completa\n"
             "Mayús+RePág / Mayús+AvPág  Desplazar historial\nCtrl+clic  Abrir enlace")
