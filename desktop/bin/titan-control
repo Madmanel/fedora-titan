@@ -634,9 +634,9 @@ WIDGET_DEFAULTS = {
     "enabled": True, "width": 252,
     "show_time": True, "show_date": True, "show_title": True,
     "time_format": "HH:mm", "date_format": "dddd, d MMMM",
-    "time_size": 32, "date_size": 17, "metric_size": 11, "value_size": 12,
+    "time_size": 52, "date_size": 16, "metric_size": 11, "value_size": 12,
     "bar_height": 10, "spacing": 15,
-    "background": True, "background_opacity": 55,
+    "background": False, "background_opacity": 55,
     "metrics": WIDGET_DEFAULT_METRICS, "colors": WIDGET_DEFAULT_COLORS,
 }
 
@@ -2138,7 +2138,7 @@ class AppearanceWindow(QMainWindow):
         self.spin_widget_bar_height.setRange(4, 24)
         self.spin_widget_bar_height.setValue(int(cfg.get("bar_height", 10)))
         self.spin_widget_bar_height.setSuffix(" px")
-        f3.addRow("Altura de barras:", self.spin_widget_bar_height)
+        f3.addRow("Grosor de los anillos:", self.spin_widget_bar_height)
         self.spin_widget_spacing = QSpinBox()
         self.spin_widget_spacing.setRange(4, 50)
         self.spin_widget_spacing.setValue(int(cfg.get("spacing", 15)))

@@ -1,4 +1,6 @@
 import QtQuick
+import QtQuick.Effects
+import QtQuick.Shapes
 import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
@@ -9,13 +11,15 @@ PanelWindow {
     id: win
     anchors { top: true; right: true }
     margins { top: Theme.topInset + 12; right: 26 }
-    // Fondo translúcido para que el texto se lea sobre cualquier fondo de pantalla
-    // (widget.json: "background": false lo quita, "background_opacity": 0-100)
-    readonly property bool hasBg: val("background", true) !== false
-    readonly property int pad: hasBg ? 18 : 0
-    // ¿Texto claro? (según el color de la hora) → fondo oscuro; si no, fondo claro
+    // Por defecto sin recuadro (como el widget original): el texto lleva una sombra suave
+    // para leerse sobre cualquier fondo. widget.json: "background": true pone un recuadro
+    // translúcido ("background_opacity": 0-100).
+    readonly property bool hasBg: val("background", false) === true
+    readonly property int pad: hasBg ? 20 : 8
+    // ¿Texto claro? (según el color de la hora) → sombra/recuadro oscuros; si no, claros
     readonly property color ink: col("clock", "#ffffff")
     readonly property bool lightInk: (0.2126 * ink.r + 0.7152 * ink.g + 0.0722 * ink.b) > 0.5
+    readonly property color faint: lightInk ? Qt.rgba(1, 1, 1, 0.16) : Qt.rgba(0, 0, 0, 0.12)
     implicitWidth: intVal("width", 252) + 2 * pad
     implicitHeight: body.implicitHeight + 2 * pad
     visible: val("enabled", true) !== false
@@ -71,6 +75,25 @@ PanelWindow {
     }
     function metricHasBar(k) {
         return k === "cpu" || k === "ram" || k === "disk" || k === "battery"
+    }
+    readonly property var ringMetrics: metricsList.filter(k => metricHasBar(k) && metricAvailable(k))
+    readonly property var rowMetrics: metricsList.filter(k => !metricHasBar(k) && metricAvailable(k))
+    function ringSub(k) {
+        switch (k) {
+        case "cpu": return st.temp !== undefined && metricsList.indexOf("temp") < 0 ? st.temp + " °C" : ""
+        case "ram": return st.mem_text ? String(st.mem_text).split("/")[0].trim() : ""
+        case "disk": return st.disk_text ? String(st.disk_text).split("/")[0].trim() : ""
+        case "battery": return st.bat_plugged ? "Cargando" : ""
+        }
+        return ""
+    }
+    function rowText(k) {
+        switch (k) {
+        case "net": return "↓ " + (st.down || "0") + "   ↑ " + (st.up || "0") + " KiB/s"
+        case "temp": return (st.temp !== undefined ? st.temp : "--") + " °C"
+        case "top": return (st.top_name || "--") + "  " + (st.top_cpu !== undefined ? st.top_cpu : "--") + " %"
+        }
+        return metricText(k)
     }
     function metricValue(k) {
         switch (k) {
@@ -143,62 +166,109 @@ PanelWindow {
         function onDateChanged() { win.clock = sysclock.date }
     }
 
-    component Metric: Column {
-        id: metric
+    // Anillo de progreso con el porcentaje dentro
+    component Ring: Column {
+        id: ring
         property string title
-        property color dotColor
-        property string valueText
+        property string sub
         property real value: 0
-        property color barColor
-        property bool showBar: true
-        property int titleSize: 11
-        property int valueSize: 12
-        property int barHeight: 10
-        spacing: 5
+        property color ringColor
+        property int size: 64
+        spacing: 4
+        Behavior on value { NumberAnimation { duration: 700; easing.type: Easing.OutCubic } }
         Item {
-            width: parent.width
-            height: Math.max(metric.titleSize, metric.valueSize) + 10
-            Rectangle {
-                width: Math.max(8, metric.barHeight)
-                height: Math.max(8, metric.barHeight)
-                radius: width / 2
-                color: metric.dotColor
-                anchors.verticalCenter: parent.verticalCenter
+            id: dial
+            width: ring.size
+            height: ring.size
+            anchors.horizontalCenter: parent.horizontalCenter
+            // Grosor del anillo según «Grosor de las barras» del Centro de control
+            readonly property real thick: Math.max(3, Math.min(ring.size * 0.2, win.intVal("bar_height", 10) * 0.65))
+            Shape {
+                anchors.fill: parent
+                preferredRendererType: Shape.CurveRenderer
+                ShapePath {
+                    strokeColor: win.faint
+                    strokeWidth: dial.thick
+                    fillColor: "transparent"
+                    capStyle: ShapePath.RoundCap
+                    PathAngleArc {
+                        centerX: ring.size / 2; centerY: ring.size / 2
+                        radiusX: (ring.size - dial.thick) / 2; radiusY: radiusX
+                        startAngle: 0; sweepAngle: 360
+                    }
+                }
+                ShapePath {
+                    strokeColor: ring.ringColor
+                    strokeWidth: dial.thick
+                    fillColor: "transparent"
+                    capStyle: ShapePath.RoundCap
+                    PathAngleArc {
+                        centerX: ring.size / 2; centerY: ring.size / 2
+                        radiusX: (ring.size - dial.thick) / 2; radiusY: radiusX
+                        startAngle: -90
+                        sweepAngle: 360 * Math.max(0.005, Math.min(1, ring.value / 100))
+                    }
+                }
             }
             Txt {
-                anchors { left: parent.left; leftMargin: Math.max(14, metric.barHeight + 7); verticalCenter: parent.verticalCenter }
-                text: metric.title
-                font.pixelSize: metric.titleSize
-                font.weight: Font.Normal
-                color: win.col("title", "#8fa3bf")
-            }
-            Txt {
-                anchors { right: parent.right; verticalCenter: parent.verticalCenter }
-                text: metric.valueText
-                font.pixelSize: metric.valueSize
-                font.weight: Font.Normal
-                color: win.col("value", "#eef4ff")
+                anchors.centerIn: parent
+                text: Math.round(ring.value) + "%"
+                font.pixelSize: Math.round(ring.size * 0.24)
+                font.weight: Font.DemiBold
+                color: win.col("value", "#ffffff")
             }
         }
+        Txt {
+            anchors.horizontalCenter: parent.horizontalCenter
+            text: ring.title
+            font.pixelSize: win.intVal("metric_size", 11)
+            color: win.col("title", "#ffffff")
+            opacity: 0.85
+        }
+        Txt {
+            anchors.horizontalCenter: parent.horizontalCenter
+            visible: ring.sub.length > 0
+            text: ring.sub
+            font.pixelSize: Math.max(9, win.intVal("metric_size", 11) - 1)
+            color: win.col("date", "#ffffff")
+            opacity: 0.6
+        }
+    }
+
+    // Fila compacta: punto de color, nombre y valor
+    component Row2: Item {
+        id: row2
+        property string title
+        property string valueText
+        property color dotColor
+        height: Math.max(win.intVal("metric_size", 11), win.intVal("value_size", 12)) + 8
         Rectangle {
-            visible: metric.showBar
-            width: parent.width
-            height: metric.barHeight
-            radius: height / 2
-            color: win.lightInk ? Qt.rgba(1, 1, 1, 0.13) : Qt.rgba(0, 0, 0, 0.10)
-            Rectangle {
-                width: parent.width * Math.max(0, Math.min(1, (metric.value || 0) / 100.0))
-                height: parent.height
-                radius: height / 2
-                color: metric.barColor
-            }
+            width: 7; height: 7; radius: 3.5
+            color: row2.dotColor
+            anchors.verticalCenter: parent.verticalCenter
+        }
+        Txt {
+            anchors { left: parent.left; leftMargin: 15; verticalCenter: parent.verticalCenter }
+            text: row2.title
+            font.pixelSize: win.intVal("metric_size", 11)
+            color: win.col("title", "#ffffff")
+            opacity: 0.85
+        }
+        Txt {
+            anchors { right: parent.right; verticalCenter: parent.verticalCenter }
+            width: Math.min(implicitWidth, parent.width * 0.68)
+            horizontalAlignment: Text.AlignRight
+            elide: Text.ElideRight
+            text: row2.valueText
+            font.pixelSize: win.intVal("value_size", 12)
+            color: win.col("value", "#ffffff")
         }
     }
 
     Rectangle {
         anchors.fill: parent
         visible: win.hasBg
-        radius: 20
+        radius: 22
         readonly property real alpha: Math.max(0, Math.min(100, win.intVal("background_opacity", 55))) / 100
         color: win.lightInk ? Qt.rgba(0.07, 0.08, 0.10, alpha) : Qt.rgba(0.98, 0.98, 0.99, alpha)
         border.color: win.lightInk ? Qt.rgba(1, 1, 1, 0.10) : Qt.rgba(0, 0, 0, 0.08)
@@ -211,36 +281,105 @@ PanelWindow {
         y: win.pad
         width: parent.width - 2 * win.pad
         spacing: win.intVal("spacing", 15)
+        // Sombra suave para leer el texto sin recuadro sobre fondos claros u oscuros
+        layer.enabled: !win.hasBg
+        layer.effect: MultiEffect {
+            shadowEnabled: true
+            shadowBlur: 0.45
+            shadowVerticalOffset: 1
+            shadowHorizontalOffset: 0
+            shadowColor: win.lightInk ? Qt.rgba(0, 0, 0, 0.75) : Qt.rgba(1, 1, 1, 0.8)
+        }
 
+        // Reloj grande y fino, fecha debajo y la marca discreta arriba a la derecha
         Item {
             width: parent.width
-            height: Math.max(20, Math.round(win.intVal("time_size", 32) * 1.32))
-            visible: win.val("show_time", true) !== false || win.val("show_title", true) !== false
-            Txt {
-                anchors.left: parent.left
-                anchors.verticalCenter: parent.verticalCenter
-                visible: win.val("show_time", true) !== false
-                text: win.clock ? Qt.locale().toString(win.clock, win.val("time_format", "HH:mm")) : ""
-                font.pixelSize: win.intVal("time_size", 32)
-                color: win.col("clock", "#ffffff")
-                font.weight: Font.Normal
+            visible: win.val("show_time", true) !== false || win.val("show_date", true) !== false
+            height: clockCol.implicitHeight
+            Column {
+                id: clockCol
+                spacing: -2
+                Txt {
+                    visible: win.val("show_time", true) !== false
+                    text: win.clock ? Qt.locale().toString(win.clock, win.val("time_format", "HH:mm")) : ""
+                    font.pixelSize: win.intVal("time_size", 52)
+                    font.weight: Font.Light
+                    color: win.col("clock", "#ffffff")
+                }
+                Txt {
+                    visible: win.val("show_date", true) !== false
+                    text: {
+                        if (!win.clock) return ""
+                        var t = Qt.locale().toString(win.clock, win.val("date_format", "dddd, d MMMM"))
+                        return t.charAt(0).toUpperCase() + t.slice(1)
+                    }
+                    font.pixelSize: win.intVal("date_size", 16)
+                    color: win.col("date", "#ffffff")
+                    opacity: 0.85
+                }
             }
             Txt {
-                anchors.right: parent.right
-                anchors.verticalCenter: parent.verticalCenter
+                anchors { right: parent.right; top: parent.top; topMargin: 10 }
                 visible: win.val("show_title", true) !== false
                 text: "TITAN"
-                font.pixelSize: 19
+                font.pixelSize: 11
+                font.weight: Font.DemiBold
+                font.letterSpacing: 3.5
                 color: win.col("clock", "#ffffff")
-                font.weight: Font.Normal
+                opacity: 0.55
             }
         }
-        Txt {
-            visible: win.val("show_date", true) !== false
-            text: win.clock ? Qt.locale().toString(win.clock, win.val("date_format", "dddd, d MMMM")) : ""
-            font.pixelSize: win.intVal("date_size", 17)
-            color: win.col("date", "#b9c8e0")
-            font.weight: Font.Normal
+
+        // CPU, RAM, disco y batería como anillos
+        Row {
+            id: rings
+            visible: win.ringMetrics.length > 0
+            width: parent.width
+            readonly property int n: Math.max(1, win.ringMetrics.length)
+            readonly property int ringSize: Math.min(70, Math.floor((width - (n - 1) * 10) / n) - 4)
+            spacing: n > 1 ? Math.floor((width - n * ringSize) / (n - 1)) : 0
+            Repeater {
+                model: win.ringMetrics
+                delegate: Ring {
+                    required property string modelData
+                    size: rings.ringSize
+                    title: win.metricTitle(modelData)
+                    sub: win.ringSub(modelData)
+                    value: win.metricValue(modelData)
+                    ringColor: win.col(modelData, "#8fa3bf")
+                }
+            }
+        }
+
+        Rectangle {
+            visible: win.rowMetrics.length > 0 && win.ringMetrics.length > 0
+            width: parent.width
+            height: 1
+            color: win.faint
+        }
+
+        // Red, temperatura y proceso con más CPU en filas compactas
+        Column {
+            visible: win.rowMetrics.length > 0
+            width: parent.width
+            spacing: 2
+            Repeater {
+                model: win.rowMetrics
+                delegate: Row2 {
+                    required property string modelData
+                    width: parent.width
+                    title: win.metricTitle(modelData)
+                    valueText: win.rowText(modelData)
+                    dotColor: win.col(modelData, "#8fa3bf")
+                }
+            }
+        }
+
+        Rectangle {
+            visible: notifItem.visible
+            width: parent.width
+            height: 1
+            color: win.faint
         }
 
         Item {
@@ -267,8 +406,7 @@ PanelWindow {
                         id: bellGlyph
                         name: Notifs.quiet ? "notifications-disabled-symbolic"
                               : (Notifs.unread > 0 ? "notification-new-symbolic" : "notifications-symbolic")
-                        tint: (Notifs.unread > 0 && !Notifs.quiet) ? Theme.accent
-                              : win.col("notif", win.col("value", "#ffffff"))
+                        tint: win.col("notif", win.col("value", "#ffffff"))
                         implicitSize: 20
                         anchors.centerIn: parent
                     }
@@ -305,8 +443,7 @@ PanelWindow {
                               : "Notificaciones"
                         font.pixelSize: win.intVal("value_size", 12)
                         font.weight: Font.Normal
-                        color: (Notifs.unread > 0 && !Notifs.quiet) ? Theme.accent
-                               : win.col("notif", win.col("title", "#ffffff"))
+                        color: win.col("notif", win.col("value", "#ffffff"))
                         elide: Text.ElideRight
                     }
                     Txt {
@@ -341,22 +478,5 @@ PanelWindow {
             }
         }
 
-        Repeater {
-            model: win.metricsList
-            delegate: Metric {
-                required property string modelData
-                visible: win.metricAvailable(modelData)
-                width: body.width
-                title: win.metricTitle(modelData)
-                dotColor: win.col(modelData, "#8fa3bf")
-                barColor: win.col(modelData, "#8fa3bf")
-                value: win.metricValue(modelData)
-                valueText: win.metricText(modelData)
-                showBar: win.metricHasBar(modelData)
-                titleSize: win.intVal("metric_size", 11)
-                valueSize: win.intVal("value_size", 12)
-                barHeight: win.intVal("bar_height", 10)
-            }
-        }
     }
 }

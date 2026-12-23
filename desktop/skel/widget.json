@@ -6,9 +6,9 @@
   "show_title": true,
   "time_format": "HH:mm",
   "date_format": "dddd, d MMMM",
-  "time_size": 32,
-  "date_size": 17,
-  "metric_size": 9,
+  "time_size": 52,
+  "date_size": 16,
+  "metric_size": 11,
   "value_size": 12,
   "bar_height": 10,
   "spacing": 15,
@@ -34,6 +34,6 @@
     "date": "#ffffff",
     "clock": "#ffffff"
   },
-  "background": true,
+  "background": false,
   "background_opacity": 55
 }
