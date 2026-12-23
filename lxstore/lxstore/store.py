@@ -1097,6 +1097,9 @@ class Store(QObject):
                 continue
             pct = backends.parse_percentage(line)
             low = line.casefold()
+            if ("nothing to update" in low or "nothing to do" in low
+                    or "nada que actualizar" in low):
+                task.meta["no_changes"] = True
             stage = None
             if low.startswith("installing app/"):
                 stage = f"Instalando {short}…" if short else "Instalando la aplicación…"
@@ -1373,9 +1376,15 @@ class Store(QObject):
         elif kind in ("flatpak-remove", "dnf-remove"):
             self.toast.emit(f"{short} se ha desinstalado.", "success")
         elif kind in ("flatpak-update", "dnf-upgrade"):
-            self.toast.emit(f"{short} se ha actualizado correctamente.", "success")
+            if task.meta.get("no_changes"):
+                self.toast.emit("No hay actualizaciones pendientes para este elemento.", "info")
+            else:
+                self.toast.emit(f"{short} se ha actualizado correctamente.", "success")
         elif kind == "flatpak-update-all":
-            self.toast.emit("Las aplicaciones Flatpak se han actualizado.", "success")
+            if task.meta.get("no_changes"):
+                self.toast.emit("No hay actualizaciones pendientes en Flatpak.", "info")
+            else:
+                self.toast.emit("Las aplicaciones Flatpak se han actualizado.", "success")
         elif kind == "dnf-upgrade-all":
             self.toast.emit("El sistema Fedora se ha actualizado.", "success")
         elif kind == "dnf-refresh":

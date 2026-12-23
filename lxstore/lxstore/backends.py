@@ -100,6 +100,55 @@ def flatpak_installed() -> dict[str, InstalledFlatpak]:
     return result
 
 
+def _flatpak_installed_commit_ids(ref: str, installation: str = "") -> set[str]:
+    """IDs de commit desplegados para una ref (incluye el ID alternativo de OCI)."""
+    variants: list[list[str]] = []
+    if installation == "user":
+        variants.append(["--user"])
+    elif installation and installation != "system":
+        variants.append([f"--installation={installation}"])
+    else:
+        variants.extend([[], ["--user"]])
+    for extra in variants:
+        proc = run_cmd(["flatpak", "info", *extra, ref], timeout=8)
+        if proc.returncode != 0:
+            continue
+        ids: set[str] = set()
+        for line in proc.stdout.splitlines():
+            s = line.strip()
+            for prefix in ("Commit:", "Alt-id:", "ID-alternativo:", "ID alternativo:"):
+                if s.startswith(prefix):
+                    val = s[len(prefix):].strip().rstrip("…").strip()
+                    if val:
+                        ids.add(val[:12])
+        if ids:
+            return ids
+    return set()
+
+
+def _drop_oci_alias_updates(rows: list[dict], installation: str = "") -> list[dict]:
+    """Descarta «actualizaciones» que en realidad son el mismo commit OCI con otro ID.
+
+    En remotos OCI (Fedora Flatpak) `flatpak remote-ls --updates` puede listar
+    una actualización cuyo commit remoto coincide con el ID alternativo del
+    commit ya instalado. `flatpak update` entonces responde «Nothing to update».
+    """
+    out: list[dict] = []
+    cache: dict[str, set[str]] = {}
+    for row in rows:
+        ref = str(_row_get(row, "ref") or "")
+        commit = str(_row_get(row, "commit") or "")[:12]
+        if ref and commit:
+            ids = cache.get(ref)
+            if ids is None:
+                ids = _flatpak_installed_commit_ids(ref, installation)
+                cache[ref] = ids
+            if commit in ids:
+                continue
+        out.append(row)
+    return out
+
+
 def flatpak_available_updates(cached: bool = False) -> list[dict]:
     """Refs de apps Flatpak instaladas que tienen actualización en el remoto.
 
@@ -108,7 +157,7 @@ def flatpak_available_updates(cached: bool = False) -> list[dict]:
     """
     cmd = [
         "flatpak", "remote-ls", "--updates", "--app", "--json",
-        "--columns=application,name,version,branch,arch,origin,ref,download-size,installed-size,options",
+        "--columns=application,name,version,branch,arch,origin,ref,download-size,installed-size,options,commit",
     ]
     if cached:
         cmd.append("--cached")
@@ -121,7 +170,9 @@ def flatpak_available_updates(cached: bool = False) -> list[dict]:
         rows = json.loads(proc.stdout)
     except ValueError:
         return []
-    return rows if isinstance(rows, list) else []
+    if not isinstance(rows, list):
+        return []
+    return _drop_oci_alias_updates(rows)
 
 
 def flatpak_runtime_updates(installed_apps_updates: list[dict] | None = None,
@@ -129,7 +180,7 @@ def flatpak_runtime_updates(installed_apps_updates: list[dict] | None = None,
     """Runtimes/extensions instalados con actualización disponible."""
     cmd = [
         "flatpak", "remote-ls", "--updates", "--runtime", "--json",
-        "--columns=ref,origin,branch,arch,download-size,installed-size,name,options",
+        "--columns=ref,origin,branch,arch,download-size,installed-size,name,options,commit",
     ]
     if cached:
         cmd.append("--cached")
@@ -142,7 +193,8 @@ def flatpak_runtime_updates(installed_apps_updates: list[dict] | None = None,
         rows = json.loads(proc.stdout)
     except ValueError:
         return []
-    return [r for r in rows if isinstance(r, dict) and str(r.get("ref", "")).startswith("runtime/")]
+    rows = [r for r in rows if isinstance(r, dict) and str(r.get("ref", "")).startswith("runtime/")]
+    return _drop_oci_alias_updates(rows)
 
 
 def flatpak_permissions(app_id: str, installation: str = "system") -> str:
