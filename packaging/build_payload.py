@@ -639,5 +639,14 @@ except Exception:
     pass
 ''', 0o755)
 
+# 12. Ajustes del núcleo
+# Swappiness baja por decisión de diseño: las aplicaciones se quedan en la RAM y abren antes.
+# Prefijo 40: systemd ordena por nombre de archivo sin mirar la carpeta, así que cualquier
+# archivo posterior de /etc/sysctl.d (p. ej. 99-swappiness.conf) manda sobre este.
+write("usr/lib/sysctl.d/40-titan.conf", """# Titan: valores del núcleo por defecto.
+# Para cambiarlos, no edites este archivo: crea /etc/sysctl.d/99-local.conf
+vm.swappiness = 10
+""")
+
 print("scripts de sesión escritos")
 print("PAYLOAD LISTO en", P)
