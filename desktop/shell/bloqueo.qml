@@ -4,8 +4,9 @@ import Quickshell.Io
 import Quickshell.Wayland
 import Quickshell.Services.Pam
 
-// Pantalla de bloqueo. Va en un proceso aparte (qt-shell-labwc bloquear): si se cae,
-// labwc mantiene la sesión bloqueada y el script vuelve a abrirla.
+// Pantalla de bloqueo. Mismo diseño que la pantalla de inicio (SDDM).
+// Va en un proceso aparte (qt-shell-labwc bloquear): si se cae, el compositor
+// mantiene la sesión bloqueada y el script vuelve a abrirla.
 ShellRoot {
     id: root
     property string password: ""
@@ -13,6 +14,12 @@ ShellRoot {
     property bool busy: false
     property bool caps: false
     property bool reveal: false
+    readonly property color textColor: Theme.cardText
+    readonly property color dim: Theme.dim
+    readonly property color card: Theme.card
+    readonly property color line: Theme.line
+    readonly property color hover: Theme.hover
+    readonly property string userName: Quickshell.env("USER") || "?"
 
     Component.onCompleted: Quickshell.watchFiles = false
 
@@ -21,6 +28,22 @@ ShellRoot {
         busy = true; error = ""
         if (!pam.start()) { busy = false; error = "No se pudo comprobar la contraseña" }
     }
+
+    component PowerButton: Rectangle {
+        id: button
+        property string icon
+        property string label
+        signal clicked()
+        width: 44; height: 44; radius: 22
+        color: area.containsMouse ? root.hover : "transparent"
+        Behavior on color { ColorAnimation { duration: 120 } }
+        Glyph { anchors.centerIn: parent; implicitSize: 20; tint: root.textColor; name: button.icon }
+        Txt { anchors { bottom: parent.top; bottomMargin: 6; horizontalCenter: parent.horizontalCenter }
+              text: button.label; font.pixelSize: 12; font.weight: Font.Normal; color: root.textColor
+              opacity: area.containsMouse ? 1 : 0; Behavior on opacity { NumberAnimation { duration: 120 } } }
+        MouseArea { id: area; anchors.fill: parent; hoverEnabled: true; onClicked: button.clicked() }
+    }
+
     PamContext {
         id: pam
         config: "swaylock"
@@ -29,9 +52,9 @@ ShellRoot {
             root.busy = false
             root.password = ""
             if (result === PamResult.Success) { lock.locked = false; bye.start() }
-            else root.error = "Contraseña incorrecta"
+            else { root.error = "Contraseña incorrecta"; input.forceActiveFocus() }
         }
-        onError: e => { root.busy = false; root.error = "Error al comprobar la contraseña" }
+        onError: e => { root.busy = false; root.error = "Error al comprobar la contraseña"; input.forceActiveFocus() }
     }
     Timer { id: bye; interval: 150; onTriggered: Qt.quit() }
     SystemClock { id: time; precision: SystemClock.Minutes }
@@ -56,20 +79,28 @@ ShellRoot {
                 anchors { horizontalCenter: parent.horizontalCenter; top: parent.top; topMargin: parent.height * 0.16 }
                 spacing: 2
                 Txt { anchors.horizontalCenter: parent.horizontalCenter; text: Qt.formatTime(time.date, "HH:mm")
-                      font.pixelSize: 92; font.weight: Font.Normal; color: Theme.cardText }
-                Txt { anchors.horizontalCenter: parent.horizontalCenter; font.pixelSize: 19; color: Theme.cardText
+                      font.pixelSize: 92; font.weight: Font.Normal; color: root.textColor }
+                Txt { anchors.horizontalCenter: parent.horizontalCenter; font.pixelSize: 19; color: root.textColor
                       text: Qt.locale().toString(time.date, "dddd, d 'de' MMMM") }
             }
+
             Column {
-                anchors { horizontalCenter: parent.horizontalCenter; top: parent.top; topMargin: parent.height * 0.58 }
-                spacing: 10
-                Txt { anchors.horizontalCenter: parent.horizontalCenter; text: Quickshell.env("USER"); font.pixelSize: 16; font.weight: Font.Normal }
+                anchors { horizontalCenter: parent.horizontalCenter; top: parent.top; topMargin: parent.height * 0.50 }
+                spacing: 12
+                Rectangle {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    width: 72; height: 72; radius: 36; color: Theme.accent
+                    Txt { anchors.centerIn: parent; color: "#ffffff"; font.pixelSize: 32; font.weight: Font.Normal
+                          text: root.userName.charAt(0).toUpperCase() }
+                }
+                Txt { anchors.horizontalCenter: parent.horizontalCenter; text: root.userName
+                      font.pixelSize: 17; font.weight: Font.Normal; color: root.textColor }
                 Rectangle {
                     id: box
                     width: 320; height: 46; radius: 23
-                    color: Theme.card
+                    color: root.card
                     border.width: root.error ? 2 : 1
-                    border.color: root.error ? "#e5484d" : Theme.line
+                    border.color: root.error ? "#e5484d" : root.line
                     SequentialAnimation {
                         id: shake
                         NumberAnimation { target: move; property: "x"; to: 10; duration: 50 }
@@ -85,7 +116,7 @@ ShellRoot {
                         enabled: !root.busy
                         onEnabledChanged: if (enabled) forceActiveFocus()
                         Component.onCompleted: forceActiveFocus()
-                        color: Theme.cardText
+                        color: root.textColor
                         selectionColor: Theme.accent
                         font.family: Theme.font
                         font.pixelSize: 16
@@ -101,7 +132,7 @@ ShellRoot {
                             if (e.modifiers & Qt.KeypadModifier) {
                                 var i = [Qt.Key_Insert, Qt.Key_End, Qt.Key_Down, Qt.Key_PageDown, Qt.Key_Left,
                                          Qt.Key_Clear, Qt.Key_Right, Qt.Key_Home, Qt.Key_Up, Qt.Key_PageUp].indexOf(e.key)
-                                if (i >= 0) { input.insert(input.cursorPosition, String(i)); root.password = input.text; root.error = ""; e.accepted = true; return }
+                                if (i >= 0 && !root.busy) { input.insert(input.cursorPosition, String(i)); root.password = input.text; root.error = ""; e.accepted = true; return }
                             }
                             var t = e.text
                             if (t.length === 1 && t.toLowerCase() !== t.toUpperCase())
@@ -110,20 +141,39 @@ ShellRoot {
                         }
                     }
                     Txt { anchors { left: input.left; verticalCenter: parent.verticalCenter }
-                          visible: !input.text.length; color: Theme.dim; font.pixelSize: 15
-                          text: root.busy ? "Comprobando…" : "Contraseña" }
+                          visible: !input.text.length; color: root.dim; font.pixelSize: 15
+                          text: "Contraseña" }
                     MouseArea {
                         id: eye
-                        anchors { right: parent.right; rightMargin: 8; verticalCenter: parent.verticalCenter }
+                        anchors { right: go.left; rightMargin: 4; verticalCenter: parent.verticalCenter }
                         width: 32; height: 32
                         onClicked: { root.reveal = !root.reveal; input.forceActiveFocus() }
-                        Glyph { anchors.centerIn: parent; tint: Theme.dim; implicitSize: 18
+                        Glyph { anchors.centerIn: parent; tint: root.dim; implicitSize: 18
                                 name: root.reveal ? "view-conceal-symbolic" : "view-reveal-symbolic" }
                     }
+                    Rectangle {
+                        id: go
+                        anchors { right: parent.right; rightMargin: 6; verticalCenter: parent.verticalCenter }
+                        width: 34; height: 34; radius: 17
+                        color: Theme.accent; opacity: input.text.length && !root.busy ? 1 : 0.35
+                        Behavior on opacity { NumberAnimation { duration: 120 } }
+                        Glyph { anchors.centerIn: parent; implicitSize: 18; tint: "#ffffff"; name: "go-next-symbolic" }
+                        MouseArea { anchors.fill: parent; onClicked: root.submit() }
+                    }
                 }
-                Txt { anchors.horizontalCenter: parent.horizontalCenter; height: 18
-                      color: root.error ? "#e5484d" : Theme.cardText; font.weight: Font.Normal
-                      text: root.error ? root.error + (root.caps ? " · Mayúsculas activadas" : "") : root.caps ? "Mayúsculas activadas" : "" }
+                Txt {
+                    anchors.horizontalCenter: parent.horizontalCenter; height: 18
+                    color: root.error ? "#e5484d" : root.textColor; font.weight: Font.Normal; font.pixelSize: 14
+                    text: root.busy ? "Comprobando…" : root.error ? root.error + (root.caps ? " · Mayúsculas activadas" : "") : root.caps ? "Mayúsculas activadas" : ""
+                }
+            }
+
+            Row {
+                anchors { right: parent.right; bottom: parent.bottom; margins: 18 }
+                spacing: 6
+                PowerButton { icon: "system-suspend-symbolic"; label: "Suspender"; onClicked: Quickshell.execDetached(["systemctl", "suspend"]) }
+                PowerButton { icon: "system-reboot-symbolic"; label: "Reiniciar"; onClicked: Quickshell.execDetached(["systemctl", "reboot"]) }
+                PowerButton { icon: "system-shutdown-symbolic"; label: "Apagar"; onClicked: Quickshell.execDetached(["systemctl", "poweroff"]) }
             }
         }
     }

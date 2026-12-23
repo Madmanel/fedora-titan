@@ -118,6 +118,21 @@ def aplicar_gtk_titan():
             pass
 
 
+def aplicar_pantalla_inicio():
+    """Sincroniza la pantalla de inicio SDDM con el modo, acento y fondo actuales."""
+    script = os.path.join(BASE, "pantalla-inicio.sh")
+    if not os.path.isfile(script):
+        return
+    env = dict(os.environ)
+    if os.geteuid() != 0:
+        env["SUDO"] = "sudo -n"
+    try:
+        subprocess.run([script], check=False, timeout=15, env=env,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except Exception:
+        pass
+
+
 def is_light(color):
     c = color.lstrip("#")[-6:]
     return sum(int(c[i:i + 2], 16) for i in (0, 2, 4)) > 380
@@ -141,6 +156,7 @@ def main():
         if theme.get("mode") != "dark":
             apply_windows(theme, False)   # lo demás ya lo ha escrito «Apariencia»
             aplicar_gtk_titan()
+            aplicar_pantalla_inicio()
             return
         want = "oscuro"
     if want not in ("claro", "oscuro"):
@@ -202,6 +218,7 @@ def main():
         theme.pop("wallpaper_dark", None)
     write(THEME, json.dumps(theme, indent=2, ensure_ascii=False))
     aplicar_gtk_titan()
+    aplicar_pantalla_inicio()
 
 
 if __name__ == "__main__":

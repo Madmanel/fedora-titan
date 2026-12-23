@@ -461,6 +461,26 @@ def test_system():
         ok("gsettings color-scheme sincronizado", esperado)
     else:
         fail("gsettings color-scheme", out.strip() or err.strip())
+    # Pantalla de inicio (SDDM) y de bloqueo con el mismo diseño
+    try:
+        sddm_dir = "/usr/share/sddm/themes/titan"
+        main_qml = open(os.path.join(sddm_dir, "Main.qml"), encoding="utf-8").read()
+        lock_qml = open(os.path.join(HOME, ".local/share/qt-desktop/labwc/shell/bloqueo.qml"), encoding="utf-8").read()
+        tconf = open("/etc/sddm.conf.d/titan.conf", encoding="utf-8").read()
+        theme_conf = open(os.path.join(sddm_dir, "theme.conf"), encoding="utf-8").read()
+        th = json.load(open(os.path.join(HOME, ".config/qt-shell/theme.json"), encoding="utf-8"))
+        modo_ok = ("modo=" + ("oscuro" if th.get("mode") == "dark" else "claro")) in theme_conf
+        acento_ok = ("acento=" + str(th.get("accent") or "#007aff")) in theme_conf
+        paridad = all(k in main_qml and k in lock_qml for k in ("Font.Normal", "0.16", "0.50", "Comprobando…", "Contraseña"))
+        sin_negritas = "DemiBold" not in main_qml and "Medium" not in main_qml and "DemiBold" not in lock_qml
+        fondos = all(os.path.isfile(os.path.join(sddm_dir, f)) for f in ("fondo-claro.png", "fondo-oscuro.png"))
+        if "Current=titan" in tconf and modo_ok and acento_ok and paridad and sin_negritas and fondos:
+            ok("Pantalla de inicio y bloqueo unificadas", "SDDM titan + bloqueo, modo/acento/fondo sincronizados")
+        else:
+            fail("Pantalla de inicio y bloqueo unificadas",
+                 f"conf={'Current=titan' in tconf} modo={modo_ok} acento={acento_ok} paridad={paridad} negritas={not sin_negritas} fondos={fondos}")
+    except Exception as exc:
+        fail("Pantalla de inicio y bloqueo unificadas", str(exc))
     # Campanilla de notificaciones en el widget de escritorio (conky)
     sh = os.path.join(HOME, ".local/share/qt-desktop/labwc/shell")
     try:
