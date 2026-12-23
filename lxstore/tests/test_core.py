@@ -1,4 +1,4 @@
-"""Pruebas unitarias de la lógica de Titan Store (sin red ni procesos externos).
+"""Pruebas unitarias de la lógica de la Tienda (sin red ni procesos externos).
 
 Ejecutar con:
     QT_QPA_PLATFORM=offscreen python3 -m unittest discover -s tests -v

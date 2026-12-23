@@ -21,7 +21,7 @@ Recommends:     dnf5daemon-server
 Recommends:     gtk3
 
 %description
-Titan Store es una tienda de aplicaciones ligera y moderna para el escritorio
+Tienda es una tienda de aplicaciones ligera y moderna para el escritorio
 LXQt de Fedora, al estilo de GNOME Software. Reúne en una sola interfaz las
 aplicaciones de Flathub, Fedora Flatpak y los repositorios RPM de Fedora
 (a través de dnf5daemon): permite explorar por categorías, buscar, ver
@@ -67,4 +67,4 @@ desktop-file-validate %{buildroot}%{_datadir}/applications/lxstore.desktop
 
 %changelog
 * Mon Dec 21 2026 Manel <manel@localhost> - 1.0.0-1
-- Primera versión de Titan Store
+- Primera versión de la Tienda

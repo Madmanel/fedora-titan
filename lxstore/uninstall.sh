@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Desinstala Titan Store de la instalación local del usuario.
+# Desinstala la Tienda de la instalación local del usuario.
 set -euo pipefail
 
 PREFIX="${PREFIX:-$HOME/.local}"
@@ -20,4 +20,4 @@ if command -v gtk-update-icon-cache >/dev/null 2>&1; then
     gtk-update-icon-cache -q -t -f "$ICONDIR" >/dev/null 2>&1 || true
 fi
 
-echo "Titan Store desinstalada de $PREFIX."
+echo "Tienda desinstalada de $PREFIX."
