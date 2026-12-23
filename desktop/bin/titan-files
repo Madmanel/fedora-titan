@@ -3325,7 +3325,7 @@ QLabel#zoomLabel {{ color: {fg}; padding: 0 8px 0 10px; }}
     def about_dialog(self):
         QMessageBox.information(
             self, "Acerca de Archivos",
-            "Archivos — Fedora Titan\n\nExplorador de archivos al estilo de GNOME Files: pestañas, "
+            "Explorador de archivos al estilo de GNOME Files: pestañas, "
             "miniaturas, zoom, búsqueda recursiva, recientes y destacados, montaje automático de USB, "
             "copiar/mover con progreso, papelera, comprimir/extraer y más.\n\n"
             "Atajos: pulsa el menú ☰ → «Atajos de teclado».")

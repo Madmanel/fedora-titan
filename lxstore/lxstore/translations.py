@@ -169,7 +169,7 @@ def _translate_text(text: str, target: str = "es") -> str:
         })
         req = urllib.request.Request(
             "https://translate.googleapis.com/translate_a/single?" + params,
-            headers={"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) Titan Store"},
+            headers={"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) lxstore"},
         )
         with urllib.request.urlopen(req, timeout=15) as response:
             payload = json.loads(response.read().decode("utf-8"))

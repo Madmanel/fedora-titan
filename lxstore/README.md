@@ -1,8 +1,8 @@
-# Titan Store
+# Tienda
 
 **Una tienda de aplicaciones estilo GNOME Software para Fedora LXQt.**
 
-Titan Store reúne en una sola interfaz las aplicaciones de **Flathub**, **Fedora Flatpak** y los
+La Tienda reúne en una sola interfaz las aplicaciones de **Flathub**, **Fedora Flatpak** y los
 repositorios **RPM de Fedora** (a través de `dnf5daemon`): explorar por categorías, buscar,
 ver capturas y detalles, instalar, desinstalar y mantener el sistema actualizado.
 
@@ -107,7 +107,7 @@ Instalación local para el usuario actual (no necesita root):
 ./uninstall.sh        # lo elimina todo (incluida la caché)
 ```
 
-Tras `./install.sh` aparece **Titan Store** en el menú de aplicaciones (categoría *Sistema*) y
+Tras `./install.sh` aparece **Tienda** en el menú de aplicaciones (categoría *Sistema*) y
 el comando `lxstore` en `~/.local/bin`.
 
 También hay un `Makefile`:
@@ -140,7 +140,7 @@ sudo dnf install ~/rpmbuild/RPMS/noarch/lxstore-1.0.0-1.*.noarch.rpm
 | --- | --- |
 | Buscar | Escribe en el cuadro de búsqueda, o pulsa `Ctrl+F` / `Ctrl+K`. `Intro` abre el primer resultado. |
 | Volver / avanzar | Botones de la barra superior o `Alt+Izquierda` / `Alt+Derecha`. `Esc` limpia la búsqueda o vuelve atrás. |
-| Inicio | Botón «Titan Store» o `Alt+Inicio`. |
+| Inicio | Botón «Tienda» o `Alt+Inicio`. |
 | Instalar / abrir | Botón principal de la fila o de la ficha de la aplicación. |
 | Desinstalar | Botón de papelera en *Instaladas*, o «Desinstalar» en la ficha (las apps Flatpak permiten además borrar sus datos). |
 | Actualizaciones | Botón «Actualizaciones» de la barra superior o `F5` para comprobarlas de nuevo. |

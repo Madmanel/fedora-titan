@@ -24,7 +24,7 @@ empaquetado RPM y los scripts para construir la imagen Live/instalable
 - `desktop/skel/` — configuración inicial de usuario (`theme.json`, `widget.json`,
   `menu.json`, `pinned.json`, `lxqt.conf`, `wayfire.ini`…).
 - `desktop/backgrounds/` — fondos Cupertino y colección NASA.
-- `lxstore/` — código fuente de la Tienda (Titan Store → «Tienda»).
+- `lxstore/` — código fuente de la Tienda.
 - `packaging/` — `titan-desktop.spec`, `build_payload.py`, `remaster_root.sh` y
   scripts de construcción de la ISO.
 

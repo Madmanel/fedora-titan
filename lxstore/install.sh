@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Instalador local de Titan Store para el usuario actual (no necesita root).
+# Instalador local de la Tienda para el usuario actual (no necesita root).
 #
 #   ./install.sh              → instala en ~/.local
 #   PREFIX=/otra/ruta ./install.sh
@@ -36,7 +36,7 @@ cp "$SRC_DIR/data/lxstore.svg" "$APPDIR/lxstore.svg"
 mkdir -p "$BINDIR"
 cat > "$BINDIR/lxstore" <<EOF
 #!/bin/sh
-# Lanzador de Titan Store
+# Lanzador de la Tienda
 export PYTHONPATH="$APPDIR\${PYTHONPATH:+:\$PYTHONPATH}"
 exec python3 -m lxstore "\$@"
 EOF
