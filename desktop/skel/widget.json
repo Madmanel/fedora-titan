@@ -10,7 +10,7 @@
   "date_size": 17,
   "metric_size": 11,
   "value_size": 12,
-  "bar_height": 4,
+  "bar_height": 10,
   "spacing": 15,
   "metrics": [
     "cpu",
