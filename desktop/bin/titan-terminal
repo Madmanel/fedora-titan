@@ -13,7 +13,7 @@ import sys
 import termios
 import time
 
-from PySide6.QtCore import Qt, QSize, QRect, QRectF, QSocketNotifier, QTimer, QSettings, QSignalBlocker, Signal, QUrl
+from PySide6.QtCore import Qt, QSize, QPointF, QRect, QRectF, QSocketNotifier, QTimer, QSettings, QSignalBlocker, Signal, QUrl
 from PySide6.QtGui import (QAction, QColor, QDesktopServices, QFont, QFontMetricsF, QIcon, QKeySequence,
                            QPainter, QPen, QPixmap, QShortcut)
 from PySide6.QtWidgets import (
@@ -108,6 +108,33 @@ def tinted_icon(name, color, fallback="utilities-terminal", size=64):
     p.fillRect(out.rect(), QColor(color))
     p.end()
     return QIcon(out)
+
+
+def drawn_icon(kind, color, size=32):
+    """Iconos de línea dibujados a mano: no dependen del tema y se tiñen limpios."""
+    pm = QPixmap(size, size)
+    pm.fill(Qt.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.Antialiasing)
+    pen = QPen(QColor(color))
+    pen.setWidthF(size / 12.0)
+    pen.setCapStyle(Qt.RoundCap)
+    p.setPen(pen)
+    s = float(size)
+    if kind == "search":
+        p.drawEllipse(QRectF(s * 0.18, s * 0.18, s * 0.46, s * 0.46))
+        p.drawLine(QPointF(s * 0.58, s * 0.58), QPointF(s * 0.82, s * 0.82))
+    elif kind == "menu":
+        for y in (0.3, 0.5, 0.7):
+            p.drawLine(QPointF(s * 0.2, s * y), QPointF(s * 0.8, s * y))
+    elif kind == "plus":
+        p.drawLine(QPointF(s * 0.5, s * 0.22), QPointF(s * 0.5, s * 0.78))
+        p.drawLine(QPointF(s * 0.22, s * 0.5), QPointF(s * 0.78, s * 0.5))
+    elif kind == "close":
+        p.drawLine(QPointF(s * 0.3, s * 0.3), QPointF(s * 0.7, s * 0.7))
+        p.drawLine(QPointF(s * 0.7, s * 0.3), QPointF(s * 0.3, s * 0.7))
+    p.end()
+    return QIcon(pm)
 
 
 def color_256(n):
@@ -1117,31 +1144,29 @@ class TabBar(QTabBar):
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setMinimumHeight(34)
+        self.setMinimumHeight(42)
         self.btn_add = QToolButton(self)
         self.btn_add.setObjectName("tabAdd")
-        self.btn_add.setText("+")
         self.btn_add.setToolTip("Nueva pestaña (Ctrl+Shift+T)")
-        self.btn_add.setFixedSize(24, 24)
+        self.btn_add.setIconSize(QSize(16, 16))
+        self.btn_add.setFixedSize(30, 30)
         self.btn_add.setFocusPolicy(Qt.NoFocus)
         self.btn_add.setCursor(Qt.PointingHandCursor)
         self.btn_add.clicked.connect(self.add_clicked)
 
         self.btn_search = QToolButton(self)
         self.btn_search.setObjectName("tabAction")
-        self.btn_search.setText("Buscar")
         self.btn_search.setToolTip("Buscar en la terminal (Ctrl+Shift+F)")
-        self.btn_search.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
         self.btn_search.setIconSize(QSize(16, 16))
-        self.btn_search.setFixedHeight(26)
+        self.btn_search.setFixedSize(32, 30)
         self.btn_search.setFocusPolicy(Qt.NoFocus)
         self.btn_search.setCursor(Qt.PointingHandCursor)
 
         self.btn_menu = QToolButton(self)
         self.btn_menu.setObjectName("tabAction")
-        self.btn_menu.setText("☰")
         self.btn_menu.setToolTip("Menú del terminal")
-        self.btn_menu.setFixedSize(28, 26)
+        self.btn_menu.setIconSize(QSize(16, 16))
+        self.btn_menu.setFixedSize(32, 30)
         self.btn_menu.setFocusPolicy(Qt.NoFocus)
         self.btn_menu.setCursor(Qt.PointingHandCursor)
         self.btn_menu.setPopupMode(QToolButton.InstantPopup)
@@ -1152,13 +1177,11 @@ class TabBar(QTabBar):
 
     def _reposition(self):
         h = self.height()
-        mw, mh = 28, 26
-        menu_x = max(4, self.width() - mw - 6)
+        mw, mh = 32, 30
+        menu_x = max(4, self.width() - mw - 8)
         self.btn_menu.move(menu_x, max(0, (h - mh) // 2))
-        self.btn_search.adjustSize()
-        sw = min(120, max(40, self.btn_search.sizeHint().width() + 10))
-        self.btn_search.setFixedSize(sw, 26)
-        self.btn_search.move(max(4, menu_x - sw - 2), max(0, (h - 26) // 2))
+        sw = 32
+        self.btn_search.move(max(4, menu_x - sw - 2), max(0, (h - mh) // 2))
         n = self.count()
         x = self.tabRect(n - 1).right() + 5 if n > 0 else 5
         limit = self.btn_search.x() - self.btn_add.width() - 4
@@ -1345,25 +1368,34 @@ class TerminalWindow(QMainWindow):
 
     def _chrome_colors(self):
         if self.cfg["scheme"] == "Claro":
-            return {"fg": "#1d1d1f", "bg": "#fbfcfe", "bar": "#f0f2f6", "tab": "#e7ebf2",
-                    "dim": "#5f6673", "line": "#d5dbe5", "hover": "#dfe6ef", "input": "#ffffff"}
-        return {"fg": "#e6e8ef", "bg": str(DEFAULT_BG.name()), "bar": "#23242c", "tab": "#23242c",
-                "dim": "#b8bcc8", "line": "#343643", "hover": "#343643", "input": "#1b1c22"}
+            return {"fg": "#1d1d1f", "bg": "#fbfcfe", "bar": "#eef1f6", "tab": "#eef1f6",
+                    "dim": "#6a717d", "line": "#d9dee7", "hover": "#e2e7ef", "sel": "#ffffff",
+                    "input": "#ffffff"}
+        bg = QColor(DEFAULT_BG)
+        return {"fg": "#e6e8ef", "bg": bg.name(), "bar": bg.lighter(118).name(), "tab": bg.lighter(118).name(),
+                "dim": "#9ca1ae", "line": bg.lighter(150).name(), "hover": bg.lighter(150).name(),
+                "sel": bg.name(), "input": bg.name()}
 
     def _apply_chrome(self):
         c = self._chrome_colors()
         self.setStyleSheet(
             f"QMainWindow {{ background: {c['bar']}; }}"
             f"QWidget {{ color: {c['fg']}; }}"
-            f"QToolButton#tabAction {{ background: transparent; border: none; color: {c['fg']}; padding: 2px 8px; border-radius: 6px; }}"
+            f"QToolButton#tabAction {{ background: transparent; border: none; color: {c['fg']}; padding: 0; border-radius: 8px; }}"
             f"QToolButton#tabAction:hover {{ background: {c['hover']}; }}"
+            f"QToolButton#tabAction::menu-indicator {{ image: none; width: 0; }}"
             f"QTabWidget::pane {{ border: none; background: {c['bg']}; }}"
-            f"QTabBar {{ background: {c['tab']}; }}"
-            f"QTabBar::tab {{ background: {c['tab']}; color: {c['dim']}; padding: 6px 6px 6px 14px; border: none; }}"
-            f"QTabBar::tab:selected {{ background: {c['bg']}; color: {c['fg']}; }}"
-            f"QToolButton#tabClose {{ background: transparent; border: none; color: {c['dim']}; padding: 0; border-radius: 4px; }}"
-            f"QToolButton#tabClose:hover {{ background: {c['hover']}; color: {c['fg']}; }}"
-            f"QToolButton#tabAdd {{ background: transparent; border: none; color: {c['fg']}; font-size: 18px; padding: 0; border-radius: 6px; }}"
+            f"QWidget#termPage {{ background: {c['bg']}; }}"
+            f"QTabBar {{ background: {c['tab']}; border-bottom: 1px solid {c['line']}; }}"
+            f"QTabBar::tab {{ background: transparent; color: {c['dim']}; padding: 6px 4px 6px 14px;"
+            f" margin: 6px 2px 6px 2px; border: 1px solid transparent; border-radius: 8px;"
+            f" min-width: 110px; max-width: 260px; }}"
+            f"QTabBar::tab:first {{ margin-left: 8px; }}"
+            f"QTabBar::tab:selected {{ background: {c['sel']}; color: {c['fg']}; border: 1px solid {c['line']}; }}"
+            f"QTabBar::tab:hover:!selected {{ background: {c['hover']}; color: {c['fg']}; }}"
+            f"QToolButton#tabClose {{ background: transparent; border: none; padding: 0; border-radius: 5px; }}"
+            f"QToolButton#tabClose:hover {{ background: {c['hover']}; }}"
+            f"QToolButton#tabAdd {{ background: transparent; border: none; padding: 0; border-radius: 8px; }}"
             f"QToolButton#tabAdd:hover {{ background: {c['hover']}; }}"
             f"QLineEdit {{ background: {c['input']}; color: {c['fg']}; border: 1px solid {c['line']};"
             f" border-radius: 8px; padding: 5px 8px; selection-background-color: #4da3ff; }}"
@@ -1372,7 +1404,8 @@ class TerminalWindow(QMainWindow):
             f" border-radius: 7px; padding: 3px 8px; }}"
             f"QPushButton:hover {{ background: {c['hover']}; }}"
             f"QScrollBar:vertical {{ background: transparent; width: 11px; margin: 0; }}"
-            f"QScrollBar::handle:vertical {{ background: {c['dim']}; border-radius: 4px; min-height: 28px; margin: 2px; }}"
+            f"QScrollBar::handle:vertical {{ background: {c['line']}; border-radius: 3px; min-height: 28px; margin: 2px 3px; }}"
+            f"QScrollBar::handle:vertical:hover {{ background: {c['dim']}; }}"
             f"QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0; }}"
             f"QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{ background: transparent; }}"
             f"QMenu {{ background: {c['input']}; color: {c['fg']}; border: 1px solid {c['line']}; padding: 5px; }}"
@@ -1389,7 +1422,14 @@ class TerminalWindow(QMainWindow):
         for act, icon_name in self._icon_actions:
             act.setIcon(tinted_icon(icon_name, color))
         if hasattr(self, "tab_bar"):
-            self.tab_bar.btn_search.setIcon(tinted_icon("edit-find", color, size=32))
+            self.tab_bar.btn_search.setIcon(drawn_icon("search", color))
+            self.tab_bar.btn_menu.setIcon(drawn_icon("menu", color))
+            self.tab_bar.btn_add.setIcon(drawn_icon("plus", color))
+            close_ic = drawn_icon("close", self._chrome_colors()["dim"])
+            for i in range(self.tabs.count()):
+                b = self.tabs.tabBar().tabButton(i, QTabBar.RightSide)
+                if b is not None:
+                    b.setIcon(close_ic)
             self.tab_bar._reposition()
 
     def _apply_fonts(self):
@@ -1421,8 +1461,10 @@ class TerminalWindow(QMainWindow):
     def add_tab(self, cwd=None, command=None):
         view = TerminalView(cwd=cwd or self.cfg["start_dir"] or HOME, command=command)
         page = QWidget()
+        page.setObjectName("termPage")
         h = QHBoxLayout(page)
-        h.setContentsMargins(0, 0, 0, 0)
+        # Margen para que el texto no vaya pegado al borde de la ventana
+        h.setContentsMargins(10, 6, 2, 2)
         h.setSpacing(0)
         bar = QScrollBar(Qt.Vertical)
         bar.setFixedWidth(12)
@@ -1434,9 +1476,10 @@ class TerminalWindow(QMainWindow):
         idx = self.tabs.addTab(page, "Terminal")
         close_btn = QToolButton()
         close_btn.setObjectName("tabClose")
-        close_btn.setText("✕")
+        close_btn.setIcon(drawn_icon("close", self._chrome_colors()["dim"]))
+        close_btn.setIconSize(QSize(12, 12))
         close_btn.setToolTip("Cerrar pestaña")
-        close_btn.setFixedSize(20, 20)
+        close_btn.setFixedSize(22, 22)
         close_btn.setFocusPolicy(Qt.NoFocus)
         close_btn.clicked.connect(lambda _=False, pg=page: self.close_tab(self.tabs.indexOf(pg)))
         self.tabs.tabBar().setTabButton(idx, QTabBar.RightSide, close_btn)

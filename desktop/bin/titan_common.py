@@ -60,16 +60,22 @@ def setup_icon_theme():
             theme = cp.get("General", "icon_theme", fallback=theme) or theme
     except Exception:
         pass
-    try:
-        QIcon.setThemeName(theme)
-    except Exception:
-        pass
     paths = list(QIcon.themeSearchPaths())
-    for p in (os.path.join(HOME, ".local/share/icons"), "/usr/share/icons", "/usr/share/pixmaps"):
-        if p not in paths and os.path.isdir(p):
-            paths.append(p)
+    # TITAN_ICONS: carpeta extra de temas (pruebas desde el repositorio)
+    extra = [os.environ.get("TITAN_ICONS", ""), os.path.join(HOME, ".local/share/icons"),
+             "/usr/share/icons", "/usr/share/pixmaps"]
+    for p in extra:
+        if p and p not in paths and os.path.isdir(p):
+            paths.insert(0, p) if p == extra[0] else paths.append(p)
     try:
         QIcon.setThemeSearchPaths(paths)
+    except Exception:
+        pass
+    # «Titan» = carpetas con el estilo de los iconos de Titan + todo lo demás de Papirus
+    if theme == "Papirus" and any(os.path.isfile(os.path.join(p, "Titan", "index.theme")) for p in paths):
+        theme = "Titan"
+    try:
+        QIcon.setThemeName(theme)
     except Exception:
         pass
 

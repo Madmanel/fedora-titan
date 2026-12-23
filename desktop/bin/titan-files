@@ -36,6 +36,43 @@ except ImportError:
     from PySide6.QtGui import QFileSystemModel
 
 from titan_common import HOME, human_size, icon_for, init_app, open_path, theme_icon, accent, is_dark
+from titan_common import theme_icon as _theme_icon_base
+
+# En modo oscuro los iconos monocromos de la interfaz (barra de herramientas, migas,
+# Recientes/Destacados) salían gris oscuro sobre fondo oscuro: se tiñen de claro.
+_MONO_ICONS = {"go-previous", "go-next", "go-up", "edit-rename",
+               "document-open-recent", "starred", "view-sidebar", "view-list", "view-grid",
+               "view-refresh", "list-add", "window-close", "edit-clear"}
+_DARK_CACHE = []
+
+
+def _is_dark_cached():
+    if not _DARK_CACHE:
+        _DARK_CACHE.append(bool(is_dark()))
+    return _DARK_CACHE[0]
+
+
+def theme_icon(name, fallback="qt-appearance"):
+    ic = _theme_icon_base(name, fallback)
+    if not name or ic.isNull() or not _is_dark_cached():
+        return ic
+    if name not in _MONO_ICONS and not name.endswith("-symbolic"):
+        return ic
+    pm = ic.pixmap(QSize(64, 64))
+    if pm.isNull():
+        return ic
+    out = QPixmap(pm.size())
+    out.fill(Qt.transparent)
+    p = QPainter(out)
+    p.drawPixmap(0, 0, pm)
+    p.setCompositionMode(QPainter.CompositionMode_SourceIn)
+    p.fillRect(out.rect(), QColor("#e4e4ea"))
+    p.end()
+    return QIcon(out)
+
+
+def icon_for(name, size=20, fallback="qt-appearance"):
+    return theme_icon(name, fallback).pixmap(QSize(size, size))
 
 IMAGE_EXT = {".png", ".jpg", ".jpeg", ".jfif", ".webp", ".gif", ".bmp", ".svg", ".ico",
              ".avif", ".tif", ".tiff", ".pdf"}
@@ -1473,6 +1510,9 @@ class FilesWindow(QMainWindow):
         self.hover = "rgba(255,255,255,0.08)" if d else "rgba(0,0,0,0.05)"
         self.hover_strong = "rgba(255,255,255,0.13)" if d else "rgba(0,0,0,0.08)"
         self.sel_side = "rgba(255,255,255,0.16)" if d else "rgba(0,0,0,0.09)"
+        a = self.acc
+        self.sel_side_acc = f"rgba({a.red()},{a.green()},{a.blue()},{0.28 if d else 0.16})"
+        self.sel_side_text = a.lighter(150).name() if d else a.darker(150).name()
         self.entry_bg = "#2a2a31" if d else "#f2f2f7"
 
     def _build_qss(self):
@@ -1490,11 +1530,13 @@ QToolButton:hover {{ background: {hover_strong}; }}
 QToolButton:pressed {{ background: {hover}; }}
 QToolButton:disabled {{ color: {dim}; }}
 QToolButton:checked {{ background: {sel_side}; }}
+QToolButton::menu-indicator {{ image: none; width: 0; }}
 QToolButton#trashButton {{ border: 1px solid {line}; border-radius: 9px; padding: 5px 12px; font-size: 10pt; }}
 QToolButton#trashButton:hover {{ background: {hover_strong}; }}
 QFrame#crumbBar {{ background: {header_bg}; border: 1px solid {line}; border-radius: 11px; }}
 QFrame#crumbBar QToolButton {{ padding: 2px 8px; border-radius: 7px; color: {fg}; font-size: 10pt; }}
 QFrame#crumbBar QToolButton:hover {{ background: {hover_strong}; }}
+QFrame#crumbBar QToolButton#crumbCurrent {{ font-weight: 600; }}
 QLabel#crumbSep {{ color: {dim}; padding: 0 1px; }}
 QLineEdit {{ background: {header_bg}; color: {fg}; border: 1px solid {line};
     border-radius: 11px; padding: 6px 12px; selection-background-color: {acc}; selection-color: #ffffff; }}
@@ -1513,7 +1555,7 @@ QFrame#sideSep {{ background-color: {line}; border: none; }}
 QListWidget {{ background: transparent; border: none; outline: none; padding: 2px 8px; }}
 QListWidget#sideList::item {{ height: 34px; padding-left: 8px; border-radius: 8px; color: {fg}; }}
 QListWidget#sideList::item:hover {{ background: {hover}; }}
-QListWidget#sideList::item:selected {{ background: {sel_side}; color: {fg}; }}
+QListWidget#sideList::item:selected {{ background: {self.sel_side_acc}; color: {self.sel_side_text}; }}
 QLabel#sideHeader {{ padding: 4px 16px 4px 16px; color: {dim}; font-size: 9.5pt; font-weight: 600; }}
 QListView#iconView {{ background: transparent; border: none; outline: none; }}
 QTreeView#listView {{ background: transparent; border: none; outline: none; alternate-background-color: transparent; }}
@@ -1648,9 +1690,9 @@ QLabel#zoomLabel {{ color: {fg}; padding: 0 8px 0 10px; }}
                                         QKeySequence("Ctrl+-")])
         self.act_zoom_reset = self._make_action("zoom-original", "Tamaño normal de iconos", "Ctrl+0",
                                                 self.reset_zoom)
-        self.act_search = self._make_action("edit-find", "Buscar", None,
+        self.act_search = self._make_action("edit-find-symbolic", "Buscar", None,
                                             self._toggle_search, checkable=True)
-        self.act_search_key = self._make_action("edit-find", "Buscar", "Ctrl+F",
+        self.act_search_key = self._make_action("edit-find-symbolic", "Buscar", "Ctrl+F",
                                                 self._search_shortcut)
         self.act_copy = self._make_action("edit-copy", "Copiar", "Ctrl+C", self.copy_selected, view_only=True)
         self.act_cut = self._make_action("edit-cut", "Cortar", "Ctrl+X", self.cut_selected, view_only=True)
@@ -2969,7 +3011,7 @@ QLabel#zoomLabel {{ color: {fg}; padding: 0 8px 0 10px; }}
         def total_width(items, sep_count):
             w = edit_w + margins + 10
             for kind, label, _t in items:
-                w += 28 if kind == "home" else btn_width(label)
+                w += btn_width("Inicio") + 16 if kind == "home" else btn_width(label)
             w += sep_count * 12
             return w
 
@@ -2998,9 +3040,14 @@ QLabel#zoomLabel {{ color: {fg}; padding: 0 8px 0 10px; }}
                 add(make_sep())
             if kind == "home":
                 hb = QToolButton()
-                hb.setIcon(theme_icon("user-home", "user-home"))
+                hb.setIcon(theme_icon("user-home-symbolic", "user-home"))
+                hb.setIconSize(QSize(16, 16))
+                hb.setText("Inicio")
+                hb.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
                 hb.setToolTip(HOME)
-                hb.setFixedSize(28, 28)
+                hb.setFixedHeight(28)
+                if i == len(items) - 1:
+                    hb.setObjectName("crumbCurrent")
                 hb.setAutoRaise(True)
                 hb.setCursor(Qt.PointingHandCursor)
                 hb.clicked.connect(lambda _=False: self.navigate(HOME))
@@ -3018,7 +3065,10 @@ QLabel#zoomLabel {{ color: {fg}; padding: 0 8px 0 10px; }}
                 eb.setPopupMode(QToolButton.InstantPopup)
                 add(eb)
             else:
-                add(make_crumb_btn(label, target))
+                cb = make_crumb_btn(label, target)
+                if i == len(items) - 1:
+                    cb.setObjectName("crumbCurrent")
+                add(cb)
         w = total_width(items, sep_count)
         self.crumb_layout.insertStretch(self.crumb_layout.count(), 1)
         self.crumb_layout.addWidget(self.crumb_edit_btn)

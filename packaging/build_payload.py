@@ -113,6 +113,12 @@ copy_tree(os.path.join(REPO, "lxstore/lxstore"), "usr/share/lxstore/lxstore",
           ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
 print("scripts copiados")
 
+# Tema de iconos «Titan» (carpetas a juego con los iconos de Titan; hereda de Papirus)
+import subprocess as _sp
+_sp.run([sys.executable, os.path.join(REPO, "desktop/icons/tema-titan/generar.py")], check=True,
+        stdout=_sp.DEVNULL)
+copy_tree(os.path.join(REPO, "desktop/icons/tema-titan/Titan"), "usr/share/icons/Titan")
+
 # 4. Shell QML y configuración de labwc
 SHELL_REL = "usr/lib/titan/labwc/shell"
 copy_tree(os.path.join(SRC, "shell"), SHELL_REL, ignore=shutil.ignore_patterns("*.log", "__pycache__"))
