@@ -12,8 +12,8 @@ namespace rounded_corners
 {
     const std::string vertex_source = R"(
 #version 100
-attribute mediump vec2 position;
-varying mediump vec2 fposition;
+attribute highp vec2 position;
+varying highp vec2 fposition;
 
 uniform mat4 matrix;
 
@@ -22,44 +22,47 @@ void main() {
     fposition = position;
 })";
 
+    // Todo en highp: con mediump, Mesa (radeonsi y otros) usa floats de 16 bits y las
+    // coordenadas de pantalla > 1024 px pierden precisión → el texto de las ventanas
+    // se muestrea desplazado y se ve roto/punteado.
     const std::string frag_source = R"(
 #version 100
 @builtin_ext@
 
-varying mediump vec2 fposition;
+varying highp vec2 fposition;
 @builtin@
 
 // Top left corner
-uniform mediump vec2 top_left;
+uniform highp vec2 top_left;
 
 // Top left corner with shadows included
-uniform mediump vec2 full_top_left;
+uniform highp vec2 full_top_left;
 
 // Bottom right corner
-uniform mediump vec2 bottom_right;
+uniform highp vec2 bottom_right;
 
 // Bottom right corner with shadows included
-uniform mediump vec2 full_bottom_right;
+uniform highp vec2 full_bottom_right;
 
 // Rounding radius
-uniform mediump float radius;
+uniform highp float radius;
 
 // Edge softness
-uniform mediump float edge_softness;
+uniform highp float edge_softness;
 
 // Border thickness
-uniform mediump float border_size;
+uniform highp float border_size;
 
 // Border color
-uniform mediump vec4 border_color;
+uniform highp vec4 border_color;
 
 // Shadow softness
-uniform mediump float shadow_softness;
+uniform highp float shadow_softness;
 
 // Shadow color
-uniform mediump vec4 shadow_color;
+uniform highp vec4 shadow_color;
 
-mediump float rect_sdf(mediump vec2 center, mediump vec2 size, mediump float radius)
+highp float rect_sdf(highp vec2 center, highp vec2 size, highp float radius)
 {
     return length(max(abs(center) - size + radius, 0.0)) - radius;
 }
@@ -72,22 +75,22 @@ void main()
     highp vec4 pixel_color = get_pixel(uv);
 
     // Calculate data for sdf and alphas
-    mediump vec2 size = bottom_right - top_left;
-    mediump vec2 half_size = size / 2.0;
-    mediump vec2 center = top_left + size / 2.0;
-    mediump float distance = rect_sdf(fposition - top_left - half_size, half_size - 12.0, radius);
-    mediump float smoothed_alpha = 1.0 - smoothstep(0.0, edge_softness * 2.0, distance);
+    highp vec2 size = bottom_right - top_left;
+    highp vec2 half_size = size / 2.0;
+    highp vec2 center = top_left + size / 2.0;
+    highp float distance = rect_sdf(fposition - top_left - half_size, half_size - 12.0, radius);
+    highp float smoothed_alpha = 1.0 - smoothstep(0.0, edge_softness * 2.0, distance);
     
     // Border pass
     if (border_size > 0.0)
     {
-        mediump float border_alpha = 1.0 - smoothstep(max(0.0, border_size - (edge_softness * 2.0)), border_size, abs(distance));
+        highp float border_alpha = 1.0 - smoothstep(max(0.0, border_size - (edge_softness * 2.0)), border_size, abs(distance));
         pixel_color = mix(pixel_color, border_color, border_alpha);
     }
 
     // Shadow pass
     highp vec4 before_shadow = mix(vec4(0.0, 0.0, 0.0, 0.0), pixel_color, smoothed_alpha);
-    mediump float shadow_alpha = 1.0 - smoothstep(0.0, shadow_softness, distance);
+    highp float shadow_alpha = 1.0 - smoothstep(0.0, shadow_softness, distance);
     gl_FragColor = mix(before_shadow, shadow_color, shadow_alpha - smoothed_alpha);
 })";
 
@@ -200,7 +203,11 @@ void main()
 
         void upload_data()
         {
-            wlr_box src_box = wf::scene::view_2d_transformer_t::get_bounding_box();
+            // La textura (get_texture) cubre exactamente get_children_bounding_box().
+            // view_2d_transformer_t::get_bounding_box() pasa la caja por la transformación
+            // con floats y redondea hacia fuera: puede salir 1 px mayor y la ventana se
+            // muestrea estirada una fracción de píxel (texto roto/punteado).
+            wlr_box src_box = get_children_bounding_box();
             auto geometry = view->get_geometry();
             float x = geometry.x - shadow_margin, y = geometry.y - shadow_margin,
                   w = geometry.width + shadow_margin * 2, h = geometry.height + shadow_margin * 2;
