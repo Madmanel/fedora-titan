@@ -8,3 +8,4 @@ Terminal=false
 Categories=System;PackageManager;Settings;
 Keywords=software;paquetes;dnf;actualizar;instalar;
 StartupNotify=true
+NoDisplay=true

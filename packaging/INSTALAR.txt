@@ -35,7 +35,8 @@ ACTUALIZACIONES DESDE LOS REPOSITORIOS DE FEDORA
 - Para ver y aplicar actualizaciones:
       sudo dnf check-update
       sudo dnf upgrade titan-desktop
-  También aparecen en la app "Paquetes" (Buscar actualizaciones) y en la Tienda.
+  También aparecen en la Tienda (Actualizaciones). Para administración avanzada,
+  abre la Tienda y entra en el menú ☰ → "Paquetes del sistema…".
 
 REPOSITORIO DE CÓDIGO
 ---------------------

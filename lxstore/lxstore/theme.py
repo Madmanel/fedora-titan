@@ -298,6 +298,16 @@ QFrame#ScreenshotFrame { background: $surface_alt; border: 1px solid $border; bo
 
 QFrame#InfoCard { background: $surface; border: 1px solid $border; border-radius: 12px; }
 
+QListWidget#PackageList {
+    background: $surface; border: 1px solid $border; border-radius: 12px;
+    padding: 4px; color: $text; outline: 0;
+}
+QListWidget#PackageList::item {
+    padding: 5px 8px; border-radius: 8px; color: $text;
+}
+QListWidget#PackageList::item:hover { background: $surface_hover; }
+QListWidget#PackageList::item:selected { background: $accent_soft; color: $text; }
+
 QFrame#TaskBar { background: $surface; border-top: 1px solid $border; }
 QFrame#ToastFrame { border-radius: 10px; background: $text; }
 QLabel#ToastLabel { color: $surface; font-size: 12px; }

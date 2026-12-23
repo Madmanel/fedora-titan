@@ -31,6 +31,7 @@ from .pages.detail import DetailPage
 from .pages.home import HomePage
 from .pages.installed import InstalledPage
 from .pages.search import SearchPage
+from .pages.system_packages import SystemPackagesPage
 from .pages.updates import UpdatesPage
 from .widgets import ElidedLabel, TaskBar, Toast, icon_button, make_button, make_label, set_prop
 
@@ -133,6 +134,8 @@ class HeaderBar(QFrame):
 
         self.menu = QMenu(self)
         self._add_menu_action("refresh", "Actualizar catálogo", "refresh")
+        self._add_menu_action("packages", "Paquetes del sistema…", "package")
+        self.menu.addSeparator()
         self._add_menu_action("prefs", "Preferencias…", "sliders")
         self._add_menu_action("shortcuts", "Atajos de teclado", "info")
         self.menu.addSeparator()
@@ -276,8 +279,9 @@ class MainWindow(QMainWindow):
         self.detail_page = DetailPage(ctx, self.stack)
         self.installed_page = InstalledPage(ctx, self.stack)
         self.updates_page = UpdatesPage(ctx, self.stack)
+        self.packages_page = SystemPackagesPage(ctx, self.stack)
         for page in (self.home_page, self.search_page, self.category_page, self.detail_page,
-                     self.installed_page, self.updates_page):
+                     self.installed_page, self.updates_page, self.packages_page):
             self.stack.addWidget(page)
 
         self.task_bar = TaskBar(ctx, central)
@@ -324,6 +328,7 @@ class MainWindow(QMainWindow):
 
         self.updates_page.item_action.connect(self._on_update_action)
         self.updates_page.entry_activated.connect(self.open_detail)
+        self.store.task_finished.connect(self.packages_page.on_task_finished)
 
         # Señales del store
         self.store.toast.connect(self.show_toast)
@@ -469,6 +474,10 @@ class MainWindow(QMainWindow):
         elif kind == "updates":
             self.stack.setCurrentWidget(self.updates_page)
             title = "Actualizaciones"
+            self.header.search.set_text_silently("")
+        elif kind == "packages":
+            self.stack.setCurrentWidget(self.packages_page)
+            title = "Paquetes del sistema"
             self.header.search.set_text_silently("")
         else:
             self.stack.setCurrentWidget(self.home_page)
@@ -638,6 +647,8 @@ class MainWindow(QMainWindow):
             self.navigate(("updates",))
         elif key == "refresh":
             self.store.refresh_catalog()
+        elif key == "packages":
+            self.navigate(("packages",))
         elif key == "prefs":
             from .preferences import PreferencesDialog
             PreferencesDialog(self.ctx, self).exec()

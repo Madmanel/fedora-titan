@@ -667,6 +667,123 @@ class Store(QObject):
 
         self._spawn(work, done, lambda _msg: callback(entry.key, None))
 
+    # ------------------------------------------------------------------
+    # Herramienta de paquetes del sistema (RPM / dnf5)
+    # ------------------------------------------------------------------
+    def search_system_packages(self, pattern: str,
+                               callback: Callable[[list[dict], str], None]) -> None:
+        def work():
+            ok, events, error = run_helper_sync(["search", pattern], timeout=60)
+            items: list[dict] = []
+            for ev in events:
+                if ev.get("event") == "result":
+                    items = ev.get("items") or []
+                    break
+            return items, ("" if ok else (error or "No se pudo buscar en los repositorios."))
+
+        self._spawn(work, lambda res: callback(*res),
+                    lambda msg: callback([], msg or "No se pudo buscar en los repositorios."))
+
+    def list_installed_packages(self, callback: Callable[[list[dict], str], None]) -> None:
+        def work():
+            ok, events, error = run_helper_sync(["installed"], timeout=40)
+            items: list[dict] = []
+            for ev in events:
+                if ev.get("event") == "result":
+                    items = ev.get("items") or []
+                    break
+            return items, ("" if ok else (error or "No se pudo leer la lista de paquetes instalados."))
+
+        self._spawn(work, lambda res: callback(*res),
+                    lambda msg: callback([], msg or "No se pudo leer la lista de paquetes instalados."))
+
+    def preview_remove_names(self, names: list[str],
+                             callback: Callable[[list[str], str], None]) -> None:
+        names = [n for n in names if n]
+        if not names:
+            callback([], "")
+            return
+
+        def work():
+            ok, events, error = run_helper_sync(["preview-remove", *names], timeout=60)
+            items = next((ev.get("items") or [] for ev in events if ev.get("event") == "result"), [])
+            extra = sorted({str(i.get("name")) for i in items} - set(names) - {""})
+            return extra, ("" if ok else (error or "No se pudo consultar a Fedora."))
+
+        self._spawn(work, lambda res: callback(*res),
+                    lambda msg: callback([], msg or "No se pudo consultar a Fedora."))
+
+    def install_system_packages(self, names: list[str]) -> None:
+        names = [n for n in names if n]
+        if not names:
+            return
+        short = names[0] if len(names) == 1 else f"{len(names)} paquetes"
+        self._enqueue(Task("dnf-install", f"Instalando {short}", short_name=short,
+                           cancellable=False, meta={"specs": names}))
+
+    def remove_system_packages(self, names: list[str]) -> None:
+        names = [n for n in names if n]
+        if not names:
+            return
+        short = names[0] if len(names) == 1 else f"{len(names)} paquetes"
+        self._enqueue(Task("dnf-remove", f"Desinstalando {short}", short_name=short,
+                           cancellable=False, meta={"specs": names}))
+
+    def upgrade_system_packages(self, names: list[str]) -> None:
+        names = [n for n in names if n]
+        if not names:
+            return
+        short = names[0] if len(names) == 1 else f"{len(names)} paquetes"
+        self._enqueue(Task("dnf-upgrade", f"Actualizando {short}", short_name=short,
+                           cancellable=False, meta={"specs": names}))
+
+    def upgrade_all_system_packages(self) -> None:
+        self._enqueue(Task("dnf-upgrade-all", "Actualizando el sistema Fedora",
+                           cancellable=False, short_name="Sistema Fedora"))
+
+    def refresh_system_repositories(self) -> None:
+        self._enqueue(Task("dnf-refresh", "Actualizando repositorios de Fedora",
+                           cancellable=False, short_name="Repositorios de Fedora"))
+
+    def undo_system_transaction(self, tx_id: int) -> None:
+        self._enqueue(Task("dnf-history-undo", f"Revirtiendo transacción {tx_id}",
+                           short_name=f"Transacción {tx_id}", cancellable=False,
+                           meta={"specs": [str(tx_id)]}))
+
+    def system_history(self, callback: Callable[[list[dict], str], None]) -> None:
+        def work():
+            proc = backends.run_cmd(["dnf5", "history", "list", "--json"], timeout=25, env=C_ENV)
+            if proc.returncode != 0:
+                err = (proc.stderr or "").strip().splitlines()
+                return [], (err[-1] if err else "No se pudo leer el historial de dnf5.")
+            try:
+                data = json.loads(proc.stdout or "[]")
+            except ValueError:
+                return [], "El historial de dnf5 no devolvió datos válidos."
+            return (data if isinstance(data, list) else []), ""
+
+        self._spawn(work, lambda res: callback(*res),
+                    lambda msg: callback([], msg or "No se pudo leer el historial de dnf5."))
+
+    def system_history_info(self, tx_id: int,
+                            callback: Callable[[dict, str], None]) -> None:
+        def work():
+            proc = backends.run_cmd(["dnf5", "history", "info", str(tx_id), "--json"],
+                                    timeout=25, env=C_ENV)
+            if proc.returncode != 0:
+                err = (proc.stderr or "").strip().splitlines()
+                return {}, (err[-1] if err else "No se pudo leer la transacción.")
+            try:
+                data = json.loads(proc.stdout or "[]")
+            except ValueError:
+                return {}, "La transacción no devolvió datos válidos."
+            if isinstance(data, list) and data:
+                return data[0], ""
+            return {}, "No se encontró la transacción."
+
+        self._spawn(work, lambda res: callback(*res),
+                    lambda msg: callback({}, msg or "No se pudo leer la transacción."))
+
     def get_dnf_info(self, pkgname: str, callback: Callable[[dict], None]) -> None:
         if not pkgname:
             callback({})
@@ -738,10 +855,15 @@ class Store(QObject):
             info["repo_id"] = str(best.get("repo_id") or "")
             info["summary"] = str(best.get("summary") or "")
             info["arch"] = str(best.get("arch") or "")
+            for field in ("description", "license", "url"):
+                info[field] = str(best.get(field) or "")
         if installed:
             inst = installed[0]
             info["installed_evr"] = str(inst.get("evr") or "")
             info["installed_size"] = int(inst.get("install_size") or 0)
+            for field in ("summary", "arch", "description", "license", "url", "repo_id"):
+                if not info.get(field):
+                    info[field] = str(inst.get(field) or "")
         return info
 
     # ------------------------------------------------------------------
@@ -915,6 +1037,10 @@ class Store(QObject):
             self._start_dnf_transaction(task, "upgrade", task.meta.get("specs") or [])
         elif kind == "dnf-upgrade-all":
             self._start_dnf_transaction(task, "upgrade-all", [])
+        elif kind == "dnf-refresh":
+            self._start_dnf_transaction(task, "refresh", [])
+        elif kind == "dnf-history-undo":
+            self._start_dnf_transaction(task, "history-undo", task.meta.get("specs") or [])
         elif kind == "catalog-refresh":
             self._start_catalog_refresh(task)
         else:  # pragma: no cover
@@ -1198,7 +1324,7 @@ class Store(QObject):
 
         needs_refresh = task.kind in ("flatpak-install", "flatpak-remove", "flatpak-update",
                                       "flatpak-update-all", "dnf-install", "dnf-remove",
-                                      "dnf-upgrade", "dnf-upgrade-all")
+                                      "dnf-upgrade", "dnf-upgrade-all", "dnf-history-undo")
         if needs_refresh:
             self.refresh_installed(then=self._schedule_updates_check)
         elif task.kind == "catalog-refresh" and ok:
@@ -1252,6 +1378,10 @@ class Store(QObject):
             self.toast.emit("Las aplicaciones Flatpak se han actualizado.", "success")
         elif kind == "dnf-upgrade-all":
             self.toast.emit("El sistema Fedora se ha actualizado.", "success")
+        elif kind == "dnf-refresh":
+            self.toast.emit("Metadatos de los repositorios de Fedora actualizados.", "success")
+        elif kind == "dnf-history-undo":
+            self.toast.emit("La transacción se ha revertido.", "success")
         elif kind == "catalog-refresh":
             stats = self.catalog.stats() if self.catalog else {}
             total = sum(stats.values())

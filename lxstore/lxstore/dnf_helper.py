@@ -11,6 +11,9 @@ la salida estándar (uno por línea):
 Órdenes:
     upgrades                 lista de paquetes actualizables
     info <patrón>…           información de paquetes (instalados/disponibles)
+    search <patrón>          busca paquetes instalados y disponibles
+    installed                lista los paquetes instalados
+    history-undo <id>        revierte una transacción del historial
     install <spec>…          instala paquetes
     remove <spec>…           elimina paquetes
     preview-remove <spec>…   qué se eliminaría (solo consulta, no cambia nada)
@@ -134,6 +137,7 @@ class DaemonSession:
 
 PKG_ATTRS = ["name", "evr", "summary", "repo_id", "from_repo_id", "download_size",
              "install_size", "arch", "is_installed"]
+PKG_DETAIL_ATTRS = PKG_ATTRS + ["description", "license", "url"]
 
 
 def cmd_upgrades() -> int:
@@ -167,7 +171,7 @@ def cmd_info(patterns: list[str]) -> int:
                     rows = session.list_packages({
                         "scope": scope,
                         "patterns": [pattern],
-                        "package_attrs": PKG_ATTRS,
+                        "package_attrs": PKG_DETAIL_ATTRS,
                     })
                 except RuntimeError:
                     continue
@@ -178,6 +182,77 @@ def cmd_info(patterns: list[str]) -> int:
     finally:
         session.close()
     return 0
+
+
+def cmd_search(pattern: str) -> int:
+    """Busca paquetes por nombre/proporciona en instalados y disponibles."""
+    try:
+        session = DaemonSession()
+    except RuntimeError as exc:
+        emit("done", ok=False, message=str(exc))
+        return 1
+    items: list[dict] = []
+    try:
+        for scope in ("installed", "available"):
+            try:
+                rows = session.list_packages({
+                    "scope": scope,
+                    "patterns": [pattern],
+                    "package_attrs": PKG_ATTRS,
+                })
+            except RuntimeError:
+                continue
+            for row in rows:
+                row["scope"] = scope
+                items.append(row)
+        emit("result", items=items)
+    finally:
+        session.close()
+    return 0
+
+
+def cmd_installed() -> int:
+    """Lista todos los paquetes RPM instalados en el sistema."""
+    try:
+        session = DaemonSession()
+    except RuntimeError as exc:
+        emit("done", ok=False, message=str(exc))
+        return 1
+    try:
+        rows = session.list_packages({"scope": "installed", "package_attrs": PKG_ATTRS})
+        emit("result", items=rows)
+    except RuntimeError as exc:
+        emit("done", ok=False, message=str(exc))
+        return 1
+    finally:
+        session.close()
+    return 0
+
+
+def cmd_history_undo(tx_id: str) -> int:
+    """Revierte una transacción del historial de dnf5 (requiere autorización)."""
+    import subprocess
+    emit("progress", pct=-1, text=f"Revirtiendo la transacción {tx_id}…")
+    try:
+        proc = subprocess.run(
+            ["pkexec", "dnf5", "-y", "history", "undo", str(tx_id)],
+            capture_output=True, text=True, timeout=LONG_TIMEOUT,
+        )
+    except Exception as exc:
+        emit("done", ok=False, message=f"No se pudo ejecutar dnf5: {exc}")
+        return 1
+    for line in (proc.stdout or "").splitlines():
+        if line.strip():
+            emit("log", text=line)
+    if proc.returncode == 0:
+        emit("done", ok=True, message=f"Transacción {tx_id} revertida")
+        return 0
+    tail = [ln.strip() for ln in (proc.stderr or "").splitlines() if ln.strip()]
+    msg = tail[-1] if tail else "No se pudo revertir la transacción."
+    if "Not authorized" in msg or "not authorized" in msg:
+        msg = "Autorización cancelada o denegada. No se han aplicado cambios."
+    emit("done", ok=False, message=msg)
+    return 1
 
 
 # Claves instaladas por paquetes ya firmados de Fedora: son de confianza.
@@ -480,6 +555,15 @@ def main(argv: list[str]) -> int:
         return cmd_upgrades()
     if cmd == "info":
         return cmd_info(args)
+    if cmd == "search":
+        return cmd_search(args[0] if args else "*")
+    if cmd == "installed":
+        return cmd_installed()
+    if cmd == "history-undo":
+        if not args:
+            emit("done", ok=False, message="Falta el identificador de la transacción.")
+            return 2
+        return cmd_history_undo(args[0])
     if cmd == "preview-remove":
         return cmd_preview_remove(args)
     if cmd == "refresh":
