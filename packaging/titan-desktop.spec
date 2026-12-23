@@ -46,7 +46,7 @@ Requires:       udisks2
 Escritorio Titan: shell Quickshell (panel, lanzador, widget nativo, notificaciones,
 pantalla de bloqueo), aplicaciones propias (Archivos, Terminal, Calculadora, Bloc de
 notas, Visor de imágenes, Visor de PDF, Compresor, Captura, Monitor, Volumen, Tienda,
-Centro de control, Red, Cortafuegos, Bluetooth y sesión Wayfire con esquinas redondeadas y efectos.
+Centro de control, Correo, Red, Cortafuegos, Bluetooth y sesión Wayfire con esquinas redondeadas y efectos.
 
 %install
 mkdir -p %{buildroot}

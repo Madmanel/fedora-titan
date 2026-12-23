@@ -84,7 +84,7 @@ ensure_dir(P)
 for name in ("titan-archive", "titan-calculator", "titan-control", "titan-files",
              "titan-monitor", "titan-notes", "titan-pdf",
              "titan-screenshot", "titan-stats", "titan-terminal", "titan-volume", "titan-bluetooth",
-             "titan-app-remove", "titan-polkit-agent", "titan-gtk-theme", "qt-firewall", "qt-net-tray", "qt-webapp"):
+             "titan-mail", "titan-mail-check", "titan-app-remove", "titan-polkit-agent", "titan-gtk-theme", "qt-firewall", "qt-net-tray", "qt-webapp"):
     copy_file(os.path.join(SRC, "bin", name), f"usr/bin/{name}", 0o755)
 copy_file(os.path.join(SRC, "bin", "titan_common.py"), f"{PY_SITE}/titan_common.py", 0o644)
 copy_file(os.path.join(SRC, "bin", "titan_cuentas.py"), f"{PY_SITE}/titan_cuentas.py", 0o644)
@@ -102,6 +102,7 @@ if _sec:
 else:
     print("AVISO: sin secreto de cliente de Google: las cuentas de Google no funcionarán")
 copy_file(os.path.join(SRC, "bin", "titan_cuentas_ui.py"), f"{PY_SITE}/titan_cuentas_ui.py", 0o644)
+copy_file(os.path.join(SRC, "bin", "titan_mail_motor.py"), f"{PY_SITE}/titan_mail_motor.py", 0o644)
 copy_file(os.path.join(SRC, "bin", "titan_drive.py"), f"{PY_SITE}/titan_drive.py", 0o644)
 print("apps copiadas")
 
@@ -226,6 +227,7 @@ EXECS = {
     "titan-calculator.desktop": "/usr/bin/titan-calculator",
     "titan-control.desktop": "/usr/bin/titan-control",
     "titan-files.desktop": "/usr/bin/titan-files %U",
+    "titan-mail.desktop": "/usr/bin/titan-mail %u",
     "titan-monitor.desktop": "/usr/bin/titan-monitor %U",
     "titan-notes.desktop": "/usr/bin/titan-notes %F",
     "titan-polkit-agent.desktop": "/usr/bin/titan-polkit-agent",
@@ -484,6 +486,31 @@ RestartSec=20
 [Install]
 WantedBy=titan-session.target
 """)
+
+# Correo: avisos, reglas y envíos programados. Es un temporizador y no un servicio residente:
+# el programa mira y termina, así que entre una vez y otra no ocupa memoria.
+write("usr/lib/systemd/user/titan-mail-check.service", """[Unit]
+Description=Mira si hay correo nuevo (Titan)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/titan-mail-check
+TimeoutStartSec=5min
+Nice=10
+""")
+write("usr/lib/systemd/user/titan-mail-check.timer", """[Unit]
+Description=Mira el correo cada 5 minutos (Titan)
+PartOf=titan-session.target
+
+[Timer]
+OnActiveSec=1min
+OnUnitInactiveSec=5min
+
+[Install]
+WantedBy=titan-session.target
+""")
+ensure_dir(d("usr/lib/systemd/user/titan-session.target.wants"))
+os.symlink("../titan-mail-check.timer", d("usr/lib/systemd/user/titan-session.target.wants/titan-mail-check.timer"))
 
 write("usr/bin/titan-session", r'''#!/bin/sh
 # Sesión Titan: Wayfire + Quickshell

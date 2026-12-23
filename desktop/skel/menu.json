@@ -5,6 +5,7 @@
       "name": "Internet",
       "apps": [
         "google-chrome",
+        "titan-mail",
         "qt-net",
         "chat",
         "torrent"
