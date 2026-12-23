@@ -68,6 +68,7 @@ ShellRoot {
     NotifsMenu { id: notifMenu }
     Notifications { covered: calendar.open || quick.open || power.open || notifMenu.open }
     Osd { suppressed: quick.open }
+    PolkitDialog {}   // agente PolicyKit (contraseña de administrador)
 
 
     function openLauncherFromCorner(screen) {

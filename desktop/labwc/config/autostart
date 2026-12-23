@@ -3,7 +3,6 @@ dbus-update-activation-environment --systemd WAYLAND_DISPLAY DISPLAY XDG_CURRENT
 # Necesario para que arranquen los portales (diálogos de archivos, compartir pantalla)
 systemctl --user start labwc-session.target
 qt-shell-labwc panel &
-"$HOME/.local/share/qt-desktop/bin/titan-polkit-agent" >/dev/null 2>&1 &
 # Bloquea a los 10 min, apaga la pantalla poco después y bloquea antes de suspender
 swayidle -w timeout 600 'qt-shell-labwc bloquear' timeout 610 'wlopm --off "*"' resume 'wlopm --on "*"' before-sleep 'qt-shell-labwc bloquear' lock 'qt-shell-labwc bloquear' &
 # Carrusel de fondos

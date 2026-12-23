@@ -169,7 +169,7 @@ s = s.replace('"$HOME/.local/bin/titan-nasa-carousel"', '/usr/bin/titan-nasa-car
 s = s.replace('"$HOME/.local/share/qt-desktop/bin/titan-polkit-agent"', '/usr/bin/titan-polkit-agent')
 s = s.replace("qt-shell-labwc panel &", "/usr/bin/qt-shell-labwc panel &")
 s = s.replace("qt-shell-labwc bloquear", "/usr/bin/qt-shell-labwc bloquear")
-s = s.replace('systemctl --user start labwc-session.target', 'systemctl --user start graphical-session.target')
+s = s.replace('systemctl --user start labwc-session.target', 'systemctl --user start titan-session.target')
 write("usr/lib/titan/labwc/config/autostart", s, 0o755)
 print("shell y labwc copiados")
 
@@ -291,7 +291,7 @@ Name=Titan
 Comment=Escritorio Titan (Wayfire + Quickshell)
 Exec=/usr/bin/titan-session
 Type=Application
-DesktopNames=Wayfire;Titan;
+DesktopNames=Titan;
 """)
 
 # 11. Scripts de sesión adaptados
@@ -378,7 +378,9 @@ exec labwc -C "$BASE/config" >"$LOG" 2>&1
 write("usr/bin/titan-wayfire-session", r'''#!/bin/sh
 # Arranque de la sesión Titan sobre Wayfire (lo lanza el autostart de Wayfire)
 export PATH="/usr/bin:/usr/local/bin:$PATH"
-export XDG_CURRENT_DESKTOP="Wayfire"
+# "Titan" a secas: con "Wayfire" el portal de ajustes también carga wayfire-portals.conf
+# (wlr;*) y arranca xdg-desktop-portal-gnome, que aquí solo gasta RAM.
+export XDG_CURRENT_DESKTOP="Titan"
 export XDG_SESSION_TYPE="wayland"
 export QT_QPA_PLATFORM="wayland;xcb"
 export QT_QPA_PLATFORMTHEME="lxqt"
@@ -399,14 +401,30 @@ systemctl --user start xdg-desktop-portal.service xdg-desktop-portal-gtk.service
 # Shell de Titan (fondo, widget, lanzador, hot corner, notificaciones...)
 (sleep 0.4; /usr/bin/qt-shell-labwc panel >/dev/null 2>&1) &
 
-# PolicyKit, bloqueo/suspensión y carrusel de fondos
-/usr/bin/titan-polkit-agent >/dev/null 2>&1 &
+# Bloqueo/suspensión y carrusel de fondos (el agente PolicyKit va dentro del shell: PolkitDialog.qml)
 # Bloquea a los 10 min y apaga la pantalla poco después; también al suspender y con loginctl lock-session
 LOCK='/usr/bin/qt-shell-labwc bloquear'
 swayidle -w timeout 600 "$LOCK" timeout 610 'wlopm --off "*"' resume 'wlopm --on "*"' before-sleep "$LOCK" lock "$LOCK" >/dev/null 2>&1 &
 /usr/bin/titan-nasa-carousel --daemon >/dev/null 2>&1 &
 exit 0
 ''', 0o755)
+
+write("usr/share/xdg-desktop-portal/titan-portals.conf", """# Titan: portales gtk (archivos, ajustes, impresión, notificaciones) y wlr (capturas).
+# xdg-desktop-portal-gnome necesita GNOME Shell/Mutter: aquí solo gastaría RAM.
+[preferred]
+default=gtk
+org.freedesktop.impl.portal.Screenshot=wlr
+org.freedesktop.impl.portal.ScreenCast=wlr
+org.freedesktop.impl.portal.Secret=gnome-keyring
+org.freedesktop.impl.portal.Background=none
+org.freedesktop.impl.portal.Clipboard=none
+org.freedesktop.impl.portal.GlobalShortcuts=none
+org.freedesktop.impl.portal.InputCapture=none
+org.freedesktop.impl.portal.Lockdown=none
+org.freedesktop.impl.portal.RemoteDesktop=none
+org.freedesktop.impl.portal.Usb=none
+org.freedesktop.impl.portal.Wallpaper=none
+""")
 
 write("usr/lib/systemd/user/titan-session.target", """[Unit]
 Description=Sesión gráfica Titan (Wayfire)
@@ -419,7 +437,9 @@ After=graphical-session-pre.target
 write("usr/bin/titan-session", r'''#!/bin/sh
 # Sesión Titan: Wayfire + Quickshell
 export PATH="/usr/bin:/usr/local/bin:$PATH"
-export XDG_CURRENT_DESKTOP="Wayfire"
+# "Titan" a secas: con "Wayfire" el portal de ajustes también carga wayfire-portals.conf
+# (wlr;*) y arranca xdg-desktop-portal-gnome, que aquí solo gasta RAM.
+export XDG_CURRENT_DESKTOP="Titan"
 export XDG_SESSION_TYPE="wayland"
 export QT_QPA_PLATFORM="wayland;xcb"
 export QT_QPA_PLATFORMTHEME="lxqt"

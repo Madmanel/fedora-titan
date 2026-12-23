@@ -1,7 +1,7 @@
 #!/bin/sh
 # Arranque de la sesión Titan sobre Wayfire
 export PATH="$HOME/.local/bin:$HOME/.local/share/qt-desktop/bin:$PATH"
-export XDG_CURRENT_DESKTOP="Wayfire"
+export XDG_CURRENT_DESKTOP="Titan"
 export XDG_SESSION_TYPE="wayland"
 export QT_QPA_PLATFORM="wayland;xcb"
 export QT_QPA_PLATFORMTHEME="lxqt"
@@ -20,8 +20,7 @@ systemctl --user start xdg-desktop-portal.service xdg-desktop-portal-gtk.service
 # Shell de Titan (fondo, widget, lanzador, hot corner, notificaciones...)
 (sleep 0.4; "$HOME/.local/bin/qt-shell-labwc" panel >/dev/null 2>&1) &
 
-# PolicyKit, bloqueo/suspensión y carrusel de fondos
-"$HOME/.local/share/qt-desktop/bin/titan-polkit-agent" >/dev/null 2>&1 &
+# Bloqueo/suspensión y carrusel de fondos (el agente PolicyKit va dentro del shell: PolkitDialog.qml)
 # Bloquea a los 10 min y apaga la pantalla poco después; también bloquea al suspender y con loginctl lock-session
 LOCK="$HOME/.local/bin/qt-shell-labwc bloquear"
 swayidle -w timeout 600 "$LOCK" timeout 610 'wlopm --off "*"' resume 'wlopm --on "*"' before-sleep "$LOCK" lock "$LOCK" >/dev/null 2>&1 &
