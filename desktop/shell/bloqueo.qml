@@ -68,11 +68,7 @@ ShellRoot {
         WlSessionLockSurface {
             id: surface
             color: "#20242e"
-            Image {
-                anchors.fill: parent; fillMode: Image.PreserveAspectCrop
-                sourceSize: Qt.size(parent.width, 0)
-                source: Theme.wallpaperUrl
-            }
+            Fondo { anchors.fill: parent; asynchronous: false; source: Theme.wallpaperUrl }
             Rectangle { anchors.fill: parent; color: Theme.dark ? "#66000000" : "#33ffffff" }
 
             Column {

@@ -16,9 +16,7 @@ ShellRoot {
             color: "#dfe6f2"
             WlrLayershell.namespace: "qt-shell-wallpaper"
             WlrLayershell.layer: WlrLayer.Background
-            Image { anchors.fill: parent; fillMode: Image.PreserveAspectCrop; asynchronous: true
-                    sourceSize: Qt.size(parent.width, 0)
-                    source: Theme.wallpaperUrl }
+            Fondo { anchors.fill: parent; source: Theme.wallpaperUrl }
         }
     }
     Variants {
