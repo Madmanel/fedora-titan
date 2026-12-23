@@ -3131,8 +3131,8 @@ class AppearanceWindow(QMainWindow):
     def build_tab_accounts(self):
         try:
             from titan_cuentas_ui import PaginaCuentas
-            return PaginaCuentas({"card": self._card_bg, "line": self._line, "hover": self._hover,
-                                  "accent": self._accent, "muted": self._muted})
+            return PaginaCuentas(lambda: {"card": self._card_bg, "line": self._line, "hover": self._hover,
+                                          "accent": self._accent, "muted": self._muted})
         except Exception as e:   # sin python3-gobject o sin el servicio de cuentas
             w = QWidget()
             lay = QVBoxLayout(w)

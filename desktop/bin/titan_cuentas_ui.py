@@ -5,7 +5,7 @@ import smtplib
 import ssl
 import threading
 
-from PySide6.QtCore import QSize, Qt, QTimer
+from PySide6.QtCore import QProcess, QSize, Qt, QTimer
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QDialog, QFormLayout, QFrame, QGroupBox, QHBoxLayout, QLabel, QLineEdit,
@@ -13,6 +13,11 @@ from PySide6.QtWidgets import (
 )
 
 import titan_cuentas as tc
+import titan_drive as td
+from titan_common import seguir_modo
+
+ICONO_SERVICIO = {"MailDisabled": "mail-unread-symbolic", "CalendarDisabled": "x-office-calendar-symbolic",
+                  "ContactsDisabled": "x-office-address-book-symbolic", "FilesDisabled": "folder-remote-symbolic"}
 
 
 def _icono(nombre, fallback="avatar-default"):
@@ -45,7 +50,10 @@ class _Bomba:
 class PaginaCuentas(QWidget):
     def __init__(self, colores, parent=None):
         super().__init__(parent)
-        self.c = colores            # dict: card, line, hover, accent, muted
+        # colores: función que devuelve el dict (card, line, hover, accent, muted) del modo actual
+        self._colores = colores if callable(colores) else (lambda: colores)
+        self.c = self._colores()
+        self._proc = None
         lay = QVBoxLayout(self)
         lay.setContentsMargins(14, 14, 14, 14)
         lay.setSpacing(12)
@@ -69,6 +77,7 @@ class PaginaCuentas(QWidget):
         lay.addWidget(box)
         lay.addStretch(1)
         self.recargar()
+        seguir_modo(lambda oscuro: self.recargar())
 
     def showEvent(self, e):
         super().showEvent(e)
@@ -81,6 +90,7 @@ class PaginaCuentas(QWidget):
                 it.widget().deleteLater()
 
     def recargar(self):
+        self.c = self._colores()
         self._limpiar()
         if not tc.disponible():
             self.lista.addWidget(_muted("El servicio de cuentas del sistema (gnome-online-accounts) no está "
@@ -98,45 +108,143 @@ class PaginaCuentas(QWidget):
         for c in cuentas:
             self.lista.addWidget(self._fila(c))
 
+    def _linea_servicio(self, icono, nombre, detalle, activo, al_cambiar):
+        fila = QWidget()
+        h = QHBoxLayout(fila)
+        h.setContentsMargins(0, 0, 0, 0)
+        h.setSpacing(10)
+        ic = QLabel()
+        ic.setPixmap(_icono(icono, "emblem-system-symbolic").pixmap(18, 18))
+        ic.setFixedWidth(22)
+        h.addWidget(ic)
+        col = QVBoxLayout()
+        col.setSpacing(0)
+        col.addWidget(QLabel(nombre))
+        if detalle:
+            d = _muted(detalle, wrap=False)
+            d.setStyleSheet("font-size: 9pt;")
+            col.addWidget(d)
+        h.addLayout(col, 1)
+        sw = QCheckBox()
+        sw.setChecked(activo)
+        sw.setCursor(Qt.PointingHandCursor)
+        sw.toggled.connect(lambda on, w=sw: al_cambiar(on, w))
+        h.addWidget(sw, 0, Qt.AlignVCenter)
+        return fila
+
     def _fila(self, c):
         f = QFrame()
         f.setObjectName("cuenta")
         f.setStyleSheet(f"QFrame#cuenta {{ background: {self.c['card']}; border: 1px solid {self.c['line']}; "
-                        "border-radius: 12px; } QFrame#cuenta QLabel, QFrame#cuenta QCheckBox { background: transparent; }")
-        h = QHBoxLayout(f)
-        h.setContentsMargins(14, 12, 12, 12)
+                        "border-radius: 14px; } QFrame#cuenta QLabel, QFrame#cuenta QCheckBox, QFrame#cuenta QWidget "
+                        "{ background: transparent; }")
+        v = QVBoxLayout(f)
+        v.setContentsMargins(16, 14, 16, 12)
+        v.setSpacing(10)
+        # cabecera
+        h = QHBoxLayout()
         h.setSpacing(12)
         ic = QLabel()
-        ic.setPixmap(_icono(c["icono"]).pixmap(36, 36))
-        ic.setFixedSize(40, 40)
-        ic.setAlignment(Qt.AlignTop | Qt.AlignHCenter)
-        h.addWidget(ic, 0, Qt.AlignTop)
+        ic.setPixmap(_icono(c["icono"]).pixmap(34, 34))
+        h.addWidget(ic)
         col = QVBoxLayout()
-        col.setSpacing(4)
+        col.setSpacing(1)
         t = QLabel(c["identidad"])
-        t.setStyleSheet("font-weight: 600;")
+        t.setStyleSheet("font-weight: 600; font-size: 11pt;")
         col.addWidget(t)
         col.addWidget(_muted(c["proveedor"], wrap=False))
+        h.addLayout(col, 1)
+        q = QPushButton("Quitar")
+        q.clicked.connect(lambda _=False, cc=c: self.quitar(cc))
+        h.addWidget(q, 0, Qt.AlignVCenter)
+        v.addLayout(h)
         if c["atencion"]:
             av = QLabel("Hay que volver a iniciar sesión: quita la cuenta y añádela de nuevo.")
             av.setStyleSheet("color: #e5a50a;")
             av.setWordWrap(True)
-            col.addWidget(av)
-        if c["servicios"]:
-            sv = QHBoxLayout()
-            sv.setSpacing(14)
-            for s in c["servicios"]:
-                chk = QCheckBox(s["nombre"])
-                chk.setChecked(s["activo"])
-                chk.toggled.connect(lambda on, p=c["path"], prop=s["prop"], w=chk: self._servicio(p, prop, on, w))
-                sv.addWidget(chk)
-            sv.addStretch(1)
-            col.addLayout(sv)
-        h.addLayout(col, 1)
-        q = QPushButton("Quitar")
-        q.clicked.connect(lambda _=False, cc=c: self.quitar(cc))
-        h.addWidget(q, 0, Qt.AlignTop)
+            v.addWidget(av)
+        # servicios
+        lineas = []
+        for sv in c["servicios"]:
+            if sv["prop"] == "FilesDisabled" and c["tipo"] == "google":
+                continue                     # los archivos de Google van por Google Drive (abajo)
+            nombre = sv["nombre"]
+            if sv["prop"] == "FilesDisabled" and c["tipo"] == "ms_graph":
+                nombre = "OneDrive"
+            lineas.append(self._linea_servicio(
+                ICONO_SERVICIO.get(sv["prop"], "emblem-system-symbolic"), nombre, "", sv["activo"],
+                lambda on, w, p=c["path"], prop=sv["prop"]: self._servicio(p, prop, on, w)))
+        if c["tipo"] == "google":
+            correo = c["identidad"]
+            if td.disponible():
+                on = td.configurado(correo) and td.activo(correo)
+                det = "En Archivos: Google Drive" if on else "Tus archivos de Drive como una carpeta más"
+                lineas.append(self._linea_servicio("folder-symbolic", "Google Drive", det, on,
+                                                   lambda on, w, e=correo: self._drive(e, on, w)))
+            else:
+                lineas.append(self._linea_servicio("folder-symbolic", "Google Drive",
+                                                   "Necesita el paquete rclone", False,
+                                                   lambda on, w: (w.setChecked(False))))
+        if lineas:
+            sep = QFrame()
+            sep.setFixedHeight(1)
+            sep.setStyleSheet(f"background: {self.c['line']}; border: none;")
+            v.addWidget(sep)
+            for l in lineas:
+                v.addWidget(l)
         return f
+
+    # ------------------------------------------------------------ Google Drive
+    def _drive(self, correo, on, sw):
+        if not on:
+            r = QMessageBox.question(
+                self, "Google Drive",
+                f"¿Desconectar el Drive de {correo}?\n\nDejará de aparecer en Archivos. Tus archivos siguen "
+                "en Google Drive; no se borra nada.", QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
+            if r != QMessageBox.Yes:
+                sw.blockSignals(True); sw.setChecked(True); sw.blockSignals(False)
+                return
+            td.desconectar(correo)
+            self.recargar()
+            return
+        if td.configurado(correo):         # ya había iniciado sesión: solo montar
+            self._drive_montar(correo)
+            return
+        dlg = QMessageBox(self)
+        dlg.setWindowTitle("Google Drive")
+        dlg.setText("Inicia sesión en Google en tu navegador")
+        dlg.setInformativeText(f"Elige la cuenta {correo} y acepta el acceso a Drive (lo pide rclone, el "
+                               "programa que monta Drive en Titan). Después vuelve aquí.")
+        dlg.setStandardButtons(QMessageBox.Cancel)
+        self._proc = QProcess(self)
+        self._proc.setProgram(td.orden_inicio_sesion(correo)[0])
+        self._proc.setArguments(td.orden_inicio_sesion(correo)[1:])
+
+        def fin(code, _status):
+            ok = code == 0 and td.configurado(correo)
+            dlg.done(0)
+            if ok:
+                self._drive_montar(correo)
+            else:
+                err = bytes(self._proc.readAllStandardError()).decode(errors="replace").strip().splitlines()
+                if not getattr(self, "_drive_cancelado", False):
+                    QMessageBox.warning(self, "Google Drive", "No se pudo conectar Google Drive."
+                                        + (f"\n\n{err[-1]}" if err else ""))
+                td.desconectar(correo)
+                self.recargar()
+        self._drive_cancelado = False
+        self._proc.finished.connect(fin)
+        self._proc.start()
+        if dlg.exec() == QMessageBox.Cancel and self._proc.state() != QProcess.NotRunning:
+            self._drive_cancelado = True
+            self._proc.kill()
+
+    def _drive_montar(self, correo):
+        try:
+            td.montar(correo)
+        except Exception as e:
+            QMessageBox.warning(self, "Google Drive", f"No se pudo montar Google Drive: {e}")
+        QTimer.singleShot(1500, self.recargar)
 
     def _servicio(self, path, prop, on, chk):
         try:

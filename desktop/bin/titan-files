@@ -10,6 +10,11 @@ import sys
 import time
 import unicodedata
 import urllib.parse
+
+try:
+    import titan_drive
+except Exception:          # sin el módulo (instalación antigua): sin Google Drive
+    titan_drive = None
 import xml.etree.ElementTree as ET
 from datetime import datetime
 
@@ -2383,6 +2388,7 @@ QLabel#zoomLabel {{ color: {fg}; padding: 0 8px 0 10px; }}
             if changed:
                 devs = self._lsblk_devices()
             key = [(d["dev"], d["name"], d["mount"], d["fstype"]) for d in devs]
+            key.append(tuple(titan_drive.cuentas_montadas()) if titan_drive else ())
             if key != self._devkey:
                 self._devkey = key
                 self._populate_devices(devs)
@@ -2399,6 +2405,16 @@ QLabel#zoomLabel {{ color: {fg}; padding: 0 8px 0 10px; }}
         root_it.setToolTip("Sistema de archivos raíz (/)")
         root_it.setSizeHint(QSize(0, 36))
         self.devices.addItem(root_it)
+        # Google Drive de las cuentas conectadas en Centro de control → Cuentas
+        drives = titan_drive.cuentas_montadas() if titan_drive else []
+        for correo in drives:
+            nombre = "Google Drive" if len(drives) == 1 else f"Drive · {correo.split('@')[0]}"
+            it = QListWidgetItem(theme_icon("folder-remote", "folder"), nombre)
+            it.setData(Qt.UserRole, titan_drive.punto_montaje(correo))
+            it.setData(Qt.UserRole + 1, "")
+            it.setToolTip(f"Google Drive de {correo}")
+            it.setSizeHint(QSize(0, 36))
+            self.devices.addItem(it)
         for d in devs:
             mp = d["mount"]
             it = QListWidgetItem(theme_icon("drive-removable-media-usb", "drive-removable-media"), d["name"])
@@ -2492,11 +2508,12 @@ QLabel#zoomLabel {{ color: {fg}; padding: 0 8px 0 10px; }}
         mp = item.data(Qt.UserRole) or ""
         menu = QMenu(self)
         if not dev:
-            # Sistema de archivos raíz (/)
+            # Sistema de archivos raíz (/) o Google Drive
+            mp = mp or "/"
             menu.addAction(theme_icon("folder-open", "folder-open"), "Abrir",
-                           lambda: self.navigate("/"))
+                           lambda: self.navigate(mp))
             menu.addAction(theme_icon("tab-new", "tab-new"), "Abrir en una pestaña nueva",
-                           lambda: self.new_tab("/"))
+                           lambda: self.new_tab(mp))
         elif mp:
             menu.addAction(theme_icon("folder-open", "folder-open"), "Abrir", lambda: self.navigate(mp))
             menu.addAction(theme_icon("media-eject", "media-eject"), "Desmontar y expulsar",

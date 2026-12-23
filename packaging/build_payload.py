@@ -89,6 +89,7 @@ for name in ("titan-archive", "titan-calculator", "titan-control", "titan-files"
 copy_file(os.path.join(SRC, "bin", "titan_common.py"), f"{PY_SITE}/titan_common.py", 0o644)
 copy_file(os.path.join(SRC, "bin", "titan_cuentas.py"), f"{PY_SITE}/titan_cuentas.py", 0o644)
 copy_file(os.path.join(SRC, "bin", "titan_cuentas_ui.py"), f"{PY_SITE}/titan_cuentas_ui.py", 0o644)
+copy_file(os.path.join(SRC, "bin", "titan_drive.py"), f"{PY_SITE}/titan_drive.py", 0o644)
 print("apps copiadas")
 
 # 2. Parches de titan-control
@@ -450,6 +451,25 @@ Documentation=man:systemd.special(7)
 BindsTo=graphical-session.target
 Wants=graphical-session-pre.target
 After=graphical-session-pre.target
+""")
+
+# Google Drive (Centro de control → Cuentas): una instancia por correo, montada con rclone
+write("usr/lib/systemd/user/titan-drive@.service", """[Unit]
+Description=Google Drive de %I (Titan)
+Documentation=man:rclone(1)
+PartOf=titan-session.target
+After=titan-session.target
+
+[Service]
+Type=notify
+ExecStartPre=/usr/bin/mkdir -p "%h/Google Drive/%I"
+ExecStart=/usr/bin/rclone mount "titan-%I:" "%h/Google Drive/%I" --vfs-cache-mode full --vfs-cache-max-size 1G --vfs-cache-max-age 24h --dir-cache-time 30m --poll-interval 1m --volname "Google Drive"
+ExecStop=/usr/bin/fusermount3 -uz "%h/Google Drive/%I"
+Restart=on-failure
+RestartSec=20
+
+[Install]
+WantedBy=titan-session.target
 """)
 
 write("usr/bin/titan-session", r'''#!/bin/sh
