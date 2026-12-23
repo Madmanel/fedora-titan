@@ -18,6 +18,7 @@ from titan_common import HOME, human_size, icon_for, init_app, open_path, theme_
 class ArchiveWindow(QMainWindow):
     def __init__(self, path=None):
         super().__init__()
+        self.setWindowTitle("Compresor")
         self.setWindowIcon(theme_icon("titan-archive", "package-x-generic"))
         self.resize(960, 620)
         self.settings = QSettings("Titan", "Archive")

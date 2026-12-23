@@ -94,11 +94,7 @@ tc = d("usr/bin/titan-control")
 replace(tc, [
     ('WALLPAPER_DEFAULT = os.path.join(HOME, ".local/share/backgrounds/Cupertino-Light.png")',
      'WALLPAPER_DEFAULT = "/usr/share/backgrounds/titan/Cupertino-Light.png"'),
-    ('os.path.join(HOME, ".local/share/qt-desktop/bin/titan-calculator")', '"titan-calculator"'),
-    ('os.path.join(HOME, ".local/share/qt-desktop/bin/titan-notes")', '"titan-notes"'),
-    ('os.path.join(HOME, ".local/bin/lxstore")', '"lxstore"'),
-    ('os.path.join(HOME, ".local/share/qt-desktop/bin/titan-bluetooth")', '"titan-bluetooth"'),
-    ('wrapper = os.path.join(HOME, ".local/bin/qt-shell-labwc")', 'wrapper = "/usr/bin/qt-shell-labwc"'),
+    # (las rutas de las apps ya vienen corregidas en el código: se lanzan por su nombre)
 ])
 
 # 3. Scripts de sesión / utilidades

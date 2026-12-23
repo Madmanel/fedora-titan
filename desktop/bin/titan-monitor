@@ -870,7 +870,7 @@ class MonitorWindow(QMainWindow):
         if not folder or not os.path.isdir(folder):
             QMessageBox.information(self, "Abrir carpeta", "No se pudo localizar el ejecutable del proceso.")
             return
-        binp = shutil.which("titan-files") or os.path.join(HOME, ".local/share/qt-desktop/bin/titan-files")
+        binp = shutil.which("titan-files") or "titan-files"
         try:
             subprocess.Popen([binp, folder], start_new_session=True,
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

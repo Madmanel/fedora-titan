@@ -36,6 +36,40 @@ def net_bytes():
     return rx, tx
 
 
+def system_battery():
+    """Batería del propio equipo, o None. Ignora las de periféricos (ratón, teclado,
+    mando…): el núcleo las marca con scope=Device y psutil las daría como del equipo."""
+    base = "/sys/class/power_supply"
+    try:
+        names = sorted(os.listdir(base))
+    except OSError:
+        return None
+    ac = None
+    bat = None
+    for name in names:
+        path = os.path.join(base, name)
+
+        def rd(f):
+            try:
+                with open(os.path.join(path, f), encoding="utf-8") as fh:
+                    return fh.read().strip()
+            except OSError:
+                return ""
+        kind = rd("type").lower()
+        if kind == "mains":
+            ac = ac or rd("online") == "1"
+        elif kind == "battery" and rd("scope").lower() != "device" and bat is None:
+            try:
+                pct = int(rd("capacity"))
+            except ValueError:
+                continue
+            bat = {"pct": pct, "status": rd("status").lower()}
+    if bat is None:
+        return None
+    plugged = bool(ac) or bat["status"] in ("charging", "full", "not charging")
+    return bat["pct"], plugged
+
+
 def main():
     psutil.cpu_percent(interval=None)
     for p in psutil.process_iter():
@@ -58,10 +92,10 @@ def main():
             up = max(0.0, (tx - last_tx) / dt / 1024.0)
             last_t, last_rx, last_tx = now, rx, tx
 
-            bat = psutil.sensors_battery()
+            bat = system_battery()
             has_bat = bat is not None
-            bat_pct = round(bat.percent) if has_bat else 0
-            bat_plugged = bool(getattr(bat, "power_plugged", False)) if has_bat else False
+            bat_pct = bat[0] if has_bat else 0
+            bat_plugged = bat[1] if has_bat else False
 
             temp = None
             try:

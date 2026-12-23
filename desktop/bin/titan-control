@@ -16,7 +16,7 @@ import platform
 import xml.etree.ElementTree as ET
 import PySide6
 
-from PySide6.QtCore import Qt, QSize, QRectF, Signal
+from PySide6.QtCore import Qt, QSize, QRectF, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QPixmap, QIcon, QPalette, QPainter, QLinearGradient, QPainterPath, QPen
 from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QFormLayout,
@@ -26,7 +26,7 @@ from PySide6.QtWidgets import (
     QTreeWidget, QTreeWidgetItem, QInputDialog, QStackedWidget, QGridLayout, QSizePolicy,
 )
 
-from titan_common import aplicar_estilo_dialogos
+from titan_common import aplicar_estilo_dialogos, setup_icon_theme
 
 HOME = os.path.expanduser("~")
 LXQT_CONF = os.path.join(HOME, ".config/lxqt/lxqt.conf")
@@ -381,7 +381,7 @@ def apply_carousel(enabled):
     try:
         if subprocess.run(["pgrep", "-f", "titan-nasa-carousel --daemon"],
                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode != 0:
-            cmd = shutil.which("titan-nasa-carousel") or os.path.join(HOME, ".local/bin/titan-nasa-carousel")
+            cmd = shutil.which("titan-nasa-carousel") or "/usr/bin/titan-nasa-carousel"
             subprocess.Popen([cmd, "--daemon"], start_new_session=True,
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     except Exception:
@@ -548,7 +548,7 @@ def apply_gtk(st):
         if not cp.has_option("Settings", "gtk-cursor-theme-name"):
             cp.set("Settings", "gtk-cursor-theme-name", "Adwaita")
         write_ini(cp, path)
-    for cmd in (os.path.join(HOME, ".local/share/qt-desktop/bin/titan-gtk-theme"), "titan-gtk-theme"):
+    for cmd in ("titan-gtk-theme",):
         if os.path.isabs(cmd) and not os.path.isfile(cmd):
             continue
         try:
@@ -828,14 +828,20 @@ class PanelPreview(QFrame):
 class ClickableCard(QFrame):
     clicked = Signal()
 
-    def __init__(self, parent=None, dark=False):
+    def __init__(self, parent=None, dark=False, accent=None, colors=None):
         super().__init__(parent)
         self.setObjectName("titanCard")
         self.setCursor(Qt.PointingHandCursor)
         self.setAttribute(Qt.WA_Hover, True)
-        self.setMinimumHeight(94)
+        self.setMinimumHeight(84)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
-        if dark:
+        if colors and accent:
+            bg, line, hover = colors
+            self.setStyleSheet(
+                f"QFrame#titanCard {{ background: {bg}; border: 1px solid {line}; border-radius: 12px; }}"
+                f"QFrame#titanCard:hover {{ border: 1px solid {accent}; background: {hover}; }}"
+                "QFrame#titanCard QLabel { background: transparent; }")
+        elif dark:
             self.setStyleSheet(
                 "QFrame#titanCard { background: #222633; border: 1px solid #343a4a; border-radius: 12px; }"
                 "QFrame#titanCard:hover { border: 1px solid #4da3ff; background: #272c3b; }")
@@ -941,7 +947,12 @@ def read_battery():
             kind = open(os.path.join(path, "type")).read().strip().lower()
         except Exception:
             continue
-        if kind == "battery" and not info["present"]:
+        try:
+            scope = open(os.path.join(path, "scope")).read().strip().lower()
+        except Exception:
+            scope = ""
+        # Las baterías de periféricos (ratón, teclado…) no son la del equipo
+        if kind == "battery" and scope != "device" and not info["present"]:
             info["present"] = True
             try:
                 info["capacity"] = int(open(os.path.join(path, "capacity")).read().strip())
@@ -1006,6 +1017,17 @@ def read_printers():
 def read_bluetooth_center():
     info = {"available": False, "powered": False, "discoverable": False,
             "pairable": False, "alias": "", "address": "", "devices": []}
+    # Sin adaptador o sin servicio, bluetoothctl se queda esperando a bluetoothd
+    try:
+        has_adapter = bool(os.listdir("/sys/class/bluetooth"))
+    except OSError:
+        has_adapter = False
+    if not has_adapter:
+        info["error"] = "Este equipo no tiene adaptador Bluetooth."
+        return info
+    if _run(["systemctl", "is-active", "bluetooth"], timeout=4)[1] != "active":
+        info["error"] = "El servicio Bluetooth está detenido."
+        return info
     rc, out, err = _run(["bluetoothctl", "show"], timeout=8)
     if rc != 0:
         info["error"] = err or out or "No hay adaptador Bluetooth."
@@ -1049,6 +1071,62 @@ def read_bluetooth_center():
     return info
 
 
+PAGE_SUBTITLES = {
+    "Apariencia": "Tema, color de acento, iconos, fuente y fondo de pantalla.",
+    "Barra y panel": "Posición, tamaño, colores y elementos de la barra superior.",
+    "Widget de escritorio": "Reloj, fecha y métricas del widget del escritorio.",
+    "Menú de aplicaciones": "Qué aplicaciones aparecen en el menú y en qué categoría.",
+    "Ventanas": "Barra de título, bordes, esquinas, movimiento, teselado y efectos.",
+    "Pantalla": "Resolución, escala y brillo.",
+    "Teclado y ratón": "Distribución del teclado, repetición, ratón y panel táctil.",
+    "Fecha y hora": "Zona horaria, sincronización e idioma del sistema.",
+    "Energía y batería": "Batería, alimentación y rendimiento.",
+    "Impresoras": "Estado de CUPS e impresoras configuradas.",
+    "Bluetooth": "Adaptador y dispositivos emparejados.",
+    "Estilo de apps GTK": "Tema, iconos y fuente de las aplicaciones GTK.",
+    "Sistema": "Información del equipo y aplicaciones de Titan.",
+}
+
+
+def _ui_assets(accent, line, dim, dark):
+    """Dibujos SVG para flechas e interruptores (Qt solo los acepta como archivo en el QSS)."""
+    base = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.join(HOME, ".cache"), "titan", "control-ui")
+    os.makedirs(base, exist_ok=True)
+    knob = "#ffffff"
+    off_bg = "#3a4050" if dark else "#d5dbe5"
+    dis_bg = "#2a2e3a" if dark else "#e8ecf2"
+    chev = dim
+
+    def sw(bg, x, alpha=1.0):
+        return (f'<svg xmlns="http://www.w3.org/2000/svg" width="72" height="40" viewBox="0 0 36 20">'
+                f'<rect x="0.5" y="0.5" width="35" height="19" rx="9.5" fill="{bg}" opacity="{alpha}"/>'
+                f'<circle cx="{x}" cy="10" r="7.5" fill="{knob}" opacity="{0.9 if alpha == 1.0 else 0.7}"/></svg>')
+    files = {
+        "sw_on": sw(accent, 26),
+        "sw_off": sw(off_bg, 10),
+        "sw_on_dis": sw(accent, 26, 0.45),
+        "sw_dis": sw(dis_bg, 10),
+        "down": (f'<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 12 12">'
+                 f'<path d="M2.5 4.5 L6 8 L9.5 4.5" fill="none" stroke="{chev}" stroke-width="1.6" '
+                 f'stroke-linecap="round" stroke-linejoin="round"/></svg>'),
+        "up": (f'<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 12 12">'
+               f'<path d="M2.5 7.5 L6 4 L9.5 7.5" fill="none" stroke="{chev}" stroke-width="1.6" '
+               f'stroke-linecap="round" stroke-linejoin="round"/></svg>'),
+    }
+    out = {}
+    tag = QColor(accent).name()[1:] + ("d" if dark else "l")
+    for k, svg in files.items():
+        path = os.path.join(base, f"{k}-{tag}.svg")
+        try:
+            if not os.path.exists(path):
+                with open(path, "w", encoding="utf-8") as fh:
+                    fh.write(svg)
+        except OSError:
+            pass
+        out[k] = path
+    return out
+
+
 class AppearanceWindow(QMainWindow):
     def __init__(self):
         super().__init__()
@@ -1082,79 +1160,152 @@ class AppearanceWindow(QMainWindow):
             self._apply_danger = "#c62828"
         acc = QColor(self.st.get("accent", "#007aff"))
         acc_css = acc.name() if acc.isValid() else "#007aff"
+        self._accent = acc_css
+        on_acc = text_on(QColor(acc_css)).name()
+        ui = _ui_assets(acc_css, self._line, self._dim, self._dark)
+        sb_handle = "rgba(255,255,255,0.18)" if self._dark else "rgba(0,0,0,0.18)"
+        sb_hover = "rgba(255,255,255,0.32)" if self._dark else "rgba(0,0,0,0.32)"
         self.setStyleSheet(
             f"QMainWindow {{ background: {self._bg}; }}"
             f"QWidget {{ color: {self._fg}; }}"
             f"QDialog {{ background: {self._bg}; }}"
-            f"QGroupBox {{ background: {self._card_bg}; border: 1px solid {self._line}; border-radius: 10px;"
-            f" margin-top: 12px; padding: 12px 10px 10px 10px; }}"
+            f"QLabel#muted {{ color: {self._muted}; }}"
+            # Barra lateral
+            f"QFrame#sidebar {{ background: {self._panel}; border: none; border-right: 1px solid {self._line}; }}"
+            f"QLabel#appTitle {{ font-size: 17pt; font-weight: 600; background: transparent; }}"
+            f"QListWidget#nav {{ background: transparent; border: none; outline: none; padding: 0; }}"
+            f"QListWidget#nav::item {{ height: 34px; padding-left: 8px; border-radius: 8px; color: {self._fg}; }}"
+            f"QListWidget#nav::item:selected {{ background: {self._accent_soft}; color: {self._accent_text}; }}"
+            f"QListWidget#nav::item:hover:!selected {{ background: {self._hover}; }}"
+            # Cabecera de página
+            f"QLabel#pageTitle {{ font-size: 20pt; font-weight: 600; }}"
+            f"QLabel#pageSub {{ color: {self._muted}; }}"
+            f"QFrame#bottomBar {{ background: transparent; border-top: 1px solid {self._line}; }}"
+            # Secciones: título encima y la tarjeta debajo
+            f"QGroupBox {{ background: {self._card_bg}; border: 1px solid {self._line}; border-radius: 12px;"
+            f" margin-top: 30px; padding: 4px 16px 12px 16px; font-weight: 600; }}"
             f"QGroupBox::title {{ subcontrol-origin: margin; subcontrol-position: top left;"
-            f" left: 12px; padding: 0 5px; color: {self._dim}; }}"
+            f" left: 4px; top: 6px; padding: 0; color: {self._fg}; }}"
             f"QGroupBox QLabel {{ background: transparent; }}"
+            # Campos
             f"QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox {{ background: {self._input}; color: {self._fg};"
-            f" border: 1px solid {self._line}; border-radius: 8px; padding: 4px 8px; }}"
-            f"QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus {{ border-color: {acc_css}; }}"
-            f"QComboBox QAbstractItemView {{ background: {self._card_bg}; color: {self._fg};"
-            f" selection-background-color: {acc_css}; selection-color: #ffffff; outline: 0; }}"
+            f" border: 1px solid {self._line}; border-radius: 8px; padding: 5px 10px; min-height: 22px;"
+            f" selection-background-color: {acc_css}; selection-color: {on_acc}; }}"
+            f"QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus {{ border: 1px solid {acc_css}; }}"
+            f"QLineEdit:disabled, QComboBox:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled {{ color: {self._dim}; }}"
+            f"QLineEdit#search {{ border-radius: 9px; padding: 6px 10px; }}"
+            f"QComboBox {{ padding-right: 30px; }}"
+            f"QComboBox::drop-down {{ subcontrol-origin: padding; subcontrol-position: center right;"
+            f" width: 28px; border: none; background: transparent; }}"
+            f"QComboBox::down-arrow {{ image: url({ui['down']}); width: 12px; height: 12px; }}"
+            f"QComboBox QAbstractItemView {{ background: {self._card_bg}; color: {self._fg}; border: 1px solid {self._line};"
+            f" selection-background-color: {self._accent_soft}; selection-color: {self._accent_text}; outline: 0; padding: 4px; }}"
+            f"QSpinBox, QDoubleSpinBox {{ padding: 5px 26px 5px 10px; max-width: 220px; }}"
+            f"QAbstractSpinBox::up-button, QAbstractSpinBox::down-button {{ subcontrol-origin: border;"
+            f" width: 24px; border: none; background: transparent; }}"
+            f"QAbstractSpinBox::up-button {{ subcontrol-position: top right; margin-top: 2px; }}"
+            f"QAbstractSpinBox::down-button {{ subcontrol-position: bottom right; margin-bottom: 2px; }}"
+            f"QAbstractSpinBox::up-arrow {{ image: url({ui['up']}); width: 10px; height: 10px; }}"
+            f"QAbstractSpinBox::down-arrow {{ image: url({ui['down']}); width: 10px; height: 10px; }}"
+            f"QAbstractSpinBox::up-button:hover, QAbstractSpinBox::down-button:hover {{ background: {self._hover}; border-radius: 4px; }}"
+            # Botones
             f"QPushButton {{ background: {self._card_bg}; color: {self._fg}; border: 1px solid {self._line};"
-            f" border-radius: 8px; padding: 6px 12px; }}"
-            f"QPushButton:hover {{ border-color: {acc_css}; background: {self._hover}; }}"
-            f"QPushButton:disabled {{ color: {self._dim}; }}"
+            f" border-radius: 8px; padding: 6px 14px; }}"
+            f"QPushButton:hover {{ background: {self._hover}; }}"
+            f"QPushButton:pressed {{ background: {self._accent_soft}; }}"
+            f"QPushButton:disabled {{ color: {self._dim}; background: {self._panel}; }}"
+            f"QPushButton#primary {{ background: {acc_css}; color: {on_acc}; border: 1px solid {acc_css}; padding: 6px 22px; }}"
+            f"QPushButton#primary:hover {{ background: {QColor(acc_css).lighter(110).name()}; }}"
+            # Listas y árboles
             f"QListWidget, QTreeWidget {{ background: {self._card_bg}; border: 1px solid {self._line};"
-            f" border-radius: 10px; color: {self._fg}; }}"
+            f" border-radius: 10px; color: {self._fg}; outline: none; }}"
+            f"QListWidget::item, QTreeWidget::item {{ padding: 3px 2px; }}"
+            f"QListWidget::item:selected, QTreeWidget::item:selected {{ background: {self._accent_soft}; color: {self._accent_text}; }}"
             f"QTreeWidget {{ alternate-background-color: {self._panel}; }}"
+            f"QHeaderView::section {{ background: {self._panel}; color: {self._dim}; border: none;"
+            f" border-bottom: 1px solid {self._line}; padding: 5px 8px; }}"
             f"QScrollArea {{ background: transparent; border: none; }}"
             f"QScrollArea > QWidget > QWidget {{ background: transparent; }}"
+            # Pestañas
             f"QTabWidget::pane {{ border: none; }}"
-            f"QTabBar::tab {{ background: transparent; color: {self._dim}; padding: 7px 14px; border: none; }}"
+            f"QTabBar::tab {{ background: transparent; color: {self._dim}; padding: 7px 14px; border: none;"
+            f" border-bottom: 2px solid transparent; }}"
+            f"QTabBar::tab:hover {{ color: {self._fg}; }}"
             f"QTabBar::tab:selected {{ color: {self._fg}; border-bottom: 2px solid {acc_css}; }}"
-            f"QCheckBox {{ color: {self._fg}; spacing: 6px; }}"
-            f"QCheckBox::indicator {{ width: 15px; height: 15px; border-radius: 4px;"
-            f" border: 1px solid {self._line}; background: {self._input}; }}"
-            f"QCheckBox::indicator:checked {{ background: {acc_css}; border-color: {acc_css}; }}")
+            # Interruptores en lugar de casillas
+            f"QCheckBox {{ color: {self._fg}; spacing: 10px; background: transparent; }}"
+            f"QCheckBox::indicator {{ width: 36px; height: 20px; border: none; background: transparent;"
+            f" image: url({ui['sw_off']}); }}"
+            f"QCheckBox::indicator:checked {{ image: url({ui['sw_on']}); }}"
+            f"QCheckBox::indicator:disabled {{ image: url({ui['sw_dis']}); }}"
+            f"QCheckBox::indicator:checked:disabled {{ image: url({ui['sw_on_dis']}); }}"
+            f"QCheckBox:disabled {{ color: {self._dim}; }}"
+            # Deslizadores
+            f"QSlider::groove:horizontal {{ height: 4px; background: {self._line}; border-radius: 2px; }}"
+            f"QSlider::sub-page:horizontal {{ background: {acc_css}; border-radius: 2px; }}"
+            f"QSlider::handle:horizontal {{ width: 18px; height: 18px; margin: -7px 0; border-radius: 9px;"
+            f" background: #ffffff; border: 1px solid {self._line}; }}"
+            f"QSlider::handle:horizontal:hover {{ border: 1px solid {acc_css}; }}"
+            # Barras de desplazamiento finas
+            f"QScrollBar:vertical {{ width: 10px; background: transparent; margin: 2px; }}"
+            f"QScrollBar:horizontal {{ height: 10px; background: transparent; margin: 2px; }}"
+            f"QScrollBar::handle {{ background: {sb_handle}; border-radius: 3px; min-height: 30px; min-width: 30px; }}"
+            f"QScrollBar::handle:hover {{ background: {sb_hover}; }}"
+            f"QScrollBar::add-line, QScrollBar::sub-line {{ width: 0; height: 0; }}"
+            f"QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}")
 
         central = QWidget()
         self.setCentralWidget(central)
-        root = QVBoxLayout(central)
-        root.setContentsMargins(16, 14, 16, 12)
-        root.setSpacing(10)
+        root = QHBoxLayout(central)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(0)
 
-        # Cabecera: título + buscador
-        header = QHBoxLayout()
-        titlebox = QVBoxLayout()
-        titlebox.setSpacing(1)
-        title = QLabel("Centro de control")
-        f = QFont(); f.setPointSize(19)
-        title.setFont(f)
-        titlebox.addWidget(title)
-        sub = QLabel("Ajustes del escritorio: apariencia, panel, ventanas, pantalla, teclado, fecha, energía, impresoras, Bluetooth y sistema.")
-        sub.setStyleSheet(f"color: {self._muted};")
-        titlebox.addWidget(sub)
-        header.addLayout(titlebox, 1)
+        # Barra lateral: título, buscador y secciones
+        side = QFrame()
+        side.setObjectName("sidebar")
+        side.setFixedWidth(250)
+        sl = QVBoxLayout(side)
+        sl.setContentsMargins(14, 18, 14, 14)
+        sl.setSpacing(12)
+        app_title = QLabel("Ajustes")
+        app_title.setObjectName("appTitle")
+        app_title.setContentsMargins(6, 0, 0, 0)
+        sl.addWidget(app_title)
         self.edit_search = QLineEdit()
+        self.edit_search.setObjectName("search")
         self.edit_search.setPlaceholderText("Buscar ajustes…")
         self.edit_search.setClearButtonEnabled(True)
-        self.edit_search.setFixedWidth(260)
-        self.edit_search.setMinimumHeight(34)
+        self.edit_search.addAction(theme_icon("edit-find", "system-search"), QLineEdit.LeadingPosition)
         self.edit_search.textChanged.connect(self.filter_control_search)
-        header.addWidget(self.edit_search)
-        root.addLayout(header)
-
-        # Cuerpo: barra lateral + páginas
-        body = QHBoxLayout()
-        body.setSpacing(12)
+        sl.addWidget(self.edit_search)
         self.nav = QListWidget()
-        self.nav.setFixedWidth(205)
+        self.nav.setObjectName("nav")
         self.nav.setIconSize(QSize(20, 20))
-        self.nav.setSpacing(2)
-        self.nav.setStyleSheet(
-            f"QListWidget {{ border: none; background: {self._panel}; border-radius: 12px; padding: 6px; outline: none; }}"
-            f"QListWidget::item {{ height: 36px; padding-left: 8px; border-radius: 9px; }}"
-            f"QListWidget::item:selected {{ background: {self._accent_soft}; color: {self._accent_text}; }}"
-            f"QListWidget::item:hover:!selected {{ background: {self._hover}; }}")
-        body.addWidget(self.nav)
+        self.nav.setSpacing(1)
+        self.nav.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        sl.addWidget(self.nav, 1)
+        root.addWidget(side)
+
+        # Zona derecha: cabecera de la página, contenido y barra inferior
+        right = QVBoxLayout()
+        right.setContentsMargins(28, 20, 28, 14)
+        right.setSpacing(12)
+        head = QVBoxLayout()
+        head.setSpacing(2)
+        self.page_title = QLabel("")
+        self.page_title.setObjectName("pageTitle")
+        self.page_sub = QLabel("")
+        self.page_sub.setObjectName("pageSub")
+        self.page_sub.setWordWrap(True)
+        head.addWidget(self.page_title)
+        head.addWidget(self.page_sub)
+        self._page_head = QWidget()
+        self._page_head.setLayout(head)
+        right.addWidget(self._page_head)
 
         self.stack = QStackedWidget()
+        # En pantallas muy anchas el contenido no se estira de lado a lado
+        self.stack.setMaximumWidth(1080)
         pages = [
             ("Inicio", "go-home", self.build_page_home()),
             ("Apariencia", "preferences-desktop-theme", self.build_tab_general()),
@@ -1171,29 +1322,41 @@ class AppearanceWindow(QMainWindow):
             ("Estilo de apps GTK", "applications-graphics", self.build_tab_gtk()),
             ("Sistema", "computer", self.build_page_system()),
         ]
+        self._page_heads = []
         for label, icon, page in pages:
             item = QListWidgetItem(theme_icon(icon), label)
-            item.setSizeHint(QSize(0, 38))
+            item.setSizeHint(QSize(0, 36))
             self.nav.addItem(item)
-            self.stack.addWidget(page)
-        self.nav.currentRowChanged.connect(self.on_nav_changed)
-        self.nav.setCurrentRow(0)
-        body.addWidget(self.stack, 1)
-        root.addLayout(body, 1)
+            self.stack.addWidget(self._scrollable(page))
+            self._page_heads.append((label, PAGE_SUBTITLES.get(label, "")))
+        holder = QHBoxLayout()
+        holder.setContentsMargins(0, 0, 0, 0)
+        holder.addWidget(self.stack, 1)
+        holder.addStretch(0)
+        right.addLayout(holder, 1)
 
-        bottom = QHBoxLayout()
+        bottom_bar = QFrame()
+        bottom_bar.setObjectName("bottomBar")
+        bottom = QHBoxLayout(bottom_bar)
+        bottom.setContentsMargins(0, 10, 0, 0)
         self.status = QLabel("")
         self.status.setStyleSheet(f"color: {self._muted};")
+        self.status.setWordWrap(True)
         bottom.addWidget(self.status, 1)
-        self.btn_apply = QPushButton("Aplicar")
-        self.btn_apply.setIcon(QIcon.fromTheme("dialog-ok-apply"))
-        self.btn_apply.setDefault(True)
-        self.btn_apply.clicked.connect(self.apply)
         btn_close = QPushButton("Cerrar")
         btn_close.clicked.connect(self.close)
+        self.btn_apply = QPushButton("Aplicar")
+        self.btn_apply.setObjectName("primary")
+        self.btn_apply.setDefault(True)
+        self.btn_apply.clicked.connect(self.apply)
         bottom.addWidget(btn_close)
         bottom.addWidget(self.btn_apply)
-        root.addLayout(bottom)
+        right.addWidget(bottom_bar)
+        root.addLayout(right, 1)
+
+        self.nav.currentRowChanged.connect(self.on_nav_changed)
+        self.nav.setCurrentRow(0)
+        self._update_page_head(0)
 
         self._building = False
 
@@ -1207,6 +1370,29 @@ class AppearanceWindow(QMainWindow):
             self.edit_search.blockSignals(False)
             self.filter_control_search("")
         self.stack.setCurrentIndex(row)
+        self._update_page_head(row)
+
+    def _scrollable(self, page):
+        """Envuelve la página en un área desplazable si no tiene la suya, para que el
+        contenido no se apriete ni se monte cuando la ventana es baja."""
+        if page.findChild(QScrollArea) is not None:
+            return page
+        sc = QScrollArea()
+        sc.setWidgetResizable(True)
+        sc.setFrameShape(QFrame.NoFrame)
+        sc.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        sc.setWidget(page)
+        return sc
+
+    def _update_page_head(self, row):
+        if not hasattr(self, "_page_heads") or not (0 <= row < len(self._page_heads)):
+            return
+        title, sub = self._page_heads[row]
+        # La portada tiene su propia bienvenida
+        self._page_head.setVisible(row != 0)
+        self.page_title.setText(title)
+        self.page_sub.setText(sub)
+        self.page_sub.setVisible(bool(sub))
 
     def go_page(self, index):
         if self.edit_search.text():
@@ -1217,7 +1403,8 @@ class AppearanceWindow(QMainWindow):
         self.nav.setCurrentRow(index)
 
     def _card(self, title, description, icon_name, keywords, action):
-        card = ClickableCard(dark=getattr(self, "_dark", False))
+        card = ClickableCard(dark=getattr(self, "_dark", False), accent=getattr(self, "_accent", None),
+                             colors=(self._card_bg, self._line, self._hover))
         lay = QHBoxLayout(card)
         lay.setContentsMargins(14, 12, 14, 12)
         lay.setSpacing(12)
@@ -1329,32 +1516,34 @@ class AppearanceWindow(QMainWindow):
         self._grid_apps = agrid
         apps = [
             ("Archivos", "Explorador con miniaturas, pestañas, USB y compresión.", "titan-files",
-             ["archivos", "explorador", "carpetas", "usb"], os.path.join(HOME, ".local/share/qt-desktop/bin/titan-files")),
+             ["archivos", "explorador", "carpetas", "usb"], "titan-files"),
             ("Terminal", "Terminal con pestañas, búsqueda y preferencias.", "titan-terminal",
-             ["terminal", "consola", "shell"], os.path.join(HOME, ".local/share/qt-desktop/bin/titan-terminal")),
+             ["terminal", "consola", "shell"], "titan-terminal"),
             ("Tienda", "Aplicaciones Flatpak/RPM y paquetes del sistema.", "titan-store",
-             ["tienda", "software", "instalar", "flatpak", "rpm", "paquetes"], os.path.join(HOME, ".local/bin/lxstore")),
+             ["tienda", "software", "instalar", "flatpak", "rpm", "paquetes"], "lxstore"),
             ("Calculadora", "Calculadora básica y científica con historial.", "titan-calculator",
-             ["calculadora", "cuentas", "matematicas", "cientifica"], os.path.join(HOME, ".local/share/qt-desktop/bin/titan-calculator")),
+             ["calculadora", "cuentas", "matematicas", "cientifica"], "titan-calculator"),
             ("Bloc de notas", "Editor de texto con abrir, guardar y deshacer.", "titan-notes",
-             ["notas", "bloc", "editor", "texto", "apuntes"], os.path.join(HOME, ".local/share/qt-desktop/bin/titan-notes")),
+             ["notas", "bloc", "editor", "texto", "apuntes"], "titan-notes"),
             ("Visor de imágenes", "Imágenes con zoom y tema claro/oscuro.", "visor-imagenes",
              ["imagenes", "visor", "fotos"], "/usr/libexec/visor-imagenes"),
             ("Visor de PDF", "PDF con índice, búsqueda, miniaturas e impresión.", "titan-pdf",
-             ["pdf", "visor", "documentos"], os.path.join(HOME, ".local/share/qt-desktop/bin/titan-pdf")),
+             ["pdf", "visor", "documentos"], "titan-pdf"),
             ("Monitor de procesos", "Procesos, árbol, recursos y acciones.", "titan-monitor",
-             ["monitor", "procesos", "recursos", "cpu", "ram"], os.path.join(HOME, ".local/share/qt-desktop/bin/titan-monitor")),
+             ["monitor", "procesos", "recursos", "cpu", "ram"], "titan-monitor"),
             ("Red", "Wi-Fi, bandas 2,4/5/6 GHz y conexiones guardadas.", "qt-net",
-             ["red", "wifi", "internet", "ethernet", "vpn"], os.path.join(HOME, ".local/share/qt-desktop/bin/qt-net-tray")),
+             ["red", "wifi", "internet", "ethernet", "vpn"], "qt-net-tray"),
             ("Cortafuegos", "Zonas, servicios, puertos y modo pánico.", "qt-firewall",
-             ["cortafuegos", "firewall", "firewalld", "red"], os.path.join(HOME, ".local/share/qt-desktop/bin/qt-firewall")),
+             ["cortafuegos", "firewall", "firewalld", "red"], "qt-firewall"),
             ("Sonido", "Salida, entrada, aplicaciones y perfiles de audio.", "titan-volume",
-             ["sonido", "audio", "volumen", "microfono"], os.path.join(HOME, ".local/share/qt-desktop/bin/titan-volume")),
+             ["sonido", "audio", "volumen", "microfono"], "titan-volume"),
             ("Captura de pantalla", "Capturas de pantalla y región.", "titan-screenshot",
-             ["captura", "pantalla", "screenshot"], os.path.join(HOME, ".local/share/qt-desktop/bin/titan-screenshot")),
+             ["captura", "pantalla", "screenshot"], "titan-screenshot"),
             ("Bluetooth", "Emparejar, conectar y administrar dispositivos Bluetooth.", "bluetooth",
-             ["bluetooth", "dispositivos", "auriculares", "emparejar"], os.path.join(HOME, ".local/share/qt-desktop/bin/titan-bluetooth")),
+             ["bluetooth", "dispositivos", "auriculares", "emparejar"], "titan-bluetooth"),
         ]
+        # Solo las que están instaladas (las de la suite van en paquetes aparte)
+        apps = [a for a in apps if self._resolve_exe(a[4])]
         for i, (name, desc, icon, keys, exe) in enumerate(apps):
             card = self._card(name, desc, icon, keys, lambda e=exe: self._launch(e))
             agrid.addWidget(card, i // 2, i % 2)
@@ -1368,21 +1557,22 @@ class AppearanceWindow(QMainWindow):
         lay.addStretch(1)
         return w
 
-    def _launch(self, path, args=None):
+    @staticmethod
+    def _resolve_exe(path):
         if not path:
+            return None
+        if os.path.exists(path):
+            return path
+        base = os.path.basename(path)
+        cand = os.path.join("/usr/bin", base)
+        if os.path.exists(cand):
+            return cand
+        return shutil.which(base)
+
+    def _launch(self, path, args=None):
+        exe = self._resolve_exe(path)
+        if not exe:
             return
-        exe = path
-        if not os.path.exists(exe):
-            base = os.path.basename(exe)
-            cand = os.path.join("/usr/bin", base)
-            if os.path.exists(cand):
-                exe = cand
-            else:
-                found = shutil.which(base)
-                if found:
-                    exe = found
-                else:
-                    return
         try:
             subprocess.Popen([exe] + list(args or []), start_new_session=True,
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -2951,47 +3141,72 @@ class AppearanceWindow(QMainWindow):
         lay = QVBoxLayout(w)
         lay.setContentsMargins(14, 14, 14, 14)
         lay.setSpacing(12)
-        info = read_printers()
         box = QGroupBox("Impresoras")
         v = QVBoxLayout(box)
         v.setSpacing(8)
-        status = QLabel("Servicio CUPS: " + ("activo" if info["cups"] else "inactivo"))
-        status.setObjectName("muted")
-        v.addWidget(status)
-        if info["printers"]:
-            if info["default"]:
-                dl = QLabel(f"Impresora predeterminada: {info['default']}")
-                dl.setObjectName("muted")
-                v.addWidget(dl)
-            for pr in info["printers"]:
-                row = QLabel(f"{pr['name']}  —  {pr['status']}")
-                row.setWordWrap(True)
-                row.setTextInteractionFlags(Qt.TextSelectableByMouse)
-                v.addWidget(row)
-        elif info["error"]:
-            err = QLabel(info["error"])
-            err.setWordWrap(True)
-            err.setObjectName("muted")
-            v.addWidget(err)
-        else:
-            none = QLabel("No hay impresoras configuradas.")
-            none.setObjectName("muted")
-            v.addWidget(none)
+        self._printers_box = QVBoxLayout()
+        self._printers_box.setSpacing(8)
+        waiting = QLabel("Consultando CUPS…")
+        waiting.setObjectName("muted")
+        self._printers_box.addWidget(waiting)
+        v.addLayout(self._printers_box)
         note = QLabel("Para añadir o configurar impresoras se usa la interfaz web de CUPS. "
                       "Puedes abrirla en el navegador con el botón inferior.")
         note.setObjectName("muted")
         note.setWordWrap(True)
         v.addWidget(note)
         btn_row = QHBoxLayout()
-        btn_cups = QPushButton("Abrir CUPS en el navegador")
-        btn_cups.clicked.connect(lambda: self._launch("xdg-open", ["http://localhost:631"]))
-        btn_cups.setEnabled(bool(info["cups"]))
-        btn_row.addWidget(btn_cups)
+        self._btn_cups = QPushButton("Abrir CUPS en el navegador")
+        self._btn_cups.clicked.connect(lambda: self._launch("xdg-open", ["http://localhost:631"]))
+        self._btn_cups.setEnabled(False)
+        btn_row.addWidget(self._btn_cups)
         btn_row.addStretch(1)
         v.addLayout(btn_row)
         lay.addWidget(box)
         lay.addStretch(1)
+        # lpstat tarda ~1 s: se consulta en segundo plano para no retrasar la apertura
+        import threading
+        self._printers_info = None
+
+        def worker():
+            self._printers_info = read_printers()
+        threading.Thread(target=worker, daemon=True).start()
+        self._printers_timer = QTimer(self)
+        self._printers_timer.timeout.connect(self._printers_ready)
+        self._printers_timer.start(100)
         return w
+
+    def _printers_ready(self):
+        info = self._printers_info
+        if info is None:
+            return
+        self._printers_timer.stop()
+        while self._printers_box.count():
+            it = self._printers_box.takeAt(0)
+            if it.widget():
+                it.widget().deleteLater()
+        status = QLabel("Servicio CUPS: " + ("activo" if info["cups"] else "inactivo"))
+        status.setObjectName("muted")
+        self._printers_box.addWidget(status)
+        if info["printers"]:
+            if info["default"]:
+                dl = QLabel(f"Impresora predeterminada: {info['default']}")
+                dl.setObjectName("muted")
+                self._printers_box.addWidget(dl)
+            for pr in info["printers"]:
+                row = QLabel(f"{pr['name']}  —  {pr['status']}")
+                row.setWordWrap(True)
+                row.setTextInteractionFlags(Qt.TextSelectableByMouse)
+                self._printers_box.addWidget(row)
+        elif info["error"]:
+            err = QLabel(info["error"])
+            err.setWordWrap(True)
+            err.setObjectName("muted")
+            self._printers_box.addWidget(err)
+        else:
+            none = QLabel("No hay impresoras configuradas.")
+            self._printers_box.addWidget(none)
+        self._btn_cups.setEnabled(bool(info["cups"]))
 
     # ------------------------------------------------------ bluetooth
     def build_tab_bluetooth(self):
@@ -3039,7 +3254,7 @@ class AppearanceWindow(QMainWindow):
             v.addWidget(dev_box)
             btn_open = QPushButton("Abrir gestor de Bluetooth…")
             btn_open.clicked.connect(lambda: self._launch(
-                os.path.join(HOME, ".local/share/qt-desktop/bin/titan-bluetooth")))
+                "titan-bluetooth"))
             v.addWidget(btn_open, 0, Qt.AlignLeft)
         else:
             self.chk_bt_power = None
@@ -3289,7 +3504,7 @@ class AppearanceWindow(QMainWindow):
             self.widget_cfg = widget_cfg
             dark = is_dark_mode()
             # Titan: barras de título y, si está puesto, el modo oscuro encima de lo aplicado
-            wrapper = os.path.join(HOME, ".local/bin/qt-shell-labwc")
+            wrapper = shutil.which("qt-shell-labwc") or "/usr/bin/qt-shell-labwc"
             if os.path.exists(wrapper):
                 subprocess.run([wrapper, "modo", "actual"], timeout=15)
         except Exception as e:
@@ -3322,6 +3537,7 @@ class AppearanceWindow(QMainWindow):
 
 def main():
     app = QApplication(sys.argv)
+    setup_icon_theme()
     aplicar_estilo_dialogos(app)
     app.setApplicationName("titan-control")
     app.setDesktopFileName("titan-control")

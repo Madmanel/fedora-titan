@@ -419,7 +419,7 @@ class FirewallWindow(QWidget):
         self.setWindowTitle("Cortafuegos")
         self.setWindowIcon(theme_icon("qt-firewall", "security-high"))
         self.setMinimumSize(760, 520)
-        self.resize(900, 620)
+        self.resize(1000, 640)
         self._snapshot = None
         self._zone = ""
         self._refreshing = False
@@ -573,9 +573,10 @@ class FirewallWindow(QWidget):
         self.zone_combo.setMinimumWidth(200)
         self.zone_combo.currentIndexChanged.connect(self._on_zone_changed)
         row.addWidget(self.zone_combo)
+        # La zona predeterminada ya se marca en el propio desplegable; la etiqueta aparte
+        # se montaba con él en ventanas estrechas
         self.default_label = QLabel("", top_card)
-        self.default_label.setObjectName("muted")
-        row.addWidget(self.default_label)
+        self.default_label.hide()
         row.addStretch(1)
         self.btn_default = self._button("Hacer predeterminada", "", None)
         self.btn_default.clicked.connect(self._set_default_zone)
