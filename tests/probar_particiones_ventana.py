@@ -6,6 +6,7 @@ import os
 import sys
 import tempfile
 from importlib.machinery import SourceFileLoader
+from importlib.util import module_from_spec, spec_from_loader
 
 os.environ["QT_QPA_PLATFORM"] = "offscreen"
 os.environ["HOME"] = tempfile.mkdtemp(prefix="prueba-ventana-")
@@ -35,7 +36,9 @@ def discos(pruebas=False):
 
 
 tp.leer_discos = discos
-app_mod = SourceFileLoader("ventana", os.path.join(BIN, "titan-partitions")).load_module()
+_carga = SourceFileLoader("ventana", os.path.join(BIN, "titan-partitions"))
+app_mod = module_from_spec(spec_from_loader("ventana", _carga))
+_carga.exec_module(app_mod)
 
 
 def modo_en_vivo(v):
