@@ -1,6 +1,7 @@
 #!/usr/bin/python3
 """Pruebas de la ventana de Particiones con discos inventados: no lee ni escribe en ninguno y no
 necesita permisos. La partición elegida nunca puede cambiar sola: los cambios irían a otra."""
+import json
 import os
 import sys
 import tempfile
@@ -35,6 +36,20 @@ def discos(pruebas=False):
 
 tp.leer_discos = discos
 app_mod = SourceFileLoader("ventana", os.path.join(BIN, "titan-partitions")).load_module()
+
+
+def modo_en_vivo(v):
+    """Al cambiar de modo o de acento con la ventana abierta, todo se repinta sin perder la elegida."""
+    ruta = os.path.join(os.environ["HOME"], ".config", "qt-shell")
+    os.makedirs(ruta, exist_ok=True)
+    v.elegir(3)
+    for modo, acento, fondo in (("dark", "#ff9500", "#171922"), ("light", "#34c759", "#f3f5fa")):
+        with open(os.path.join(ruta, "theme.json"), "w", encoding="utf-8") as fh:
+            json.dump({"mode": modo, "accent": acento}, fh)
+        v.tema()             # lo que llama titan_common.seguir_modo
+        assert fondo in v.styleSheet() and acento in v.styleSheet(), modo
+        assert v.grab().toImage().pixelColor(v.width() - 5, 5).name() == fondo
+        assert v.sel == 3
 
 
 def main():
@@ -74,6 +89,7 @@ def main():
             v.borrar()
             assert v.cola[-1].op["parte"] == num
             v.deshacer()
+    modo_en_vivo(v)
     print("TODO BIEN")
 
 

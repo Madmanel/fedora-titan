@@ -9,6 +9,7 @@ pasa al ayudante (titan-partitions-helper), que se abre con la contraseña de ad
 vez que hace falta. El motor está en titan_particiones.py."""
 import copy
 import json
+import os
 import subprocess
 import sys
 
@@ -21,7 +22,7 @@ from PySide6.QtWidgets import (
 )
 
 import titan_particiones as tp
-from titan_common import accent, init_app, instancia_unica, is_dark, seguir_modo, theme_icon
+from titan_common import HOME, accent, init_app, instancia_unica, is_dark, seguir_modo, theme_icon
 
 MIB = tp.MIB
 GIB = 1024 * MIB
@@ -193,20 +194,36 @@ class Ayudante(QProcess):
 def colores():
     """Los mismos valores que usa el Centro de control."""
     a = accent()
-    luma = 0.2126 * a.redF() + 0.7152 * a.greenF() + 0.0722 * a.blueF()
+    luma = 0.299 * a.red() + 0.587 * a.green() + 0.114 * a.blue()
     if is_dark():
         c = dict(bg="#171922", card="#222633", campo="#1b1e28", fg="#f2f5fb", dim="#9aa5b8",
                  line="#343a4a", hover="#2c303d", panel="#222633", suave="#2c3a52",
-                 suave_fg="#8fc1ff", peligro="#ff7b86", aviso="#ffc46b", aviso_bg="#3a3020")
+                 suave_fg="#8fc1ff", peligro="#ff7b86", peligro_bg="#4b2a30", bien="#8bd49c", sobre_bien="#1d1d1f")
     else:
         c = dict(bg="#f3f5fa", card="#ffffff", campo="#ffffff", fg="#1d1d1f", dim="#6f7680",
                  line="#dce2ec", hover="#e5ebf4", panel="#f0f3f8", suave="#d8e7ff",
-                 suave_fg="#14305a", peligro="#c62828", aviso="#8a5a00", aviso_bg="#fff3d9")
-    c.update(acento=a.name(), acento2=a.lighter(110).name(), sobre="#1d1d1f" if luma > 0.62 else "#ffffff")
+                 suave_fg="#14305a", peligro="#c62828", peligro_bg="#fdecea", bien="#2e7d32", sobre_bien="#ffffff")
+    c.update(acento=a.name(), acento2=a.lighter(110).name(), sobre="#1d1d1f" if luma > 165 else "#ffffff")
     return c
 
 
+def flechas(color):
+    """Las flechas de los campos, como las del Centro de control (el QSS solo las admite en archivo)."""
+    base = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.join(HOME, ".cache"), "titan", "partitions-ui")
+    os.makedirs(base, exist_ok=True)
+    out = {}
+    for k, d in (("down", "M2.5 4.5 L6 8 L9.5 4.5"), ("up", "M2.5 7.5 L6 4 L9.5 7.5")):
+        out[k] = os.path.join(base, f"{k}-{color[1:]}.svg")
+        if not os.path.exists(out[k]):
+            with open(out[k], "w", encoding="utf-8") as fh:
+                fh.write(f'<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 12 12">'
+                         f'<path d="{d}" fill="none" stroke="{color}" stroke-width="1.6" '
+                         f'stroke-linecap="round" stroke-linejoin="round"/></svg>')
+    return out
+
+
 def hoja(c):
+    f = flechas(c["dim"])
     asa = "rgba(255,255,255,0.18)" if is_dark() else "rgba(0,0,0,0.18)"
     return f"""
 QMainWindow, QDialog {{ background: {c['bg']}; }}
@@ -218,7 +235,7 @@ QLabel#pagina {{ font-size: 20pt; font-weight: 600; }}
 QLabel#grupo {{ color: {c['dim']}; font-size: 9pt; font-weight: 600; }}
 QLabel#seccion {{ font-weight: 600; }}
 QLabel#dim {{ color: {c['dim']}; }}
-QLabel#aviso {{ background: {c['aviso_bg']}; color: {c['aviso']}; border-radius: 8px; padding: 9px 12px; }}
+QLabel#aviso {{ background: {c['peligro_bg']}; color: {c['peligro']}; border-radius: 8px; padding: 9px 12px; }}
 QFrame#tarjeta {{ background: {c['card']}; border: 1px solid {c['line']}; border-radius: 12px; }}
 QFrame#disco {{ background: transparent; border: none; border-radius: 9px; }}
 QFrame#disco:hover {{ background: {c['hover']}; }}
@@ -245,12 +262,21 @@ QHeaderView::section {{ background: transparent; color: {c['dim']}; border: none
 QLineEdit, QComboBox, QSpinBox {{ background: {c['campo']}; border: 1px solid {c['line']}; border-radius: 8px;
   padding: 5px 10px; min-height: 22px; selection-background-color: {c['acento']}; selection-color: {c['sobre']}; }}
 QLineEdit:focus, QComboBox:focus, QSpinBox:focus {{ border: 1px solid {c['acento']}; }}
-QSpinBox::up-button, QSpinBox::down-button {{ width: 0; border: none; }}
-QComboBox::drop-down {{ width: 24px; border: none; }}
+QComboBox {{ padding-right: 30px; }}
+QComboBox::drop-down {{ subcontrol-origin: padding; subcontrol-position: center right; width: 28px;
+  border: none; background: transparent; }}
+QComboBox::down-arrow {{ image: url({f['down']}); width: 12px; height: 12px; }}
+QSpinBox {{ padding: 5px 26px 5px 10px; }}
+QSpinBox::up-button, QSpinBox::down-button {{ subcontrol-origin: border; width: 24px; border: none; background: transparent; }}
+QSpinBox::up-button {{ subcontrol-position: top right; margin-top: 2px; }}
+QSpinBox::down-button {{ subcontrol-position: bottom right; margin-bottom: 2px; }}
+QSpinBox::up-arrow {{ image: url({f['up']}); width: 10px; height: 10px; }}
+QSpinBox::down-arrow {{ image: url({f['down']}); width: 10px; height: 10px; }}
+QSpinBox::up-button:hover, QSpinBox::down-button:hover {{ background: {c['hover']}; border-radius: 4px; }}
 QComboBox QAbstractItemView {{ background: {c['card']}; border: 1px solid {c['line']};
   selection-background-color: {c['suave']}; selection-color: {c['suave_fg']}; outline: 0; }}
-QProgressBar {{ background: {c['line']}; border: none; border-radius: 3px; max-height: 6px; min-height: 6px; }}
-QProgressBar::chunk {{ background: {c['acento']}; border-radius: 3px; }}
+QProgressBar {{ background: {c['line']}; border: none; border-radius: 2px; max-height: 4px; min-height: 4px; }}
+QProgressBar::chunk {{ background: {c['acento']}; border-radius: 2px; }}
 QScrollBar:vertical {{ width: 10px; background: transparent; margin: 2px; }}
 QScrollBar::handle {{ background: {asa}; border-radius: 3px; min-height: 30px; }}
 QScrollBar::add-line, QScrollBar::sub-line {{ width: 0; height: 0; }}
@@ -724,9 +750,9 @@ def marca(tipo, dpr=1.0):
         p.drawPoint(QPointF(10, 14))
     elif tipo == "hecho":
         p.setPen(Qt.NoPen)
-        p.setBrush(QColor("#34a853"))
+        p.setBrush(QColor(c["bien"]))
         p.drawEllipse(QRectF(2, 2, 16, 16))
-        p.setPen(QPen(QColor("#ffffff"), 2, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+        p.setPen(QPen(QColor(c["sobre_bien"]), 2, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
         p.drawPolyline([QPointF(6.5, 10.3), QPointF(9, 12.8), QPointF(13.6, 7.6)])
     else:
         p.setPen(QPen(QColor(c["acento"] if tipo == "curso" else c["line"]), 2))
@@ -764,10 +790,8 @@ class FilaDisco(QFrame):
         lay = QHBoxLayout(self)
         lay.setContentsMargins(8, 7, 8, 7)
         lay.setSpacing(10)
-        ic = QLabel()
-        nombre = "drive-removable-media" if d.externo else "drive-harddisk"
-        ic.setPixmap(theme_icon(nombre, "drive-harddisk").pixmap(32, 32))
-        lay.addWidget(ic)
+        self.ic, self.icono = QLabel(), "drive-removable-media" if d.externo else "drive-harddisk"
+        lay.addWidget(self.ic)
         col = QVBoxLayout()
         col.setSpacing(0)
         n = etiqueta(d.nombre)
@@ -778,6 +802,7 @@ class FilaDisco(QFrame):
         lay.addLayout(col, 1)
 
     def marcar(self, si):
+        self.ic.setPixmap(theme_icon(self.icono, "drive-harddisk").pixmap(32, 32))   # sigue al modo
         self.setProperty("elegido", "true" if si else "false")
         for w in [self] + self.findChildren(QLabel):
             w.style().unpolish(w)
