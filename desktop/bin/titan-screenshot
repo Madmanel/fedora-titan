@@ -5,7 +5,7 @@ import subprocess
 import sys
 from datetime import datetime
 
-from PySide6.QtCore import Qt, QRect, QRectF, QBuffer, QByteArray, QIODevice, QTimer
+from PySide6.QtCore import Qt, QRect, QRectF, QBuffer, QByteArray, QIODevice, QTimer, Signal
 from PySide6.QtGui import QColor, QGuiApplication, QImage, QKeySequence, QPainter, QPen, QFont, QShortcut
 from PySide6.QtWidgets import QApplication, QWidget
 
@@ -14,16 +14,17 @@ from titan_common import HOME, init_app, theme_icon
 CAPTURE_DIR = os.path.join(HOME, "Imágenes", "Capturas")
 
 
-def grab_screen():
+def grab_screen(output=None):
+    """Captura todo el escritorio o solo un monitor (output: nombre, p. ej. eDP-1)."""
     try:
-        r = subprocess.run(["grim", "-"], capture_output=True, timeout=10)
+        r = subprocess.run(["grim", *(["-o", output] if output else []), "-"], capture_output=True, timeout=10)
         if r.returncode == 0 and r.stdout:
             img = QImage()
             if img.loadFromData(r.stdout, "PNG"):
                 return img
     except Exception:
         pass
-    screen = QGuiApplication.primaryScreen()
+    screen = next((s for s in QGuiApplication.screens() if s.name() == output), QGuiApplication.primaryScreen())
     return screen.grabWindow(0).toImage() if screen else QImage()
 
 
@@ -60,6 +61,8 @@ def save_capture(image):
 
 
 class SelectionOverlay(QWidget):
+    closed = Signal()
+
     def __init__(self, image):
         super().__init__(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint)
         self.image = image
@@ -155,6 +158,10 @@ class SelectionOverlay(QWidget):
             self.result = self.image.copy(src)
         self.close()
 
+    def closeEvent(self, event):
+        super().closeEvent(event)
+        self.closed.emit()
+
     def keyPressEvent(self, event):
         if event.key() == Qt.Key_Escape:
             self.result = None
@@ -185,22 +192,30 @@ def main():
 
 
 def run_capture(app, full=False):
-    img = grab_screen()
     if full:
+        img = grab_screen()
         if not img.isNull():
             save_capture(img)
         return 0
-    ov = SelectionOverlay(img)
-    screen = QGuiApplication.primaryScreen()
-    if screen:
+    # Un selector por monitor, cada uno con su propia imagen; al cerrar uno se cierran todos
+    screens = QGuiApplication.screens()
+    overlays = [(s, SelectionOverlay(grab_screen(s.name()))) for s in screens]
+    for screen, ov in overlays:
+        ov.closed.connect(app.closeAllWindows, Qt.QueuedConnection)
+        ov.setScreen(screen)
         ov.setGeometry(screen.geometry())
-    ov.showFullScreen()
-    ov.raise_()
-    ov.activateWindow()
-    ov.setFocus()
+        ov.showFullScreen()
+    primary = QGuiApplication.primaryScreen()
+    for screen, ov in overlays:
+        if screen is primary:
+            ov.raise_()
+            ov.activateWindow()
+            ov.setFocus()
     app.exec()
-    if ov.result is not None and not ov.result.isNull():
-        save_capture(ov.result)
+    for _screen, ov in overlays:
+        if ov.result is not None and not ov.result.isNull():
+            save_capture(ov.result)
+            break
     return 0
 
 

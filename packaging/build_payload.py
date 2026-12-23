@@ -8,6 +8,7 @@ import stat
 import sys
 
 HOME = "/home/manel"
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BUILD = os.path.join(HOME, "Proyectos/fedora-titan-build")
 P = os.path.join(BUILD, "payload")
 QTD = os.path.join(HOME, ".local/share/qt-desktop")
@@ -78,9 +79,9 @@ ensure_dir(P)
 
 # 1. Aplicaciones Python y Qt -> /usr/bin
 for name in ("titan-archive", "titan-calculator", "titan-control", "titan-files",
-             "titan-images", "titan-monitor", "titan-notes", "titan-pdf",
+             "titan-monitor", "titan-notes", "titan-pdf",
              "titan-screenshot", "titan-stats", "titan-terminal", "titan-volume", "titan-bluetooth",
-             "titan-app-remove", "qt-firewall", "qt-net-tray", "qt-webapp"):
+             "titan-app-remove", "titan-polkit-agent", "titan-gtk-theme", "qt-firewall", "qt-net-tray", "qt-webapp"):
     copy_file(os.path.join(QTD, "bin", name), f"usr/bin/{name}", 0o755)
 copy_file(os.path.join(QTD, "bin", "titan_common.py"), f"{PY_SITE}/titan_common.py", 0o644)
 print("apps copiadas")
@@ -100,18 +101,8 @@ replace(tc, [
 # 3. Scripts de sesión / utilidades
 copy_file(os.path.join(LOCALBIN, "titan-logout"), "usr/bin/titan-logout", 0o755)
 
-# carrusel NASA con respaldo al directorio del sistema
-copy_file(os.path.join(LOCALBIN, "titan-nasa-carousel"), "usr/bin/titan-nasa-carousel", 0o755)
-replace(d("usr/bin/titan-nasa-carousel"), [
-    ('IMG_DIR = os.path.join(HOME, "Imágenes/fondos/nasa")',
-     'IMG_DIR = os.path.join(HOME, "Imágenes/fondos/nasa")\n'
-     'SYS_IMG_DIR = "/usr/share/titan/backgrounds/nasa"'),
-])
-s = read(d("usr/bin/titan-nasa-carousel"))
-s = s.replace('    try:\n        names = sorted(n for n in os.listdir(IMG_DIR) if n.lower().endswith(EXTS))\n    except Exception:\n        return []\n    return [os.path.join(IMG_DIR, n) for n in names if os.path.isfile(os.path.join(IMG_DIR, n))]',
-              '    base = IMG_DIR if os.path.isdir(IMG_DIR) else SYS_IMG_DIR\n'
-              '    try:\n        names = sorted(n for n in os.listdir(base) if n.lower().endswith(EXTS))\n    except Exception:\n        return []\n    return [os.path.join(base, n) for n in names if os.path.isfile(os.path.join(base, n))]')
-write("usr/bin/titan-nasa-carousel", s, 0o755)
+# carrusel de fondos: ~/Imágenes y, si está vacía, los del sistema
+copy_file(os.path.join(REPO, "desktop/session/titan-nasa-carousel"), "usr/bin/titan-nasa-carousel", 0o755)
 
 # lanzador de la Tienda
 write("usr/bin/lxstore", """#!/bin/sh
@@ -136,8 +127,8 @@ replace(d("usr/lib/titan/labwc/modo.py"), [
 
 # Parches QML (rutas de usuario -> comandos del sistema)
 replace(d(f"{SHELL_REL}/Apps.qml"), [
-    ('Quickshell.execDetached([Quickshell.env("HOME") + "/.local/share/qt-desktop/bin/titan-terminal"])',
-     'Quickshell.execDetached(["titan-terminal"])'),
+    ('Quickshell.execDetached([Quickshell.env("HOME") + "/.local/share/qt-desktop/bin/titan-terminal", "-e"].concat(app.command))',
+     'Quickshell.execDetached(["titan-terminal", "-e"].concat(app.command))'),
 ])
 replace(d(f"{SHELL_REL}/Launcher.qml"), [
     ('Quickshell.execDetached([Quickshell.env("HOME") + "/.local/share/qt-desktop/bin/titan-app-remove", appId])',
@@ -172,6 +163,7 @@ for rel in ("usr/lib/titan/labwc/config/rc.xml", "usr/lib/titan/labwc/config/men
 p = d("usr/lib/titan/labwc/config/autostart")
 s = read(p)
 s = s.replace('"$HOME/.local/bin/titan-nasa-carousel"', '/usr/bin/titan-nasa-carousel')
+s = s.replace('"$HOME/.local/share/qt-desktop/bin/titan-polkit-agent"', '/usr/bin/titan-polkit-agent')
 s = s.replace("qt-shell-labwc panel &", "/usr/bin/qt-shell-labwc panel &")
 s = s.replace("qt-shell-labwc bloquear", "/usr/bin/qt-shell-labwc bloquear")
 s = s.replace('systemctl --user start labwc-session.target', 'systemctl --user start graphical-session.target')
@@ -203,9 +195,9 @@ EXECS = {
     "titan-calculator.desktop": "/usr/bin/titan-calculator",
     "titan-control.desktop": "/usr/bin/titan-control",
     "titan-files.desktop": "/usr/bin/titan-files %U",
-    "titan-images.desktop": "/usr/bin/titan-images %U",
     "titan-monitor.desktop": "/usr/bin/titan-monitor %U",
     "titan-notes.desktop": "/usr/bin/titan-notes %F",
+    "titan-polkit-agent.desktop": "/usr/bin/titan-polkit-agent",
     "titan-pdf.desktop": "/usr/bin/titan-pdf %U",
     "titan-screenshot.desktop": "/usr/bin/titan-screenshot %U",
     "titan-store.desktop": "/usr/bin/lxstore",
@@ -221,16 +213,19 @@ for fn, execline in EXECS.items():
     write(f"usr/share/applications/{fn}", s)
 print("iconos y .desktop copiados")
 
-# 7. Tema SDDM brisa y configuración
-copy_tree("/usr/share/sddm/themes/brisa", "usr/share/sddm/themes/brisa")
-write("etc/sddm.conf.d/brisa.conf", "[Theme]\nCurrent=brisa\n")
+# 7. Tema SDDM de Titan y configuración (fondos neutros, no los del usuario)
+SDDM = "usr/share/sddm/themes/titan"
+copy_tree(os.path.join(REPO, "desktop/labwc/sddm/titan"), SDDM)
+for modo, img in (("claro", "Light"), ("oscuro", "Dark")):
+    copy_file(os.path.join(REPO, f"desktop/backgrounds/Cupertino-{img}.png"), f"{SDDM}/fondo-{modo}.png", 0o644)
+write("etc/sddm.conf.d/titan.conf", "[Theme]\nCurrent=titan\n")
 
 # 8. Fondos de pantalla
 copy_file(os.path.join(HOME, ".local/share/backgrounds/Cupertino-Light.png"),
           "usr/share/backgrounds/titan/Cupertino-Light.png")
 copy_file(os.path.join(HOME, ".local/share/backgrounds/Cupertino-Dark.png"),
           "usr/share/backgrounds/titan/Cupertino-Dark.png")
-copy_tree(os.path.join(HOME, "Imágenes/fondos/nasa"), "usr/share/titan/backgrounds/nasa",
+copy_tree(os.path.join(REPO, "desktop/backgrounds/nasa"), "usr/share/titan/backgrounds/nasa",
           ignore=shutil.ignore_patterns("*.tmp"))
 idx = d("usr/share/titan/backgrounds/nasa/index.json")
 if os.path.isfile(idx):
@@ -249,7 +244,7 @@ for name in ("widget.json", "menu.json", "nasa-carousel.json", "modo-claro.json"
     if os.path.isfile(src):
         write(f"{SKEL}/{name}", read(src))
 write(f"{SKEL}/pinned.json", json.dumps({"pinned": [
-    "titan-files", "titan-terminal", "titan-images", "titan-notes",
+    "titan-files", "titan-terminal", "visor-imagenes", "titan-notes",
     "titan-calculator", "titan-store", "titan-control",
 ]}, indent=2) + "\n")
 write(f"{SKEL}/launcher.json", json.dumps({"recent": [], "favorites": []}, indent=2) + "\n")
@@ -379,9 +374,11 @@ systemctl --user start graphical-session.target >/dev/null 2>&1 || true
 # Shell de Titan (fondo, widget, lanzador, hot corner, notificaciones...)
 (sleep 0.4; /usr/bin/qt-shell-labwc panel >/dev/null 2>&1) &
 
-# PolicyKit, bloqueo/suspensión y carrusel de fondos NASA
-/usr/libexec/lxqt-policykit-agent >/dev/null 2>&1 &
-swayidle -w timeout 600 'wlopm --off "*"' resume 'wlopm --on "*"' before-sleep '/usr/bin/qt-shell-labwc bloquear' >/dev/null 2>&1 &
+# PolicyKit, bloqueo/suspensión y carrusel de fondos
+/usr/bin/titan-polkit-agent >/dev/null 2>&1 &
+# Bloquea a los 10 min y apaga la pantalla poco después; también al suspender y con loginctl lock-session
+LOCK='/usr/bin/qt-shell-labwc bloquear'
+swayidle -w timeout 600 "$LOCK" timeout 610 'wlopm --off "*"' resume 'wlopm --on "*"' before-sleep "$LOCK" lock "$LOCK" >/dev/null 2>&1 &
 /usr/bin/titan-nasa-carousel --daemon >/dev/null 2>&1 &
 exit 0
 ''', 0o755)

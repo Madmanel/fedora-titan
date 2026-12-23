@@ -504,8 +504,9 @@ class Screen:
 
 
 class TerminalView(QWidget):
-    def __init__(self, parent=None, cwd=None):
+    def __init__(self, parent=None, cwd=None, command=None):
         super().__init__(parent)
+        self.command = list(command or [])   # titan-terminal -e ORDEN…
         self.setFocusPolicy(Qt.StrongFocus)
         self.setAttribute(Qt.WA_OpaquePaintEvent, True)
         self.font_mono = QFont(TERM_CONFIG["font_family"], int(TERM_CONFIG["font_size"]))
@@ -573,7 +574,7 @@ class TerminalView(QWidget):
         env.setdefault("LANG", "es_ES.UTF-8")
         try:
             self.pid = subprocess.Popen(
-                [shell], stdin=slave, stdout=slave, stderr=slave, cwd=cwd, env=env,
+                self.command or [shell], stdin=slave, stdout=slave, stderr=slave, cwd=cwd, env=env,
                 preexec_fn=os.setsid, close_fds=True).pid
         finally:
             os.close(slave)
@@ -1181,7 +1182,7 @@ class TabBar(QTabBar):
 
 
 class TerminalWindow(QMainWindow):
-    def __init__(self):
+    def __init__(self, command=None):
         super().__init__()
         self.settings = QSettings("Titan", "Terminal")
         self.setWindowTitle("Terminal")
@@ -1306,7 +1307,7 @@ class TerminalWindow(QMainWindow):
                 self.restoreGeometry(geo)
             except Exception:
                 pass
-        self.add_tab()
+        self.add_tab(command=command)
 
     # ------------------------------------------------------------ configuración
     def _load_cfg(self):
@@ -1417,8 +1418,8 @@ class TerminalWindow(QMainWindow):
     def current_view(self):
         return self._view_at(self.tabs.currentIndex())
 
-    def add_tab(self, cwd=None):
-        view = TerminalView(cwd=cwd or self.cfg["start_dir"] or HOME)
+    def add_tab(self, cwd=None, command=None):
+        view = TerminalView(cwd=cwd or self.cfg["start_dir"] or HOME, command=command)
         page = QWidget()
         h = QHBoxLayout(page)
         h.setContentsMargins(0, 0, 0, 0)
@@ -1766,9 +1767,18 @@ class TerminalWindow(QMainWindow):
 
 
 def main():
+    # titan-terminal -e ORDEN [ARGUMENTOS…]: ejecuta la orden en vez de la shell
+    command = None
+    if "-e" in sys.argv[1:]:
+        i = sys.argv.index("-e")
+        command = sys.argv[i + 1:]
+        del sys.argv[i:]
+        if command and not shutil.which(command[0]):
+            print(f"titan-terminal: no se encuentra la orden: {command[0]}", file=sys.stderr)
+            return 127
     app = QApplication(sys.argv)
     init_app(app, "titan-terminal", "titan-terminal")
-    w = TerminalWindow()
+    w = TerminalWindow(command=command)
     w.show()
     w.current_view().setFocus()
     return app.exec()

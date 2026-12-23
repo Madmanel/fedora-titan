@@ -37,13 +37,13 @@ echo "==> Fedora Titan $VERSION"
 echo "$VERSION" > "$REPO_DIR/VERSION"
 
 # 1. Payload y RPM ----------------------------------------------------------
-python3 "$BUILD_DIR/build_payload.py" >/dev/null
+python3 "$REPO_DIR/packaging/build_payload.py" >/dev/null
 find "$BUILD_DIR/payload" \( -type f -o -type l \) | sed "s|^$BUILD_DIR/payload||" \
-    | grep -v '^/etc/sddm.conf.d/brisa.conf$' | sort > "$BUILD_DIR/rpmbuild/SOURCES/files.list"
+    | grep -v '^/etc/sddm.conf.d/titan.conf$' | sort > "$BUILD_DIR/rpmbuild/SOURCES/files.list"
 
 rpmbuild --define "_topdir $BUILD_DIR/rpmbuild" \
          --define "titan_version $VERSION" --define "titan_release 1" \
-         -bb "$BUILD_DIR/rpmbuild/SPECS/titan-desktop.spec" > "$BUILD_DIR/rpmbuild.log" 2>&1
+         -bb "$REPO_DIR/packaging/titan-desktop.spec" > "$BUILD_DIR/rpmbuild.log" 2>&1
 RPM=$(ls "$BUILD_DIR"/rpmbuild/RPMS/x86_64/titan-desktop-"$VERSION"-1.fc45.x86_64.rpm)
 echo "    RPM: $RPM"
 

@@ -1,0 +1,79 @@
+#!/bin/sh
+# Sesión «Titan»: labwc gestiona ventanas, entrada y gráfica; el panel y el lanzador
+# son QML (Quickshell). Independiente de qt-shell.
+#   qt-shell-labwc              arranca la sesión (la llama la pantalla de inicio)
+#   qt-shell-labwc panel        panel; lo relanza si se cae
+#   qt-shell-labwc msg ORDEN    lanzador | ajustes | sesion | calendario | brillo N
+#   qt-shell-labwc captura [zona]
+#   qt-shell-labwc bloquear
+#   qt-shell-labwc modo claro|oscuro|alternar
+BASE="$HOME/.local/share/qt-desktop/labwc"
+SHELL_DIR="$BASE/shell"
+
+case "$1" in
+panel)
+    cd "$HOME"   # las apps se abren en la carpeta personal
+    n=0
+    while [ "$n" -lt 5 ]; do
+        t=$(date +%s)
+        quickshell -p "$SHELL_DIR" && exit 0
+        sleep 0.5; [ -n "$LABWC_PID" ] && ! kill -0 "$LABWC_PID" 2>/dev/null && exit 0   # sesión cerrada
+        [ $(( $(date +%s) - t )) -gt 60 ] && n=0
+        n=$((n + 1)); sleep 1
+    done
+    exit 1 ;;
+msg)
+    shift; exec quickshell -p "$SHELL_DIR" ipc call shell "$@" ;;
+modo)
+    exec python3 "$BASE/modo.py" "$2" ;;
+bloquear)
+    # Vuelve cuando la pantalla ya está bloqueada (lo necesita swayidle antes de suspender)
+    f="${XDG_RUNTIME_DIR:?}/titan-bloqueada"
+    exec 9>"$f.lock"
+    flock -n 9 || exit 0          # ya está bloqueada
+    rm -f "$f"
+    setsid "$0" _bloqueo </dev/null >>"$BASE/bloqueo.log" 2>&1 &
+    exec 9>&-
+    i=0
+    while [ ! -e "$f" ] && [ "$i" -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
+    exit 0 ;;
+_bloqueo)
+    # Hereda el cerrojo (fd 9). Si la pantalla de bloqueo se cae, la sesión sigue bloqueada: se reabre
+    n=0
+    while [ "$n" -lt 5 ]; do
+        quickshell --no-color -p "$SHELL_DIR/bloqueo.qml" && { rm -f "$XDG_RUNTIME_DIR/titan-bloqueada"; exit 0; }
+        [ -n "$LABWC_PID" ] && ! kill -0 "$LABWC_PID" 2>/dev/null && exit 0
+        n=$((n + 1)); sleep 0.5
+    done
+    exec swaylock -c 5b6b8c --indicator-idle-visible ;;
+captura)
+    d="$(xdg-user-dir PICTURES 2>/dev/null || echo "$HOME")"
+    f="$d/Captura $(date '+%F %H-%M-%S').png"
+    if [ "$2" = zona ]; then g="$(slurp)" || exit 0; grim -g "$g" "$f"; else grim "$f"; fi &&
+        notify-send -i camera-photo "Captura guardada" "$f"
+    exit ;;
+esac
+
+LOG="$BASE/session.log"
+[ -f "$LOG" ] && mv -f "$LOG" "$LOG.1"
+export PATH="$HOME/.local/bin:$PATH"
+unset WAYLAND_DISPLAY DISPLAY
+export XDG_SESSION_TYPE=wayland
+export XDG_CURRENT_DESKTOP="labwc:wlroots"
+export QT_QPA_PLATFORM="wayland;xcb" QT_QPA_PLATFORMTHEME=lxqt
+export ELECTRON_OZONE_PLATFORM_HINT=wayland MOZ_ENABLE_WAYLAND=1
+export XCURSOR_THEME="${XCURSOR_THEME:-breeze_cursors}" XCURSOR_SIZE="${XCURSOR_SIZE:-24}"
+
+# Teclado del sistema (localectl)
+LAYOUT="$(localectl status 2>/dev/null | sed -n 's/^ *X11 Layout: *//p')"
+VARIANT="$(localectl status 2>/dev/null | sed -n 's/^ *X11 Variant: *//p')"
+export XKB_DEFAULT_LAYOUT="${LAYOUT:-es}"
+[ -n "$VARIANT" ] && export XKB_DEFAULT_VARIANT="$VARIANT"
+
+# Gráfica híbrida: usar solo la que tiene las pantallas
+for c in /sys/class/drm/card[0-9]; do
+    [ "$(cat "$c/device/boot_vga" 2>/dev/null)" = 1 ] || continue
+    ls -d "$c/$(basename "$c")"-* >/dev/null 2>&1 && export WLR_DRM_DEVICES="/dev/dri/$(basename "$c")"
+    break
+done
+exec labwc -C "$BASE/config" >"$LOG" 2>&1

@@ -138,8 +138,8 @@ Singleton {
     }
     function launch(app) {
         if (app.runInTerminal) {
-            // Titan Terminal no usa -e: abrimos la terminal propia
-            Quickshell.execDetached([Quickshell.env("HOME") + "/.local/share/qt-desktop/bin/titan-terminal"])
+            // app.command ya viene separado en argumentos
+            Quickshell.execDetached([Quickshell.env("HOME") + "/.local/share/qt-desktop/bin/titan-terminal", "-e"].concat(app.command))
         } else {
             app.execute()
         }

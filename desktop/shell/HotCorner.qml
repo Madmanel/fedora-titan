@@ -2,7 +2,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Wayland
 
-// Esquina superior izquierda activa cuando la barra superior está oculta
+// Esquina superior izquierda activa (se abre con un clic) cuando la barra superior está oculta
 PanelWindow {
     id: win
     signal hovered()

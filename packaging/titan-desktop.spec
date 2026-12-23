@@ -23,7 +23,7 @@ Requires:       swayidle
 Requires:       wlopm
 Requires:       7zip
 Requires:       swaylock
-Requires:       lxqt-policykit
+Requires:       python3-dbus-next
 Requires:       lxqt-qtplugin
 Requires:       xdg-desktop-portal-wlr
 Requires:       xdg-desktop-portal-gtk
@@ -55,7 +55,7 @@ gtk-update-icon-cache -q -t -f /usr/share/icons/hicolor 2>/dev/null || :
 update-desktop-database -q /usr/share/applications 2>/dev/null || :
 
 %files -f %{_sourcedir}/files.list
-%config(noreplace) /etc/sddm.conf.d/brisa.conf
+%config(noreplace) /etc/sddm.conf.d/titan.conf
 
 %changelog
 * Tue Dec 22 2026 Titan <titan@localhost> - 1.0-1

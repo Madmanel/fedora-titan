@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-"""Métricas del escritorio Titan para el widget nativo (una línea JSON cada 2 s)."""
+"""Métricas del escritorio Titan para el widget nativo (una línea JSON cada 5 s)."""
 import json
 import os
 import time
@@ -46,7 +46,7 @@ def main():
     last_t = time.time()
     last_rx, last_tx = net_bytes()
     while True:
-        time.sleep(2.0)
+        time.sleep(5.0)
         try:
             cpu = psutil.cpu_percent(interval=None)
             mem = psutil.virtual_memory()

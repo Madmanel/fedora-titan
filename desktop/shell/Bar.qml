@@ -20,7 +20,7 @@ PanelWindow {
 
     Rectangle { y: Theme.panelBottom ? 0 : parent.height - 1; width: parent.width; height: 1; color: Theme.line }
 
-    // Esquina superior izquierda activa: al posar el ratón abre el menú de aplicaciones
+    // Esquina superior izquierda activa: se ilumina al posar el ratón y abre el menú de aplicaciones con un clic
     Item {
         id: hotCorner
         x: 0; y: 0

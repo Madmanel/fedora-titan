@@ -1600,7 +1600,7 @@ class AppearanceWindow(QMainWindow):
 
         self.chk_carousel = QCheckBox("Carrusel de fondos de pantalla")
         self.chk_carousel.setChecked(bool(self.st.get("carousel", True)))
-        self.chk_carousel.setToolTip("Cambia el fondo automáticamente cada 10 minutos con las imágenes de ~/Imágenes/fondos")
+        self.chk_carousel.setToolTip("Cambia el fondo automáticamente cada 10 minutos con las imágenes de ~/Imágenes y sus subcarpetas (menos Capturas)")
         form2.addRow("Fondo automático:", self.chk_carousel)
         lay.addWidget(box2)
         lay.addStretch(1)
