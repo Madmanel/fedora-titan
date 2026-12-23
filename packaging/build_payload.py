@@ -419,6 +419,12 @@ swayidle -w timeout 600 "$LOCK" timeout 610 'wlopm --off "*"' resume 'wlopm --on
 exit 0
 ''', 0o755)
 
+# Firefox con la barra de título de Titan (no la suya con las pestañas dentro). Es un valor
+# por defecto: quien quiera puede volver a cambiarlo en «Personalizar barra de herramientas».
+write("usr/lib64/firefox/browser/defaults/preferences/titan-desktop.js", """// Titan: barra de título del escritorio, como el resto de ventanas
+pref("browser.tabs.inTitlebar", 0);
+""")
+
 write("usr/share/xdg-desktop-portal/titan-portals.conf", """# Titan: portales gtk (archivos, ajustes, impresión, notificaciones) y wlr (capturas).
 # xdg-desktop-portal-gnome necesita GNOME Shell/Mutter: aquí solo gastaría RAM.
 [preferred]
