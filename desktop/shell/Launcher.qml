@@ -505,21 +505,46 @@ Sheet {
     Item {
         id: ctxHost
         anchors.fill: parent
-        Menu {
+        // Con el estilo del escritorio (como el menú de sesión o los ajustes rápidos)
+        Popup {
             id: ctxMenu
             property var targetApp: null
+            readonly property bool pinned: targetApp !== null && Apps.pinned.indexOf(targetApp.id) >= 0
             width: 230
-            MenuItem {
-                text: ctxMenu.targetApp && Apps.pinned.indexOf(ctxMenu.targetApp.id) >= 0
-                      ? "Quitar de favoritos" : "Añadir a favoritos"
-                onTriggered: if (ctxMenu.targetApp) Apps.togglePin(ctxMenu.targetApp.id)
+            padding: 6
+            modal: false
+            closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+            background: Rectangle {
+                color: Theme.card
+                radius: 14
+                border.color: Theme.line
+                border.width: 1
             }
-            MenuItem {
-                text: "Desinstalar"
-                onTriggered: {
-                    if (ctxMenu.targetApp) {
-                        var appId = ctxMenu.targetApp.id
-                        Quickshell.execDetached([Quickshell.env("HOME") + "/.local/share/qt-desktop/bin/titan-app-remove", appId])
+            enter: Transition {
+                NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 110 }
+                NumberAnimation { property: "scale"; from: 0.96; to: 1; duration: 130; easing.type: Easing.OutCubic }
+            }
+            exit: Transition { NumberAnimation { property: "opacity"; to: 0; duration: 90 } }
+            contentItem: Column {
+                spacing: 2
+                MenuRow {
+                    icon: ctxMenu.pinned ? "non-starred-symbolic" : "starred-symbolic"
+                    text: ctxMenu.pinned ? "Quitar de favoritos" : "Añadir a favoritos"
+                    onTriggered: {
+                        if (ctxMenu.targetApp) Apps.togglePin(ctxMenu.targetApp.id)
+                        ctxMenu.close()
+                    }
+                }
+                Rectangle { width: parent.width; height: 1; color: Theme.line }
+                MenuRow {
+                    icon: "user-trash-symbolic"
+                    text: "Desinstalar"
+                    onTriggered: {
+                        if (ctxMenu.targetApp) {
+                            var appId = ctxMenu.targetApp.id
+                            Quickshell.execDetached([Quickshell.env("HOME") + "/.local/share/qt-desktop/bin/titan-app-remove", appId])
+                        }
+                        ctxMenu.close()
                     }
                 }
             }

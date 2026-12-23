@@ -4,7 +4,7 @@
 //   gcc -O1 -o vptr vptr.c vp.c $(pkg-config --cflags --libs wayland-client)
 // Ejemplo (Wayfire anidado de 1920x1080): WAYLAND_DISPLAY=wayland-2 ./vptr 1920 1080 m 960 2 d m 960 160 u
 // vptr: puntero virtual (wlr-virtual-pointer) para pruebas.  vptr W H cmd...
-//   m X Y  (mover absoluto)   d (pulsar izq)   u (soltar)   s MS (esperar)
+//   m X Y  (mover absoluto)   d (pulsar izq)   u (soltar)   r (clic derecho)   s MS (esperar)
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -29,6 +29,7 @@ int main(int c, char **v) {
     for (int i = 3; i < c; i++) {
         if (!strcmp(v[i], "m")) { zwlr_virtual_pointer_v1_motion_absolute(p, ms(), atoi(v[i+1]), atoi(v[i+2]), W, H); zwlr_virtual_pointer_v1_frame(p); i += 2; }
         else if (!strcmp(v[i], "d")) { zwlr_virtual_pointer_v1_button(p, ms(), 0x110, 1); zwlr_virtual_pointer_v1_frame(p); }
+        else if (!strcmp(v[i], "r")) { zwlr_virtual_pointer_v1_button(p, ms(), 0x111, 1); zwlr_virtual_pointer_v1_frame(p); wl_display_roundtrip(dpy); zwlr_virtual_pointer_v1_button(p, ms(), 0x111, 0); zwlr_virtual_pointer_v1_frame(p); }
         else if (!strcmp(v[i], "u")) { zwlr_virtual_pointer_v1_button(p, ms(), 0x110, 0); zwlr_virtual_pointer_v1_frame(p); }
         else if (!strcmp(v[i], "s")) { wl_display_flush(dpy); usleep(atoi(v[i+1]) * 1000); i++; }
         wl_display_roundtrip(dpy);
