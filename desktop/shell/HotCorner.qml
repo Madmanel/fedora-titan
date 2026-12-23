@@ -2,7 +2,8 @@ import QtQuick
 import Quickshell
 import Quickshell.Wayland
 
-// Esquina superior izquierda activa (se abre con un clic) cuando la barra superior está oculta
+// Esquina superior izquierda activa cuando la barra superior está oculta: basta con llevar el
+// ratón a la esquina (un instante, para que no se abra sin querer) o hacer clic en ella.
 PanelWindow {
     id: win
     signal hovered()
@@ -16,14 +17,21 @@ PanelWindow {
     WlrLayershell.layer: WlrLayer.Top
     WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
 
+    Timer {
+        id: dwell
+        interval: 180
+        onTriggered: if (win.armed) { win.armed = false; win.hovered() }
+    }
+
     MouseArea {
         anchors.fill: parent
         hoverEnabled: true
         acceptedButtons: Qt.LeftButton
         cursorShape: Qt.PointingHandCursor
-        onEntered: win.armed = true
-        onExited: win.armed = false
+        onEntered: { win.armed = true; dwell.restart() }
+        onExited: { win.armed = false; dwell.stop() }
         onClicked: {
+            dwell.stop()
             win.armed = false
             win.hovered()
         }

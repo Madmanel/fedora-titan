@@ -20,7 +20,12 @@ PanelWindow {
 
     Rectangle { y: Theme.panelBottom ? 0 : parent.height - 1; width: parent.width; height: 1; color: Theme.line }
 
-    // Esquina superior izquierda activa: se ilumina al posar el ratón y abre el menú de aplicaciones con un clic
+    // Esquina superior izquierda activa: abre el menú al llevar el ratón (un instante) o con un clic
+    Timer {
+        id: cornerDwell
+        interval: 180
+        onTriggered: if (bar.cornerArmed) { bar.cornerArmed = false; bar.cornerHovered() }
+    }
     Item {
         id: hotCorner
         x: 0; y: 0
@@ -32,9 +37,10 @@ PanelWindow {
             hoverEnabled: true
             acceptedButtons: Qt.LeftButton
             cursorShape: Qt.PointingHandCursor
-            onEntered: bar.cornerArmed = true
-            onExited: bar.cornerArmed = false
+            onEntered: { bar.cornerArmed = true; cornerDwell.restart() }
+            onExited: { bar.cornerArmed = false; cornerDwell.stop() }
             onClicked: {
+                cornerDwell.stop()
                 bar.cornerArmed = false
                 bar.cornerHovered()
             }
