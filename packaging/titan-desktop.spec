@@ -55,6 +55,8 @@ Requires:       xfsprogs
 Requires:       dosfstools
 Requires:       exfatprogs
 Requires:       ntfsprogs
+# Vídeos
+Requires:       mpv-libs
 
 %description
 Escritorio Titan: shell Quickshell (panel, lanzador, widget nativo, notificaciones,

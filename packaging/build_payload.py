@@ -83,10 +83,11 @@ ensure_dir(P)
 # 1. Aplicaciones Python y Qt -> /usr/bin
 for name in ("titan-archive", "titan-calculator", "titan-control", "titan-files",
              "titan-monitor", "titan-notes", "titan-partitions", "titan-pdf",
-             "titan-screenshot", "titan-stats", "titan-terminal", "titan-volume", "titan-bluetooth",
+             "titan-screenshot", "titan-stats", "titan-terminal", "titan-volume", "titan-bluetooth", "titan-videos",
              "titan-mail", "titan-mail-check", "titan-app-remove", "titan-polkit-agent", "titan-gtk-theme", "qt-firewall", "qt-net-tray", "qt-webapp"):
     copy_file(os.path.join(SRC, "bin", name), f"usr/bin/{name}", 0o755)
 copy_file(os.path.join(SRC, "bin", "titan_common.py"), f"{PY_SITE}/titan_common.py", 0o644)
+copy_file(os.path.join(SRC, "bin", "titan_mpv.py"), f"{PY_SITE}/titan_mpv.py", 0o644)
 copy_file(os.path.join(SRC, "bin", "titan_cuentas.py"), f"{PY_SITE}/titan_cuentas.py", 0o644)
 # El secreto de cliente de Google (el de GNOME Online Accounts) no está en el repo: se lee de
 # fedora-titan-build/secretos/google_client_secret o de $TITAN_GOOGLE_CLIENT_SECRET.
@@ -238,6 +239,7 @@ EXECS = {
     "titan-screenshot.desktop": "/usr/bin/titan-screenshot %U",
     "titan-store.desktop": "/usr/bin/lxstore",
     "titan-terminal.desktop": "/usr/bin/titan-terminal %U",
+    "titan-videos.desktop": "/usr/bin/titan-videos %U",
     "titan-volume.desktop": "/usr/bin/titan-volume %U",
     "qt-firewall.desktop": "/usr/bin/qt-firewall",
     "qt-net.desktop": "/usr/bin/qt-net-tray --window",
