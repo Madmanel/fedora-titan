@@ -1,26 +1,40 @@
 #!/usr/bin/python3
-"""
-qt-net-tray — NetworkManager tray applet and connection window written in Qt (PySide6).
-Replaces the GTK nm-applet / nm-connection-editor for a pure-Qt desktop.
-Uses nmcli (NetworkManager CLI) underneath for reliable connection handling.
-"""
+"""Red de Titan — conexiones Wi-Fi, cableadas y VPN (NetworkManager / nmcli)."""
 import os
-import sys
 import shutil
+import sys
 import subprocess
 
-from PySide6.QtCore import Qt, QProcess, QTimer, QSize
-from PySide6.QtGui import QAction, QIcon, QFont
+from PySide6.QtCore import Qt, QSize, QThread, QTimer, QSettings, Signal
+from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import (
-    QApplication, QSystemTrayIcon, QMenu, QWidget, QVBoxLayout, QHBoxLayout,
-    QLabel, QListWidget, QListWidgetItem, QPushButton, QInputDialog, QLineEdit,
-    QMessageBox, QCheckBox, QFrame, QSizePolicy,
+    QApplication, QSystemTrayIcon, QMenu, QWidget, QMainWindow, QVBoxLayout,
+    QHBoxLayout, QGridLayout, QLabel, QListWidget, QListWidgetItem, QPushButton,
+    QLineEdit, QMessageBox, QCheckBox, QFrame, QComboBox, QTabWidget, QDialog,
+    QProgressBar, QSizePolicy,
 )
+
+from titan_common import accent, init_app, is_dark, theme_icon
 
 APP_NAME = "qt-net-tray"
 SERVER_NAME = f"{APP_NAME}-{os.getuid()}"
 ENV = dict(os.environ, LC_ALL="C", LANG="C")
+
+TYPE_LABELS = {
+    "802-11-wireless": "Wi-Fi",
+    "802-3-ethernet": "Ethernet",
+    "vpn": "VPN",
+    "wireguard": "WireGuard",
+    "bluetooth": "Bluetooth",
+    "802-1x": "802.1X",
+    "adsl": "ADSL",
+    "bridge": "Puente",
+    "bond": "Bond",
+    "infiniband": "InfiniBand",
+    "tun": "Túnel",
+    "dummy": "Virtual",
+}
 
 
 def run_nmcli(args, timeout=20):
@@ -28,28 +42,69 @@ def run_nmcli(args, timeout=20):
         p = subprocess.run(["nmcli"] + args, capture_output=True, text=True,
                            timeout=timeout, env=ENV)
         return p.returncode, p.stdout, p.stderr
-    except Exception as e:
-        return 1, "", str(e)
+    except Exception as exc:
+        return 1, "", str(exc)
 
 
 def split_terse(line):
-    """Split nmcli -t output honouring backslash escapes."""
+    """Divide una línea `nmcli -t` respetando los escapes con barra invertida."""
     out, cur, esc = [], [], False
     for ch in line:
         if esc:
-            cur.append(ch); esc = False
+            cur.append(ch)
+            esc = False
         elif ch == "\\":
             esc = True
         elif ch == ":":
-            out.append("".join(cur)); cur = []
+            out.append("".join(cur))
+            cur = []
         else:
             cur.append(ch)
     out.append("".join(cur))
     return out
 
 
-def unescape(s):
-    return s.replace("\\:", ":").replace("\\\\", "\\")
+def unescape(text):
+    return text.replace("\\:", ":").replace("\\\\", "\\")
+
+
+def tinted_icon(name, color, fallback="network-wireless", size=64):
+    ic = theme_icon(name, fallback)
+    if ic.isNull():
+        return ic
+    pm = ic.pixmap(QSize(size, size))
+    if pm.isNull():
+        return ic
+    out = QPixmap(pm.size())
+    out.fill(Qt.transparent)
+    p = QPainter(out)
+    p.drawPixmap(0, 0, pm)
+    p.setCompositionMode(QPainter.CompositionMode_SourceIn)
+    p.fillRect(out.rect(), QColor(color))
+    p.end()
+    return QIcon(out)
+
+
+class BackgroundCall(QThread):
+    done = Signal(object)
+    failed = Signal(str)
+
+    def __init__(self, fn, parent=None):
+        super().__init__(parent)
+        self._fn = fn
+
+    def run(self):
+        try:
+            result = self._fn()
+        except Exception as exc:
+            self.failed.emit(str(exc))
+            return
+        self.done.emit(result)
+
+
+# ---------------------------------------------------------------------------
+# NetworkManager / nmcli
+# ---------------------------------------------------------------------------
 
 
 class NetClient:
@@ -80,34 +135,6 @@ class NetClient:
         return None
 
     @staticmethod
-    def scan(force=False):
-        dev = NetClient.wifi_device()
-        if force and dev:
-            run_nmcli(["device", "wifi", "rescan"], timeout=10)
-        networks = []
-        rc, out, _ = run_nmcli(["-t", "-f", "IN-USE,SSID,SIGNAL,SECURITY,DEVICE", "device", "wifi", "list", "--rescan", "no"])
-        if rc != 0:
-            return networks
-        best = {}
-        for line in out.splitlines():
-            parts = split_terse(line)
-            if len(parts) < 5:
-                continue
-            in_use, ssid, signal, security, dev = parts[0], unescape(parts[1]), parts[2], parts[3], parts[4]
-            if not ssid:
-                continue
-            try:
-                sig = int(signal)
-            except ValueError:
-                sig = 0
-            cand = {"in_use": in_use.strip() == "*", "ssid": ssid, "signal": sig,
-                    "security": "" if security in ("", "--") else security, "device": dev}
-            if ssid not in best or sig > best[ssid]["signal"]:
-                best[ssid] = cand
-        networks = sorted(best.values(), key=lambda n: (not n["in_use"], -n["signal"]))
-        return networks
-
-    @staticmethod
     def active_primary():
         for d in NetClient.devices():
             if d["type"] in ("wifi", "ethernet") and d["state"] in ("connected", "connected (externally)"):
@@ -115,175 +142,1210 @@ class NetClient:
         return None
 
     @staticmethod
-    def ip_of(dev):
-        rc, out, _ = run_nmcli(["-g", "IP4.ADDRESS", "device", "show", dev])
-        return out.strip().split("|")[0] if rc == 0 else ""
+    def active_details(device):
+        rc, out, _ = run_nmcli([
+            "-t", "-f", "IP4.ADDRESS,IP4.GATEWAY,IP4.DNS,GENERAL.HWADDR",
+            "device", "show", device,
+        ])
+        info = {"ip": "", "prefix": "", "gateway": "", "dns": [], "mac": "", "ip6": ""}
+        if rc != 0:
+            return info
+        for line in out.splitlines():
+            if ":" not in line:
+                continue
+            key, val = line.split(":", 1)
+            val = val.strip()
+            if key.startswith("IP4.ADDRESS"):
+                addr = val.split("|")[0].strip()
+                if "/" in addr:
+                    ip, prefix = addr.split("/", 1)
+                    info["ip"] = info["ip"] or ip
+                    info["prefix"] = info["prefix"] or prefix
+                elif addr:
+                    info["ip"] = info["ip"] or addr
+            elif key == "IP4.GATEWAY":
+                info["gateway"] = val
+            elif key.startswith("IP4.DNS"):
+                if val and val not in info["dns"]:
+                    info["dns"].append(val)
+            elif key == "GENERAL.HWADDR":
+                info["mac"] = val
+        return info
 
     @staticmethod
-    def icon_for(state, wifi_connected=False, signal=0):
-        if not state:
-            return "network-wireless-0"
-        t = state["type"]
-        if t == "wifi":
-            return "network-wireless"
-        if t == "ethernet":
-            return "network-wired"
-        return "network-wireless"
+    def band_from_freq(freq):
+        try:
+            mhz = int(str(freq).split()[0])
+        except (ValueError, IndexError):
+            return ""
+        if mhz >= 5925:
+            return "6 GHz"
+        if mhz >= 5000:
+            return "5 GHz"
+        if mhz >= 2400:
+            return "2,4 GHz"
+        return ""
+
+    @staticmethod
+    def scan(force=False):
+        networks = []
+        rescan = "yes" if force else "no"
+        args = ["-t", "-f", "IN-USE,BSSID,SSID,CHAN,FREQ,SIGNAL,SECURITY,DEVICE,RATE",
+                "device", "wifi", "list", "--rescan", rescan]
+        rc, out, _ = run_nmcli(args, timeout=25 if force else 20)
+        if rc != 0:
+            return networks
+        best = {}
+        for line in out.splitlines():
+            parts = split_terse(line)
+            if len(parts) < 8:
+                continue
+            in_use = parts[0]
+            bssid = unescape(parts[1])
+            ssid = unescape(parts[2])
+            chan, freq, signal, security = parts[3], parts[4], parts[5], parts[6]
+            dev = parts[7]
+            rate = parts[8] if len(parts) > 8 else ""
+            if not ssid:
+                continue
+            try:
+                sig = int(signal)
+            except ValueError:
+                sig = 0
+            band = NetClient.band_from_freq(freq)
+            # Una red con el mismo SSID en 2,4 y 5 GHz aparece en ambas bandas.
+            key = (ssid, band)
+            cand = {
+                "in_use": in_use.strip() == "*", "bssid": bssid, "ssid": ssid,
+                "chan": chan.strip(), "freq": freq.strip(), "band": band,
+                "signal": sig, "security": "" if security in ("", "--") else security,
+                "device": dev, "rate": rate.strip(),
+            }
+            if key not in best or sig > best[key]["signal"]:
+                best[key] = cand
+        return sorted(best.values(), key=lambda n: (
+            not n["in_use"], -n["signal"], n["ssid"].lower(), n["band"]))
+
+    @staticmethod
+    def connections():
+        rc, out, _ = run_nmcli([
+            "-t", "-f", "NAME,UUID,TYPE,DEVICE,ACTIVE", "connection", "show",
+        ])
+        rows = []
+        if rc == 0:
+            for line in out.splitlines():
+                parts = split_terse(line)
+                if len(parts) < 5:
+                    continue
+                name, uuid, ctype, device, active = [
+                    unescape(parts[0]), parts[1], parts[2], unescape(parts[3]), parts[4],
+                ]
+                if ctype == "loopback":
+                    continue
+                rows.append({
+                    "name": name, "uuid": uuid, "type": ctype,
+                    "type_label": TYPE_LABELS.get(ctype, ctype),
+                    "device": device, "active": active.strip() in ("yes", "*"),
+                })
+        rows.sort(key=lambda r: (not r["active"], r["name"].casefold()))
+        return rows
+
+    @staticmethod
+    def snapshot(force_scan=False):
+        wifi_on = NetClient.wifi_enabled()
+        state = NetClient.active_primary()
+        networks = NetClient.scan(force=force_scan) if wifi_on else []
+        connections = NetClient.connections()
+        active_details = None
+        if state:
+            active_details = NetClient.active_details(state["device"])
+            if state["type"] == "wifi":
+                for net in networks:
+                    if net["in_use"]:
+                        active_details["band"] = net.get("band", "")
+                        active_details["chan"] = net.get("chan", "")
+                        active_details["signal"] = net.get("signal", 0)
+                        active_details["rate"] = net.get("rate", "")
+                        active_details["security"] = net.get("security", "")
+                        break
+        return {
+            "wifi_on": wifi_on,
+            "state": state,
+            "active_details": active_details,
+            "networks": networks,
+            "connections": connections,
+        }
+
+
+# ---------------------------------------------------------------------------
+# Diálogos
+# ---------------------------------------------------------------------------
+
+
+class PasswordDialog(QDialog):
+    def __init__(self, parent, ssid, security=""):
+        super().__init__(parent)
+        self.setWindowTitle(f"Conectar a {ssid}")
+        self.setModal(True)
+        self.setMinimumWidth(380)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(20, 18, 20, 16)
+        lay.setSpacing(10)
+        title = QLabel(f"Contraseña de «{ssid}»")
+        title.setObjectName("statusTitle")
+        lay.addWidget(title)
+        if security:
+            info = QLabel(f"Seguridad: {security}")
+            info.setObjectName("muted")
+            lay.addWidget(info)
+        self.edit = QLineEdit()
+        self.edit.setEchoMode(QLineEdit.Password)
+        self.edit.setPlaceholderText("Contraseña de la red")
+        lay.addWidget(self.edit)
+        self.chk_show = QCheckBox("Mostrar contraseña")
+        self.chk_show.toggled.connect(self._toggle_show)
+        lay.addWidget(self.chk_show)
+        self.lbl_error = QLabel("")
+        self.lbl_error.setStyleSheet("color: #d9534f;")
+        self.lbl_error.hide()
+        lay.addWidget(self.lbl_error)
+        row = QHBoxLayout()
+        row.addStretch(1)
+        cancel = QPushButton("Cancelar")
+        cancel.clicked.connect(self.reject)
+        row.addWidget(cancel)
+        ok = QPushButton("Conectar")
+        ok.setProperty("variant", "primary")
+        ok.setDefault(True)
+        ok.clicked.connect(self._accept)
+        row.addWidget(ok)
+        lay.addLayout(row)
+        self.edit.returnPressed.connect(self._accept)
+
+    def _toggle_show(self, checked):
+        self.edit.setEchoMode(QLineEdit.Normal if checked else QLineEdit.Password)
+
+    def _accept(self):
+        if not self.edit.text():
+            self.lbl_error.setText("Escribe la contraseña de la red.")
+            self.lbl_error.show()
+            self.edit.setFocus()
+            return
+        self.accept()
+
+    def password(self):
+        return self.edit.text()
+
+
+class HiddenNetworkDialog(QDialog):
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Otra red")
+        self.setModal(True)
+        self.setMinimumWidth(400)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(20, 18, 20, 16)
+        lay.setSpacing(10)
+        title = QLabel("Conectar a otra red")
+        title.setObjectName("statusTitle")
+        lay.addWidget(title)
+        form = QGridLayout()
+        form.setHorizontalSpacing(10)
+        form.setVerticalSpacing(8)
+        form.addWidget(QLabel("Nombre (SSID):"), 0, 0)
+        self.edit_ssid = QLineEdit()
+        self.edit_ssid.setPlaceholderText("Nombre de la red")
+        form.addWidget(self.edit_ssid, 0, 1)
+        form.addWidget(QLabel("Seguridad:"), 1, 0)
+        self.combo_security = QComboBox()
+        self.combo_security.addItem("WPA2 / WPA3 (con contraseña)", "wpa")
+        self.combo_security.addItem("Abierta (sin contraseña)", "open")
+        self.combo_security.currentIndexChanged.connect(self._security_changed)
+        form.addWidget(self.combo_security, 1, 1)
+        form.addWidget(QLabel("Contraseña:"), 2, 0)
+        self.edit_password = QLineEdit()
+        self.edit_password.setEchoMode(QLineEdit.Password)
+        form.addWidget(self.edit_password, 2, 1)
+        lay.addLayout(form)
+        self.chk_show = QCheckBox("Mostrar contraseña")
+        self.chk_show.toggled.connect(self._toggle_show)
+        lay.addWidget(self.chk_show)
+        self.lbl_error = QLabel("")
+        self.lbl_error.setStyleSheet("color: #d9534f;")
+        self.lbl_error.hide()
+        lay.addWidget(self.lbl_error)
+        row = QHBoxLayout()
+        row.addStretch(1)
+        cancel = QPushButton("Cancelar")
+        cancel.clicked.connect(self.reject)
+        row.addWidget(cancel)
+        ok = QPushButton("Conectar")
+        ok.setProperty("variant", "primary")
+        ok.setDefault(True)
+        ok.clicked.connect(self._accept)
+        row.addWidget(ok)
+        lay.addLayout(row)
+
+    def _security_changed(self):
+        needs = self.combo_security.currentData() == "wpa"
+        self.edit_password.setEnabled(needs)
+        self.chk_show.setEnabled(needs)
+        if not needs:
+            self.edit_password.clear()
+
+    def _toggle_show(self, checked):
+        self.edit_password.setEchoMode(QLineEdit.Normal if checked else QLineEdit.Password)
+
+    def _accept(self):
+        ssid = self.edit_ssid.text().strip()
+        if not ssid:
+            self.lbl_error.setText("Escribe el nombre de la red.")
+            self.lbl_error.show()
+            self.edit_ssid.setFocus()
+            return
+        if self.combo_security.currentData() == "wpa" and not self.edit_password.text():
+            self.lbl_error.setText("Escribe la contraseña de la red.")
+            self.lbl_error.show()
+            self.edit_password.setFocus()
+            return
+        self.accept()
+
+    def values(self):
+        ssid = self.edit_ssid.text().strip()
+        needs = self.combo_security.currentData() == "wpa"
+        return ssid, (self.edit_password.text() if needs else None)
+
+
+# ---------------------------------------------------------------------------
+# Filas de las listas
+# ---------------------------------------------------------------------------
+
+
+class NetworkRow(QWidget):
+    def __init__(self, parent, net, fg, dim, accent_color):
+        super().__init__(parent)
+        self.setAttribute(Qt.WA_TranslucentBackground, True)
+        self.setStyleSheet("background: transparent;")
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(6, 4, 6, 4)
+        lay.setSpacing(10)
+        level = min(100, max(0, net["signal"]))
+        step = min((0, 20, 40, 60, 80, 100), key=lambda v: abs(v - level))
+        icon_name = f"network-wireless-{step}" if step > 0 else "network-wireless-0"
+        icon_color = accent_color if net["in_use"] else fg
+        ic = QLabel(self)
+        ic.setPixmap(tinted_icon(icon_name, icon_color, "network-wireless").pixmap(20, 20))
+        ic.setFixedSize(22, 22)
+        lay.addWidget(ic)
+        col = QVBoxLayout()
+        col.setContentsMargins(0, 0, 0, 0)
+        col.setSpacing(1)
+        name = QLabel(net["ssid"], self)
+        name.setStyleSheet(f"color: {accent_color if net['in_use'] else fg}; font-size: 10pt; background: transparent;")
+        col.addWidget(name)
+        meta_parts = []
+        if net.get("band"):
+            meta_parts.append(net["band"])
+        if net.get("security"):
+            meta_parts.append(net["security"])
+        else:
+            meta_parts.append("Abierta")
+        if net.get("rate"):
+            meta_parts.append(net["rate"])
+        meta = QLabel("  ·  ".join(meta_parts), self)
+        meta.setStyleSheet(f"color: {dim}; font-size: 8.5pt; background: transparent;")
+        col.addWidget(meta)
+        lay.addLayout(col, 1)
+        if net.get("in_use"):
+            badge = QLabel("Conectada", self)
+            badge.setStyleSheet(f"color: {accent_color}; font-size: 8.5pt; background: transparent;")
+            lay.addWidget(badge)
+        sig = QLabel(f"{net['signal']} %", self)
+        sig.setStyleSheet(f"color: {fg if net['in_use'] else dim}; font-size: 9pt; background: transparent;")
+        sig.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        sig.setMinimumWidth(38)
+        lay.addWidget(sig)
+
+
+class ConnectionRow(QWidget):
+    def __init__(self, parent, conn, fg, dim, accent_color):
+        super().__init__(parent)
+        self.setAttribute(Qt.WA_TranslucentBackground, True)
+        self.setStyleSheet("background: transparent;")
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(6, 5, 6, 5)
+        lay.setSpacing(10)
+        if conn["type"] == "802-3-ethernet":
+            icon_name = "network-wired"
+        elif conn["type"] in ("vpn", "wireguard"):
+            icon_name = "network-vpn"
+        else:
+            icon_name = "network-wireless"
+        icon_color = accent_color if conn["active"] else fg
+        ic = QLabel(self)
+        ic.setPixmap(tinted_icon(icon_name, icon_color, "network-wireless").pixmap(20, 20))
+        ic.setFixedSize(22, 22)
+        lay.addWidget(ic)
+        col = QVBoxLayout()
+        col.setContentsMargins(0, 0, 0, 0)
+        col.setSpacing(1)
+        name = QLabel(conn["name"], self)
+        name.setStyleSheet(f"color: {accent_color if conn['active'] else fg}; font-size: 10pt; background: transparent;")
+        col.addWidget(name)
+        meta_text = conn["type_label"]
+        if conn.get("device"):
+            meta_text += f"  ·  {conn['device']}"
+        meta = QLabel(meta_text, self)
+        meta.setStyleSheet(f"color: {dim}; font-size: 8.5pt; background: transparent;")
+        col.addWidget(meta)
+        lay.addLayout(col, 1)
+        if conn["active"]:
+            badge = QLabel("Activa", self)
+            badge.setStyleSheet(f"color: {accent_color}; font-size: 8.5pt; background: transparent;")
+            lay.addWidget(badge)
+
+
+# ---------------------------------------------------------------------------
+# Ventana
+# ---------------------------------------------------------------------------
 
 
 class NetworkWindow(QWidget):
     def __init__(self, app):
         super().__init__()
         self.app = app
+        self.settings = QSettings("Titan", "Network")
         self.setWindowTitle("Red")
-        self.setWindowIcon(QIcon.fromTheme("network-wireless"))
-        self.resize(460, 520)
-        self.setMinimumSize(400, 420)
+        self.setWindowIcon(theme_icon("qt-net", "network-wireless"))
+        self.setMinimumSize(540, 500)
+        self.resize(640, 650)
+        self._updating = False
+        self._refreshing = False
+        self._op_busy = False
+        self._tasks = set()
+        self._snapshot = None
+        self._saved_wifi = set()
+        self._info_timer = QTimer(self)
+        self._info_timer.setSingleShot(True)
+        self._info_timer.setInterval(4500)
+        self._info_timer.timeout.connect(lambda: self.set_info(""))
 
+        self._apply_theme()
+        self._build_ui()
+        geo = self.settings.value("geometry")
+        if geo:
+            try:
+                self.restoreGeometry(geo)
+            except Exception:
+                pass
+        self.auto_timer = QTimer(self)
+        self.auto_timer.setInterval(15000)
+        self.auto_timer.timeout.connect(lambda: self.refresh_async(False) if self.isVisible() else None)
+        self.auto_timer.start()
+        self.refresh_async(False)
+
+    # ------------------------------------------------------------ tema
+    def _apply_theme(self):
+        dark = is_dark()
+        acc = accent()
+        self.dark = dark
+        self.acc = acc
+        self.colors = {
+            "bg": "#171922" if dark else "#f3f5fa",
+            "card": "#222633" if dark else "#ffffff",
+            "fg": "#f2f5fb" if dark else "#1d1d1f",
+            "dim": "#9aa5b8" if dark else "#6d7582",
+            "line": "#343a4a" if dark else "#dce2ec",
+            "btn": "#2c303d" if dark else "#ffffff",
+            "hover": "#373c4b" if dark else "#eef3fb",
+            "input": "#1b1e28" if dark else "#ffffff",
+            "danger": "#ff7b86" if dark else "#c62828",
+            "danger_soft": "#4b2a30" if dark else "#fdecea",
+            "accent_text": acc.lighter(145).name() if dark else acc.name(),
+        }
+        c = self.colors
+        a = acc.name()
+        a_hover = acc.lighter(112).name() if dark else acc.darker(112).name()
+        soft = QColor(acc)
+        soft.setAlphaF(0.16)
+        soft_css = f"rgba({soft.red()},{soft.green()},{soft.blue()},0.16)"
+        self.soft_css = soft_css
+        self.setObjectName("NetworkWindow")
+        self.setStyleSheet(
+            f"QWidget#NetworkWindow {{ background: {c['bg']}; color: {c['fg']}; }}"
+            f"QWidget {{ color: {c['fg']}; font-size: 10pt; }}"
+            f"QFrame#card {{ background: {c['card']}; border: 1px solid {c['line']}; border-radius: 14px; }}"
+            f"QLabel#title {{ font-size: 16pt; color: {c['fg']}; }}"
+            f"QLabel#statusTitle {{ font-size: 13pt; color: {c['fg']}; }}"
+            f"QLabel#muted {{ color: {c['dim']}; font-size: 9pt; }}"
+            f"QLabel#fieldLabel {{ color: {c['dim']}; font-size: 8.5pt; }}"
+            f"QLabel#fieldValue {{ color: {c['fg']}; font-size: 10pt; }}"
+            f"QPushButton {{ background: {c['btn']}; color: {c['fg']}; border: 1px solid {c['line']};"
+            f" border-radius: 9px; padding: 6px 12px; }}"
+            f"QPushButton:hover {{ border-color: {a}; background: {c['hover']}; }}"
+            f"QPushButton:disabled {{ color: {c['dim']}; border-color: {c['line']}; }}"
+            f"QPushButton[variant=\"primary\"] {{ background: {a}; color: #ffffff; border-color: {a}; }}"
+            f"QPushButton[variant=\"primary\"]:hover {{ background: {a_hover}; border-color: {a_hover}; }}"
+            f"QPushButton[variant=\"primary\"]:disabled {{ background: {soft_css}; color: {c['dim']};"
+            f" border-color: {c['line']}; }}"
+            f"QPushButton[variant=\"danger\"] {{ color: {c['danger']}; }}"
+            f"QPushButton[variant=\"danger\"]:hover {{ border-color: {c['danger']}; background: {c['danger_soft']}; }}"
+            f"QPushButton[variant=\"danger\"]:disabled {{ color: {c['dim']}; }}"
+            f"QLineEdit {{ background: {c['input']}; color: {c['fg']}; border: 1px solid {c['line']};"
+            f" border-radius: 9px; padding: 6px 10px; selection-background-color: {a}; }}"
+            f"QLineEdit:focus {{ border-color: {a}; }}"
+            f"QComboBox {{ background: {c['btn']}; color: {c['fg']}; border: 1px solid {c['line']};"
+            f" border-radius: 9px; padding: 5px 10px; min-height: 20px; }}"
+            f"QComboBox:focus {{ border-color: {a}; }}"
+            f"QComboBox QAbstractItemView {{ background: {c['card']}; color: {c['fg']};"
+            f" border: 1px solid {c['line']}; selection-background-color: {a}; selection-color: #ffffff;"
+            f" outline: 0; }}"
+            f"QTabWidget::pane {{ border: none; background: transparent; top: -1px; }}"
+            f"QTabBar::tab {{ background: transparent; color: {c['dim']}; padding: 8px 14px;"
+            f" border: none; font-size: 10pt; }}"
+            f"QTabBar::tab:selected {{ color: {c['fg']}; border-bottom: 2px solid {a}; }}"
+            f"QTabBar::tab:hover:!selected {{ color: {c['fg']}; }}"
+            f"QListWidget {{ background: {c['card']}; border: 1px solid {c['line']};"
+            f" border-radius: 12px; padding: 4px; outline: 0; }}"
+            f"QListWidget::item {{ border-radius: 8px; padding: 1px; color: {c['fg']}; }}"
+            f"QListWidget::item:hover {{ background: {c['hover']}; }}"
+            f"QListWidget::item:selected {{ background: {soft_css}; }}"
+            f"QListWidget QLabel {{ background: transparent; }}"
+            f"QCheckBox {{ color: {c['fg']}; spacing: 6px; }}"
+            f"QCheckBox::indicator {{ width: 16px; height: 16px; border-radius: 4px;"
+            f" border: 1px solid {c['line']}; background: {c['input']}; }}"
+            f"QCheckBox::indicator:checked {{ background: {a}; border-color: {a}; }}"
+            f"QScrollBar:vertical {{ background: transparent; width: 9px; margin: 2px; }}"
+            f"QScrollBar::handle:vertical {{ background: {c['dim']}; border-radius: 4px; min-height: 28px; }}"
+            f"QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0; }}"
+            f"QProgressBar {{ background: {c['line']}; border: none; border-radius: 2px;"
+            f" min-height: 4px; max-height: 4px; }}"
+            f"QProgressBar::chunk {{ background: {a}; border-radius: 2px; }}"
+            f"QDialog {{ background: {c['bg']}; }}"
+            f"QMenu {{ background: {c['card']}; color: {c['fg']}; border: 1px solid {c['line']}; padding: 4px; }}"
+            f"QMenu::item {{ padding: 5px 18px 5px 10px; border-radius: 5px; }}"
+            f"QMenu::item:selected {{ background: {soft_css}; }}"
+            f"QMenu::separator {{ height: 1px; background: {c['line']}; margin: 4px 6px; }}"
+        )
+
+    def _button(self, text, variant="", icon_name=None, icon_color=None):
+        btn = QPushButton(text, self)
+        if variant:
+            btn.setProperty("variant", variant)
+        btn.setCursor(Qt.PointingHandCursor)
+        if icon_name:
+            btn.setIcon(tinted_icon(icon_name, icon_color or self.colors["fg"], "network-wireless", 32))
+            btn.setIconSize(QSize(15, 15))
+        return btn
+
+    # ------------------------------------------------------------ interfaz
+    def _build_ui(self):
+        c = self.colors
         root = QVBoxLayout(self)
-        root.setContentsMargins(16, 16, 16, 16)
+        root.setContentsMargins(16, 14, 16, 12)
         root.setSpacing(10)
 
-        top = QHBoxLayout()
-        self.status_label = QLabel("Comprobando…")
-        f = QFont(); f.setPointSize(13); f.setBold(True)
-        self.status_label.setFont(f)
-        top.addWidget(self.status_label)
-        top.addStretch(1)
-        self.wifi_check = QCheckBox("Wi-Fi")
+        header = QHBoxLayout()
+        header.setContentsMargins(0, 0, 0, 0)
+        title = QLabel("Red", self)
+        title.setObjectName("title")
+        header.addWidget(title)
+        header.addStretch(1)
+        self.wifi_check = QCheckBox("Wi-Fi", self)
         self.wifi_check.toggled.connect(self.toggle_wifi)
-        top.addWidget(self.wifi_check)
-        root.addLayout(top)
+        header.addWidget(self.wifi_check)
+        self.btn_refresh = self._button("Actualizar", "", "view-refresh", c["fg"])
+        self.btn_refresh.setToolTip("Buscar redes Wi-Fi de nuevo")
+        self.btn_refresh.clicked.connect(lambda: self.refresh_async(True, manual=True))
+        header.addWidget(self.btn_refresh)
+        root.addLayout(header)
 
-        self.detail_label = QLabel("")
-        self.detail_label.setStyleSheet("color: #6e6e73;")
-        self.detail_label.setWordWrap(True)
-        root.addWidget(self.detail_label)
+        # Tarjeta de conexión activa
+        card = QFrame(self)
+        card.setObjectName("card")
+        cv = QVBoxLayout(card)
+        cv.setContentsMargins(14, 12, 14, 12)
+        cv.setSpacing(8)
+        top = QHBoxLayout()
+        top.setContentsMargins(0, 0, 0, 0)
+        self.status_icon = QLabel(card)
+        self.status_icon.setFixedSize(34, 34)
+        self.status_icon.setAlignment(Qt.AlignCenter)
+        top.addWidget(self.status_icon)
+        status_col = QVBoxLayout()
+        status_col.setContentsMargins(0, 0, 0, 0)
+        status_col.setSpacing(1)
+        self.status_title = QLabel("Comprobando…", card)
+        self.status_title.setObjectName("statusTitle")
+        status_col.addWidget(self.status_title)
+        self.status_sub = QLabel("", card)
+        self.status_sub.setObjectName("muted")
+        status_col.addWidget(self.status_sub)
+        top.addLayout(status_col, 1)
+        self.btn_copy_ip = self._button("Copiar IP", "", "edit-copy", c["fg"])
+        self.btn_copy_ip.clicked.connect(self.copy_ip)
+        top.addWidget(self.btn_copy_ip)
+        self.btn_disconnect = self._button("Desconectar", "danger", None)
+        self.btn_disconnect.clicked.connect(self.disconnect_active)
+        top.addWidget(self.btn_disconnect)
+        cv.addLayout(top)
 
-        self.listw = QListWidget()
-        self.listw.setAlternatingRowColors(False)
+        self.fields_box = QWidget(card)
+        grid = QGridLayout(self.fields_box)
+        grid.setContentsMargins(0, 0, 0, 0)
+        grid.setHorizontalSpacing(18)
+        grid.setVerticalSpacing(8)
+        self.field_labels = {}
+        self.field_values = {}
+        specs = [
+            ("ip", "Dirección IP", 0, 0),
+            ("gateway", "Puerta de enlace", 0, 1),
+            ("dns", "DNS", 1, 0),
+            ("mac", "Dirección MAC", 1, 1),
+            ("band", "Banda", 2, 0),
+            ("signal", "Señal / velocidad", 2, 1),
+        ]
+        for key, caption, row, col in specs:
+            box = QWidget(self.fields_box)
+            bl = QVBoxLayout(box)
+            bl.setContentsMargins(0, 0, 0, 0)
+            bl.setSpacing(1)
+            cap = QLabel(caption, box)
+            cap.setObjectName("fieldLabel")
+            val = QLabel("—", box)
+            val.setObjectName("fieldValue")
+            val.setTextInteractionFlags(Qt.TextSelectableByMouse)
+            val.setWordWrap(True)
+            bl.addWidget(cap)
+            bl.addWidget(val)
+            grid.addWidget(box, row, col)
+            self.field_labels[key] = (box, cap)
+            self.field_values[key] = val
+        grid.setColumnStretch(0, 1)
+        grid.setColumnStretch(1, 1)
+        for col in (0, 1):
+            grid.setColumnMinimumWidth(col, 190)
+        cv.addWidget(self.fields_box)
+        root.addWidget(card)
+
+        # Barra de progreso + aviso
+        self.busy_bar = QProgressBar(self)
+        self.busy_bar.setRange(0, 0)
+        self.busy_bar.setTextVisible(False)
+        self.busy_bar.hide()
+        root.addWidget(self.busy_bar)
+        self.info_label = QLabel("", self)
+        self.info_label.setWordWrap(True)
+        self.info_label.setStyleSheet(f"color: {c['dim']}; font-size: 9pt;")
+        root.addWidget(self.info_label)
+
+        # Pestañas
+        self.tabs = QTabWidget(self)
+        self.tabs.setDocumentMode(True)
+        self.tabs.currentChanged.connect(self._on_tab_changed)
+        root.addWidget(self.tabs, 1)
+
+        # --- Wi-Fi
+        tab_wifi = QWidget()
+        wl = QVBoxLayout(tab_wifi)
+        wl.setContentsMargins(0, 8, 0, 0)
+        wl.setSpacing(8)
+        filter_row = QHBoxLayout()
+        filter_row.setContentsMargins(0, 0, 0, 0)
+        filter_row.setSpacing(6)
+        band_lbl = QLabel("Banda:", tab_wifi)
+        band_lbl.setObjectName("muted")
+        filter_row.addWidget(band_lbl)
+        self.band_combo = QComboBox(tab_wifi)
+        self.band_combo.addItem("Todas", "")
+        self.band_combo.addItem("2,4 GHz", "2,4 GHz")
+        self.band_combo.addItem("5 GHz", "5 GHz")
+        self.band_combo.addItem("6 GHz", "6 GHz")
+        saved_band = self.settings.value("band", 0)
+        try:
+            idx = int(saved_band)
+            if 0 <= idx < self.band_combo.count():
+                self.band_combo.setCurrentIndex(idx)
+        except Exception:
+            pass
+        self.band_combo.currentIndexChanged.connect(self._on_band_changed)
+        filter_row.addWidget(self.band_combo)
+        filter_row.addStretch(1)
+        self.wifi_count = QLabel("", tab_wifi)
+        self.wifi_count.setObjectName("muted")
+        filter_row.addWidget(self.wifi_count)
+        wl.addLayout(filter_row)
+
+        self.listw = QListWidget(tab_wifi)
         self.listw.setSelectionMode(QListWidget.SingleSelection)
-        self.listw.setIconSize(QSize(24, 24))
+        self.listw.setIconSize(QSize(20, 20))
+        self.listw.setSpacing(1)
+        self.listw.itemSelectionChanged.connect(self._update_wifi_actions)
         self.listw.itemDoubleClicked.connect(lambda *_: self.connect_selected())
-        root.addWidget(self.listw, 1)
+        self.listw.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.listw.customContextMenuRequested.connect(self._wifi_context_menu)
+        wl.addWidget(self.listw, 1)
 
-        btns = QHBoxLayout()
-        self.btn_connect = QPushButton("Conectar")
+        wifi_actions = QHBoxLayout()
+        wifi_actions.setContentsMargins(0, 2, 0, 0)
+        wifi_actions.setSpacing(6)
+        self.btn_connect = self._button("Conectar", "primary", None)
         self.btn_connect.clicked.connect(self.connect_selected)
-        self.btn_disconnect = QPushButton("Desconectar")
-        self.btn_disconnect.clicked.connect(self.disconnect_current)
-        self.btn_refresh = QPushButton("Actualizar")
-        self.btn_refresh.clicked.connect(self.refresh)
-        self.btn_other = QPushButton("Otra red…")
+        wifi_actions.addWidget(self.btn_connect)
+        self.btn_forget = self._button("Olvidar red", "danger", "user-trash", c["dim"])
+        self.btn_forget.clicked.connect(self.forget_selected)
+        wifi_actions.addWidget(self.btn_forget)
+        wifi_actions.addStretch(1)
+        self.btn_other = self._button("Otra red…", "", None)
         self.btn_other.clicked.connect(self.connect_other)
-        btns.addWidget(self.btn_connect)
-        btns.addWidget(self.btn_disconnect)
-        btns.addStretch(1)
-        btns.addWidget(self.btn_other)
-        btns.addWidget(self.btn_refresh)
-        root.addLayout(btns)
+        wifi_actions.addWidget(self.btn_other)
+        wl.addLayout(wifi_actions)
+        self.tabs.addTab(tab_wifi, "Wi-Fi")
 
-        self.refresh()
+        # --- Conexiones guardadas
+        tab_conn = QWidget()
+        cl = QVBoxLayout(tab_conn)
+        cl.setContentsMargins(0, 8, 0, 0)
+        cl.setSpacing(8)
+        self.conn_count = QLabel("", tab_conn)
+        self.conn_count.setObjectName("muted")
+        cl.addWidget(self.conn_count)
+        self.listc = QListWidget(tab_conn)
+        self.listc.setSelectionMode(QListWidget.SingleSelection)
+        self.listc.setIconSize(QSize(20, 20))
+        self.listc.setSpacing(1)
+        self.listc.itemSelectionChanged.connect(self._update_conn_actions)
+        self.listc.itemDoubleClicked.connect(self._on_conn_double_click)
+        self.listc.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.listc.customContextMenuRequested.connect(self._conn_context_menu)
+        cl.addWidget(self.listc, 1)
+        conn_actions = QHBoxLayout()
+        conn_actions.setContentsMargins(0, 2, 0, 0)
+        conn_actions.setSpacing(6)
+        self.btn_activate = self._button("Activar", "primary", None)
+        self.btn_activate.clicked.connect(self.activate_selected_connection)
+        conn_actions.addWidget(self.btn_activate)
+        self.btn_deactivate = self._button("Desactivar", "", None)
+        self.btn_deactivate.clicked.connect(self.deactivate_selected_connection)
+        conn_actions.addWidget(self.btn_deactivate)
+        self.btn_delete = self._button("Eliminar", "danger", "user-trash", c["dim"])
+        self.btn_delete.clicked.connect(self.delete_selected_connection)
+        conn_actions.addWidget(self.btn_delete)
+        conn_actions.addStretch(1)
+        cl.addLayout(conn_actions)
+        self.tabs.addTab(tab_conn, "Conexiones")
 
-    def refresh(self):
-        self._updating = True
-        self.wifi_check.setChecked(NetClient.wifi_enabled())
-        self._updating = False
-        state = NetClient.active_primary()
-        if state:
-            ip = NetClient.ip_of(state["device"])
-            self.status_label.setText(f"Conectado: {state['connection'] or state['device']}")
-            extra = f"Tipo: {'Wi-Fi' if state['type']=='wifi' else 'Ethernet'} · Interfaz: {state['device']}"
-            if ip:
-                extra += f" · IP: {ip}"
-            self.detail_label.setText(extra)
-        else:
-            self.status_label.setText("Sin conexión")
-            self.detail_label.setText("No hay ninguna conexión activa.")
-        self.listw.clear()
-        if not self.wifi_check.isChecked():
-            it = QListWidgetItem("Wi-Fi desactivado")
-            it.setFlags(Qt.NoItemFlags)
-            self.listw.addItem(it)
+        self._update_wifi_actions()
+        self._update_conn_actions()
+
+    # ------------------------------------------------------------ utilidades UI
+    def set_info(self, text, error=False):
+        c = self.colors
+        self.info_label.setText(text)
+        color = c["danger"] if error else c["dim"]
+        self.info_label.setStyleSheet(f"color: {color}; font-size: 9pt;")
+        self._info_timer.stop()
+        if text:
+            self._info_timer.start()
+
+    def _set_busy(self, refreshing=None, operation=None):
+        if refreshing is not None:
+            self._refreshing = refreshing
+        if operation is not None:
+            self._op_busy = operation
+        busy = self._refreshing or self._op_busy
+        self.busy_bar.setVisible(busy)
+        self.btn_refresh.setEnabled(not self._refreshing)
+        self._update_wifi_actions()
+        self._update_conn_actions()
+
+    def run_bg(self, fn, on_done, on_error=None):
+        task = BackgroundCall(fn, self)
+        self._tasks.add(task)
+
+        def cleanup():
+            self._tasks.discard(task)
+            task.deleteLater()
+
+        def ok(result):
+            cleanup()
+            on_done(result)
+
+        def fail(message):
+            cleanup()
+            if on_error is not None:
+                on_error(message)
+            else:
+                self.set_info(message or "La operación ha fallado.", error=True)
+
+        task.done.connect(ok)
+        task.failed.connect(fail)
+        task.start()
+        return task
+
+    def refresh_async(self, force_scan=False, manual=False):
+        if self._refreshing:
             return
-        for n in NetClient.scan(force=False):
-            prefix = "● " if n["in_use"] else "    "
-            sec = f"  🔒 {n['security']}" if n["security"] else "  (abierta)"
-            it = QListWidgetItem(prefix + n["ssid"] + sec + f"   {n['signal']}%")
-            it.setData(Qt.UserRole, n)
-            # Papirus signal icons
-            level = min(100, max(0, n["signal"]))
-            step = min((0, 20, 40, 60, 80, 100), key=lambda v: abs(v - level))
-            icon_name = f"network-wireless-{step}" if step > 0 else "network-wireless-0"
-            it.setIcon(QIcon.fromTheme(icon_name, QIcon.fromTheme("network-wireless")))
-            if n["in_use"]:
-                f = it.font(); f.setBold(True); it.setFont(f)
-            self.listw.addItem(it)
-        if self.listw.count() == 0:
-            it = QListWidgetItem("No se han encontrado redes Wi-Fi")
-            it.setFlags(Qt.NoItemFlags)
-            self.listw.addItem(it)
+        self._set_busy(refreshing=True)
+        self.busy_bar.show()
+        if manual or self._snapshot is None:
+            self.set_info("Buscando redes Wi-Fi…" if force_scan else "Actualizando el estado de la red…")
 
-    def _busy(self, text):
-        self.detail_label.setText(text)
-        QApplication.processEvents()
+        def work():
+            return NetClient.snapshot(force_scan=force_scan)
+
+        def done(snapshot):
+            self._snapshot = snapshot
+            self._set_busy(refreshing=False)
+            self._apply_snapshot(snapshot)
+            if manual:
+                n = len(snapshot.get("networks") or [])
+                if snapshot.get("wifi_on"):
+                    self.set_info(f"Redes encontradas: {n}")
+                else:
+                    self.set_info("El Wi-Fi está desactivado.")
+            elif self.info_label.text().startswith(("Buscando", "Actualizando")):
+                self.set_info("")
+
+        def failed(message):
+            self._set_busy(refreshing=False)
+            self.set_info(f"No se pudo consultar la red: {message}", error=True)
+
+        self.run_bg(work, done, failed)
+
+    def _apply_snapshot(self, snap):
+        c = self.colors
+        wifi_on = bool(snap.get("wifi_on"))
+        self._updating = True
+        self.wifi_check.setChecked(wifi_on)
+        self._updating = False
+        state = snap.get("state")
+        details = snap.get("active_details") or {}
+        connections = snap.get("connections") or []
+        self._saved_wifi = {conn["name"] for conn in connections if conn["type"] == "802-11-wireless"}
+
+        # Tarjeta de conexión activa
+        if state:
+            conn_name = state.get("connection") or state.get("device") or "Red"
+            self.status_title.setText(f"Conectado a {conn_name}")
+            kind = "Wi-Fi" if state["type"] == "wifi" else "Ethernet"
+            sub = f"{kind} · Interfaz {state['device']}"
+            if state.get("type") == "wifi" and details.get("band"):
+                sub += f" · {details['band']}"
+            self.status_sub.setText(sub)
+            icon_name = "network-wireless" if state["type"] == "wifi" else "network-wired"
+            self.status_icon.setPixmap(tinted_icon(icon_name, c["accent_text"], "network-wireless").pixmap(30, 30))
+            ip = details.get("ip", "")
+            self.field_values["ip"].setText(f"{ip}/{details['prefix']}" if ip and details.get("prefix") else (ip or "—"))
+            self.field_values["gateway"].setText(details.get("gateway") or "—")
+            self.field_values["dns"].setText(", ".join(details.get("dns") or []) or "—")
+            self.field_values["mac"].setText(details.get("mac") or "—")
+            band = details.get("band") or ""
+            if band and details.get("chan"):
+                band += f" · canal {details['chan']}"
+            self.field_values["band"].setText(band or "—")
+            if state["type"] == "wifi":
+                sig = details.get("signal")
+                rate = details.get("rate") or ""
+                sig_text = f"{sig} %" if sig is not None else "—"
+                if rate:
+                    sig_text += f" · {rate}"
+                self.field_values["signal"].setText(sig_text)
+            else:
+                self.field_values["signal"].setText("Cableada")
+            self.fields_box.show()
+            self.btn_copy_ip.setEnabled(bool(ip))
+            self.btn_copy_ip.setVisible(bool(ip))
+            self.btn_disconnect.setEnabled(True)
+            self._active_ip = ip
+        else:
+            self.status_title.setText("Sin conexión")
+            self.status_sub.setText("No hay ninguna conexión activa.")
+            self.status_icon.setPixmap(tinted_icon("network-wireless-0", c["dim"], "network-wireless").pixmap(30, 30))
+            self.fields_box.hide()
+            self.btn_copy_ip.setVisible(False)
+            self.btn_disconnect.setEnabled(False)
+            self._active_ip = ""
+
+        # Lista Wi-Fi
+        self._populate_wifi(snap.get("networks") or [], wifi_on)
+        # Lista de conexiones guardadas
+        self._populate_connections(connections)
+        self._update_wifi_actions()
+        self._update_conn_actions()
+        self.app.refresh_tray()
+
+    def _populate_wifi(self, networks, wifi_on):
+        self._updating = True
+        self.listw.clear()
+        self._updating = False
+        band = self.band_combo.currentData() or ""
+        shown = [n for n in networks if not band or n.get("band") == band] if wifi_on else []
+        if not wifi_on:
+            item = QListWidgetItem("Wi-Fi desactivado · activa el interruptor Wi-Fi para ver redes")
+            item.setFlags(Qt.NoItemFlags)
+            self.listw.addItem(item)
+            self.wifi_count.setText("")
+            return
+        for net in shown:
+            item = QListWidgetItem()
+            item.setData(Qt.UserRole, net)
+            row = NetworkRow(self.listw, net, self.colors["fg"], self.colors["dim"], self.colors["accent_text"])
+            item.setSizeHint(QSize(0, 54))
+            self.listw.addItem(item)
+            self.listw.setItemWidget(item, row)
+        if not shown:
+            item = QListWidgetItem("No hay redes Wi-Fi en esta banda" if band else "No se han encontrado redes Wi-Fi")
+            item.setFlags(Qt.NoItemFlags)
+            self.listw.addItem(item)
+        total = len(networks)
+        if band:
+            self.wifi_count.setText(f"{len(shown)} de {total} redes · {band}")
+        else:
+            self.wifi_count.setText(f"{total} redes")
+
+    def _populate_connections(self, connections):
+        self._updating = True
+        self.listc.clear()
+        self._updating = False
+        for conn in connections:
+            item = QListWidgetItem()
+            item.setData(Qt.UserRole, conn)
+            row = ConnectionRow(self.listc, conn, self.colors["fg"], self.colors["dim"],
+                                self.colors["accent_text"])
+            item.setSizeHint(QSize(0, 52))
+            self.listc.addItem(item)
+            self.listc.setItemWidget(item, row)
+        if not connections:
+            item = QListWidgetItem("No hay conexiones guardadas")
+            item.setFlags(Qt.NoItemFlags)
+            self.listc.addItem(item)
+        self.conn_count.setText(f"{len(connections)} conexiones guardadas")
+
+    # ------------------------------------------------------------ acciones WiFi
+    def _selected_network(self):
+        item = self.listw.currentItem()
+        if item is None:
+            return None
+        data = item.data(Qt.UserRole)
+        return data if isinstance(data, dict) else None
+
+    def _selected_connection(self):
+        item = self.listc.currentItem()
+        if item is None:
+            return None
+        data = item.data(Qt.UserRole)
+        return data if isinstance(data, dict) else None
+
+    def _on_band_changed(self, *_):
+        self.settings.setValue("band", self.band_combo.currentIndex())
+        if self._snapshot is not None:
+            self._populate_wifi(self._snapshot.get("networks") or [], bool(self._snapshot.get("wifi_on")))
+            self._update_wifi_actions()
+
+    def _update_wifi_actions(self):
+        if not hasattr(self, "btn_connect"):
+            return
+        net = self._selected_network()
+        enabled = bool(net) and not self._refreshing and not self._op_busy
+        has_wifi = bool(self._snapshot and self._snapshot.get("wifi_on"))
+        self.btn_connect.setEnabled(enabled and has_wifi and not net.get("in_use"))
+        self.btn_forget.setEnabled(
+            enabled and bool(net) and str(net.get("ssid") or "") in self._saved_wifi
+        )
+        self.btn_other.setEnabled(not self._op_busy and not self._refreshing)
+        self.wifi_check.setEnabled(not self._op_busy)
+
+    def _update_conn_actions(self):
+        if not hasattr(self, "btn_activate"):
+            return
+        conn = self._selected_connection()
+        free = bool(conn) and not self._refreshing and not self._op_busy
+        self.btn_activate.setEnabled(free and not conn.get("active"))
+        self.btn_deactivate.setEnabled(free and bool(conn.get("active")))
+        self.btn_delete.setEnabled(free)
+
+    def _on_tab_changed(self, _index):
+        self._update_wifi_actions()
+        self._update_conn_actions()
 
     def toggle_wifi(self, checked):
-        if getattr(self, "_updating", False):
+        if self._updating:
             return
-        run_nmcli(["radio", "wifi", "on" if checked else "off"])
-        self.app.refresh_tray()
-        QTimer.singleShot(700, self.refresh)
+        self._set_busy(operation=True)
+        self.set_info("Activando Wi-Fi…" if checked else "Desactivando Wi-Fi…")
+
+        def work():
+            rc, out, err = run_nmcli(["radio", "wifi", "on" if checked else "off"], timeout=20)
+            return checked, rc, (err or out).strip()
+
+        def done(result):
+            checked2, rc, msg = result
+            self._set_busy(operation=False)
+            if rc != 0:
+                self.set_info(msg or "No se pudo cambiar el estado del Wi-Fi.", error=True)
+            else:
+                self.set_info("Wi-Fi activado." if checked2 else "Wi-Fi desactivado.")
+            self.app.refresh_tray_tools()
+            self.refresh_async(False)
+
+        self.run_bg(work, done, lambda msg: (self._set_busy(operation=False),
+                                             self.set_info(msg, error=True)))
 
     def connect_selected(self):
-        it = self.listw.currentItem()
-        if not it:
+        net = self._selected_network()
+        if not net or net.get("in_use"):
             return
-        n = it.data(Qt.UserRole)
-        if not n:
-            return
-        self.connect_to(n["ssid"], n["security"])
+        self._connect_network(net["ssid"], net.get("bssid", ""), net.get("security", ""))
 
-    def disconnect_current(self):
-        state = NetClient.active_primary()
-        if not state:
-            return
-        run_nmcli(["device", "disconnect", state["device"]], timeout=20)
-        self.app.refresh_tray()
-        QTimer.singleShot(700, self.refresh)
+    def _connect_network(self, ssid, bssid="", security="", password=None, hidden=False):
+        if password is None and security:
+            dlg = PasswordDialog(self, ssid, security)
+            if dlg.exec() != QDialog.Accepted:
+                return
+            password = dlg.password()
+        self._set_busy(operation=True)
+        self.set_info(f"Conectando a «{ssid}»…")
+
+        def work():
+            args = ["-w", "55", "device", "wifi", "connect", ssid]
+            if bssid:
+                args += ["bssid", bssid]
+            if hidden:
+                args += ["hidden", "yes"]
+            if password is not None:
+                args += ["password", password]
+            rc, out, err = run_nmcli(args, timeout=70)
+            return ssid, rc, (err or out).strip()
+
+        def done(result):
+            ssid2, rc, msg = result
+            self._set_busy(operation=False)
+            if rc == 0:
+                self.set_info(f"Conectado a «{ssid2}».")
+            else:
+                self.set_info(msg or f"No se pudo conectar a «{ssid2}».", error=True)
+            self.refresh_async(False)
+
+        self.run_bg(work, done, lambda msg: (self._set_busy(operation=False),
+                                             self.set_info(msg, error=True)))
 
     def connect_other(self):
-        ssid, ok = QInputDialog.getText(self, "Otra red", "Nombre de la red (SSID):")
-        if not ok or not ssid.strip():
+        dlg = HiddenNetworkDialog(self)
+        if dlg.exec() != QDialog.Accepted:
             return
-        self.connect_to(ssid.strip(), "WPA2")
+        ssid, psk = dlg.values()
+        self._connect_network(ssid, "", "WPA2" if psk is not None else "", psk, hidden=True)
 
-    def connect_to(self, ssid, security):
-        psk = None
-        if security:
-            psk, ok = QInputDialog.getText(self, f"Conectar a {ssid}", "Contraseña:",
-                                           QLineEdit.Password)
-            if not ok:
-                return
-            if not psk:
-                QMessageBox.warning(self, "Contraseña vacía", "Se necesita una contraseña para esta red.")
-                return
-        args = ["-w", "45", "device", "wifi", "connect", ssid]
-        if psk is not None:
-            args += ["password", psk]
-        self.app.run_async(args, f"Conectando a {ssid}…", self.refresh)
+    def forget_selected(self):
+        net = self._selected_network()
+        if not net:
+            return
+        ssid = net["ssid"]
+        conn_name = next((c["name"] for c in (self._snapshot or {}).get("connections", [])
+                          if c["type"] == "802-11-wireless" and c["name"] == ssid), None)
+        if not conn_name and ssid in self._saved_wifi:
+            conn_name = ssid
+        if not conn_name:
+            self.set_info("Esta red no tiene una conexión guardada.", error=True)
+            return
+        box = QMessageBox(self)
+        box.setWindowTitle("Olvidar red")
+        box.setIcon(QMessageBox.Icon.Warning)
+        box.setText(f"¿Olvidar la red «{ssid}»?")
+        box.setInformativeText("Se eliminará la conexión guardada y su contraseña.")
+        yes = box.addButton("Olvidar", QMessageBox.ButtonRole.DestructiveRole)
+        no = box.addButton("Cancelar", QMessageBox.ButtonRole.RejectRole)
+        box.setDefaultButton(no)
+        box.exec()
+        if box.clickedButton() is not yes:
+            return
+        self._set_busy(operation=True)
+        self.set_info(f"Olvidando la red «{ssid}»…")
+
+        def work():
+            rc, out, err = run_nmcli(["connection", "delete", "id", conn_name], timeout=30)
+            return rc, (err or out).strip()
+
+        def done(result):
+            rc, msg = result
+            self._set_busy(operation=False)
+            if rc != 0:
+                self.set_info(msg or "No se pudo olvidar la red.", error=True)
+            else:
+                self.set_info(f"Red «{ssid}» olvidada.")
+            self.refresh_async(False)
+
+        self.run_bg(work, done, lambda msg: (self._set_busy(operation=False),
+                                             self.set_info(msg, error=True)))
+
+    def disconnect_active(self):
+        state = (self._snapshot or {}).get("state")
+        if not state:
+            return
+        device = state["device"]
+        self._set_busy(operation=True)
+        self.set_info("Desconectando…")
+
+        def work():
+            rc, out, err = run_nmcli(["device", "disconnect", device], timeout=30)
+            return rc, (err or out).strip()
+
+        def done(result):
+            rc, msg = result
+            self._set_busy(operation=False)
+            if rc != 0:
+                self.set_info(msg or "No se pudo desconectar.", error=True)
+            else:
+                self.set_info("Desconectado.")
+            self.refresh_async(False)
+
+        self.run_bg(work, done, lambda msg: (self._set_busy(operation=False),
+                                             self.set_info(msg, error=True)))
+
+    def copy_ip(self):
+        ip = getattr(self, "_active_ip", "")
+        if not ip:
+            return
+        QApplication.clipboard().setText(ip)
+        self.set_info(f"IP copiada al portapapeles: {ip}")
+
+    def _wifi_context_menu(self, pos):
+        item = self.listw.itemAt(pos)
+        if item is None:
+            return
+        net = item.data(Qt.UserRole)
+        if not isinstance(net, dict):
+            return
+        self.listw.setCurrentItem(item)
+        menu = QMenu(self)
+        if not net.get("in_use"):
+            menu.addAction("Conectar", self.connect_selected)
+        else:
+            menu.addAction("Desconectar", self.disconnect_active)
+        if net["ssid"] in self._saved_wifi:
+            menu.addAction("Olvidar esta red", self.forget_selected)
+        menu.addSeparator()
+        menu.addAction("Copiar nombre (SSID)",
+                       lambda: (QApplication.clipboard().setText(net["ssid"]),
+                                self.set_info("SSID copiado al portapapeles.")))
+        if net.get("bssid"):
+            menu.addAction("Copiar BSSID",
+                           lambda: (QApplication.clipboard().setText(net["bssid"]),
+                                    self.set_info("BSSID copiado al portapapeles.")))
+        menu.exec(self.listw.viewport().mapToGlobal(pos))
+
+    # ------------------------------------------------------------ conexiones guardadas
+    def _conn_context_menu(self, pos):
+        item = self.listc.itemAt(pos)
+        if item is None:
+            return
+        conn = item.data(Qt.UserRole)
+        if not isinstance(conn, dict):
+            return
+        self.listc.setCurrentItem(item)
+        menu = QMenu(self)
+        if not conn.get("active"):
+            menu.addAction("Activar", self.activate_selected_connection)
+        else:
+            menu.addAction("Desactivar", self.deactivate_selected_connection)
+        menu.addAction("Eliminar…", self.delete_selected_connection)
+        menu.addSeparator()
+        menu.addAction("Copiar nombre",
+                       lambda: (QApplication.clipboard().setText(conn["name"]),
+                                self.set_info("Nombre copiado al portapapeles.")))
+        menu.exec(self.listc.viewport().mapToGlobal(pos))
+
+    def _on_conn_double_click(self, *_):
+        conn = self._selected_connection()
+        if not conn:
+            return
+        if conn.get("active"):
+            self.deactivate_selected_connection()
+        else:
+            self.activate_selected_connection()
+
+    def _run_connection_action(self, args, busy_text, ok_text):
+        self._set_busy(operation=True)
+        self.set_info(busy_text)
+
+        def work():
+            rc, out, err = run_nmcli(args, timeout=60)
+            return rc, (err or out).strip()
+
+        def done(result):
+            rc, msg = result
+            self._set_busy(operation=False)
+            if rc != 0:
+                self.set_info(msg or "No se pudo completar la operación.", error=True)
+            else:
+                self.set_info(ok_text)
+            self.refresh_async(False)
+
+        self.run_bg(work, done, lambda msg: (self._set_busy(operation=False),
+                                             self.set_info(msg, error=True)))
+
+    def activate_selected_connection(self):
+        conn = self._selected_connection()
+        if not conn or conn.get("active"):
+            return
+        self._run_connection_action(["connection", "up", "id", conn["name"]],
+                                    f"Activando «{conn['name']}»…",
+                                    f"Conexión «{conn['name']}» activada.")
+
+    def deactivate_selected_connection(self):
+        conn = self._selected_connection()
+        if not conn or not conn.get("active"):
+            return
+        self._run_connection_action(["connection", "down", "id", conn["name"]],
+                                    f"Desactivando «{conn['name']}»…",
+                                    f"Conexión «{conn['name']}» desactivada.")
+
+    def delete_selected_connection(self):
+        conn = self._selected_connection()
+        if not conn:
+            return
+        box = QMessageBox(self)
+        box.setWindowTitle("Eliminar conexión")
+        box.setIcon(QMessageBox.Icon.Warning)
+        box.setText(f"¿Eliminar la conexión «{conn['name']}»?")
+        box.setInformativeText("Se borrará el perfil guardado (y su contraseña si la tiene).")
+        yes = box.addButton("Eliminar", QMessageBox.ButtonRole.DestructiveRole)
+        no = box.addButton("Cancelar", QMessageBox.ButtonRole.RejectRole)
+        box.setDefaultButton(no)
+        box.exec()
+        if box.clickedButton() is not yes:
+            return
+        self._run_connection_action(["connection", "delete", "id", conn["name"]],
+                                    f"Eliminando «{conn['name']}»…",
+                                    f"Conexión «{conn['name']}» eliminada.")
+
+    # ------------------------------------------------------------ eventos
+    def closeEvent(self, event):
+        try:
+            self.settings.setValue("geometry", self.saveGeometry())
+            self.settings.setValue("band", self.band_combo.currentIndex())
+        except Exception:
+            pass
+        super().closeEvent(event)
+
+
+# ---------------------------------------------------------------------------
+# Bandeja y aplicación
+# ---------------------------------------------------------------------------
 
 
 class NetTrayApp(QApplication):
     def __init__(self, argv):
         super().__init__(argv)
-        self.setApplicationName(APP_NAME)
+        init_app(self, "qt-net", "qt-net")
+        self.setApplicationDisplayName("Red")
         self.setQuitOnLastWindowClosed(False)
-        self.setWindowIcon(QIcon.fromTheme("network-wireless"))
+        self.setWindowIcon(theme_icon("qt-net", "network-wireless"))
         self.window = None
         self.proc = None
 
-        self.tray = QSystemTrayIcon(QIcon.fromTheme("network-wireless"), self)
+        self.tray = QSystemTrayIcon(theme_icon("qt-net", "network-wireless"), self)
         self.tray.setToolTip("Red")
         self.menu = QMenu()
         self.menu.aboutToShow.connect(self.build_menu)
@@ -301,6 +1363,13 @@ class NetTrayApp(QApplication):
         if self.server.listen(SERVER_NAME):
             self.server.newConnection.connect(self.on_new_connection)
 
+    def notify(self, message, error=False):
+        if self.tray is not None and self.tray.supportsMessages():
+            icon = QSystemTrayIcon.MessageIcon.Warning if error else QSystemTrayIcon.MessageIcon.Information
+            self.tray.showMessage("Red", message, icon, 3500)
+        if self.window is not None and self.window.isVisible():
+            self.window.set_info(message, error=error)
+
     def on_new_connection(self):
         while self.server.hasPendingConnections():
             sock = self.server.nextPendingConnection()
@@ -316,39 +1385,41 @@ class NetTrayApp(QApplication):
     def show_window(self):
         if self.window is None:
             self.window = NetworkWindow(self)
-        self.window.refresh()
-        self.window.show()
+        self.window.showNormal()
         self.window.raise_()
         self.window.activateWindow()
+        self.window.refresh_async(False)
+
+    def _proc_done(self, code, on_done=None):
+        if code != 0 and self.proc is not None:
+            err = bytes(self.proc.readAllStandardError()).decode(errors="ignore").strip()
+            msg = "No se pudo completar la operación." + (("\n" + err[:220]) if err else "")
+            self.notify(msg, error=True)
+        self.refresh_tray()
+        if on_done:
+            on_done()
 
     def run_async(self, args, message, on_done=None):
-        if self.proc is not None and self.proc.state() != QProcess.NotRunning:
+        if self.proc is not None and self.proc.state() != self.proc.ProcessState.NotRunning:
             return
-        self.tray.showMessage("Red", message, QIcon.fromTheme("network-wireless"), 2500)
+        if self.window is not None and self.window.isVisible():
+            self.window.set_info(message)
         env = dict(os.environ, LC_ALL="C", LANG="C")
+        from PySide6.QtCore import QProcess, QProcessEnvironment
         self.proc = QProcess(self)
-        self.proc.setProcessEnvironment(__import__("PySide6.QtCore", fromlist=["QProcessEnvironment"]).QProcessEnvironment())
-        qenv = self.proc.processEnvironment()
+        qenv = QProcessEnvironment()
         for k, v in env.items():
             qenv.insert(k, v)
         self.proc.setProcessEnvironment(qenv)
         self.proc.finished.connect(lambda code, status: self._proc_done(code, on_done))
         self.proc.start("nmcli", args)
 
-    def _proc_done(self, code, on_done=None):
-        if code != 0 and self.proc is not None:
-            err = bytes(self.proc.readAllStandardError()).decode(errors="ignore").strip()
-            self.tray.showMessage("Red", "No se pudo completar la operación.\n" + err[:200],
-                                  QSystemTrayIcon.MessageIcon.Warning, 4000)
-        self.refresh_tray()
-        if on_done:
-            on_done()
-
     def build_menu(self):
         self.menu.clear()
         state = NetClient.active_primary()
         if state:
-            title = self.menu.addAction(QIcon.fromTheme("network-wireless" if state["type"] == "wifi" else "network-wired"),
+            icon_name = "network-wired" if state["type"] == "ethernet" else "network-wireless"
+            title = self.menu.addAction(QIcon.fromTheme(icon_name),
                                         f"Conectado: {state['connection'] or state['device']}")
             title.setEnabled(False)
             act = self.menu.addAction("Desconectar")
@@ -366,62 +1437,75 @@ class NetTrayApp(QApplication):
         if NetClient.wifi_enabled():
             nets = NetClient.scan(force=False)
             if nets:
-                for n in nets[:10]:
-                    label = ("● " if n["in_use"] else "   ") + n["ssid"] + ("  🔒" if n["security"] else "")
+                for n in nets[:12]:
+                    band = f"[{n.get('band')}] " if n.get("band") else ""
+                    label = ("● " if n["in_use"] else "   ") + band + n["ssid"] + ("  🔒" if n["security"] else "")
                     a = self.menu.addAction(QIcon.fromTheme("network-wireless"), label)
                     if n["in_use"]:
                         a.triggered.connect(self._disconnect)
                     else:
-                        a.triggered.connect(lambda checked=False, s=n["ssid"], sec=n["security"]: self._connect(s, sec))
+                        a.triggered.connect(lambda checked=False, s=n["ssid"], sec=n["security"],
+                                            b=n.get("bssid", ""): self._connect(s, sec, b))
             else:
                 a = self.menu.addAction("No hay redes Wi-Fi")
                 a.setEnabled(False)
         self.menu.addSeparator()
         a = self.menu.addAction(QIcon.fromTheme("view-refresh"), "Actualizar")
         a.triggered.connect(self._rescan)
-        a = self.menu.addAction(QIcon.fromTheme("preferences-system-network"), "Configuración de red…")
+        a = self.menu.addAction(QIcon.fromTheme("network-wireless"), "Abrir Red…")
         a.triggered.connect(self.show_window)
         a = self.menu.addAction(QIcon.fromTheme("application-exit"), "Salir")
         a.triggered.connect(self.quit)
 
     def _radio(self, on):
         run_nmcli(["radio", "wifi", "on" if on else "off"])
-        QTimer.singleShot(500, self.refresh_tray)
+        QTimer.singleShot(700, self.refresh_tray)
+        if self.window is not None and self.window.isVisible():
+            QTimer.singleShot(700, lambda: self.window.refresh_async(False))
 
     def _rescan(self):
-        run_nmcli(["device", "wifi", "rescan"], timeout=10)
-        QTimer.singleShot(1500, self.refresh_tray)
+        if self.window is not None and self.window.isVisible():
+            self.window.refresh_async(True, manual=True)
+        else:
+            run_nmcli(["device", "wifi", "rescan"], timeout=10)
+            QTimer.singleShot(1500, self.refresh_tray)
 
     def _disconnect(self):
         state = NetClient.active_primary()
         if state:
             run_nmcli(["device", "disconnect", state["device"]], timeout=20)
             QTimer.singleShot(700, self.refresh_tray)
+            if self.window is not None and self.window.isVisible():
+                QTimer.singleShot(700, lambda: self.window.refresh_async(False))
 
-    def _connect(self, ssid, security):
-        psk = None
+    def _connect(self, ssid, security, bssid=""):
+        password = None
         if security:
-            psk, ok = QInputDialog.getText(None, f"Conectar a {ssid}", "Contraseña:", QLineEdit.Password)
-            if not ok:
+            dlg = PasswordDialog(self.window, ssid, security)
+            if dlg.exec() != QDialog.Accepted:
                 return
-            if not psk:
-                return
-        args = ["-w", "45", "device", "wifi", "connect", ssid]
-        if psk is not None:
-            args += ["password", psk]
+            password = dlg.password()
+        args = ["-w", "55", "device", "wifi", "connect", ssid]
+        if bssid:
+            args += ["bssid", bssid]
+        if password is not None:
+            args += ["password", password]
         self.run_async(args, f"Conectando a {ssid}…", None)
+
+    def refresh_tray_tools(self):
+        """Oculta el menú temporalmente si estaba abierto y actualiza el icono."""
+        self.refresh_tray()
 
     def refresh_tray(self):
         state = NetClient.active_primary()
         if state:
             icon_name = "network-wired" if state["type"] == "ethernet" else "network-wireless"
-            self.tray.setIcon(QIcon.fromTheme(icon_name))
+            self.tray.setIcon(theme_icon(icon_name, "network-wireless"))
             self.tray.setToolTip(f"Red — {state['connection'] or state['device']}")
         else:
-            self.tray.setIcon(QIcon.fromTheme("network-wireless-0"))
+            icon_name = "network-wireless-0" if not NetClient.wifi_enabled() else "network-wireless-0"
+            self.tray.setIcon(theme_icon(icon_name, "network-wireless"))
             self.tray.setToolTip("Red — sin conexión")
-        if self.window is not None and self.window.isVisible():
-            self.window.refresh()
 
 
 def main():
@@ -429,7 +1513,6 @@ def main():
         print("nmcli no está disponible", file=sys.stderr)
         return 1
     want_window = "--window" in sys.argv or "-w" in sys.argv
-    # Single-instance: if another instance is running, ask it to show the window.
     sock = QLocalSocket()
     sock.connectToServer(SERVER_NAME)
     if sock.waitForConnected(250):
