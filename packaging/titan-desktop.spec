@@ -24,6 +24,7 @@ Requires:       wlopm
 Requires:       7zip
 Requires:       swaylock
 Requires:       python3-dbus-next
+Requires:       gnome-keyring-pam
 Requires:       lxqt-qtplugin
 Requires:       xdg-desktop-portal-wlr
 Requires:       xdg-desktop-portal-gtk

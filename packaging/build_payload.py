@@ -337,7 +337,7 @@ unset WAYLAND_DISPLAY DISPLAY
 export XDG_SESSION_TYPE=wayland
 export XDG_CURRENT_DESKTOP="labwc:wlroots"
 export QT_QPA_PLATFORM="wayland;xcb" QT_QPA_PLATFORMTHEME=lxqt
-export ELECTRON_OZONE_PLATFORM_HINT=wayland MOZ_ENABLE_WAYLAND=1
+export ELECTRON_OZONE_PLATFORM_HINT=x11 MOZ_ENABLE_WAYLAND=1
 export XCURSOR_THEME="${XCURSOR_THEME:-breeze_cursors}" XCURSOR_SIZE="${XCURSOR_SIZE:-24}"
 
 LAYOUT="$(localectl status 2>/dev/null | sed -n 's/^ *X11 Layout: *//p')"
@@ -360,7 +360,7 @@ export XDG_CURRENT_DESKTOP="Wayfire"
 export XDG_SESSION_TYPE="wayland"
 export QT_QPA_PLATFORM="wayland;xcb"
 export QT_QPA_PLATFORMTHEME="lxqt"
-export ELECTRON_OZONE_PLATFORM_HINT="wayland"
+export ELECTRON_OZONE_PLATFORM_HINT="x11"
 export MOZ_ENABLE_WAYLAND=1
 export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
 export XCURSOR_THEME="${XCURSOR_THEME:-breeze_cursors}"
@@ -370,6 +370,7 @@ export WAYFIRE_PLUGIN_XML_PATH="/usr/share/titan/wayfire/metadata${WAYFIRE_PLUGI
 
 dbus-update-activation-environment --systemd WAYLAND_DISPLAY DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE QT_QPA_PLATFORMTHEME QT_QPA_PLATFORM XDG_RUNTIME_DIR >/dev/null 2>&1
 systemctl --user start graphical-session.target >/dev/null 2>&1 || true
+systemctl --user start xdg-desktop-portal.service xdg-desktop-portal-gtk.service xdg-desktop-portal-wlr.service >/dev/null 2>&1 || true
 
 # Shell de Titan (fondo, widget, lanzador, hot corner, notificaciones...)
 (sleep 0.4; /usr/bin/qt-shell-labwc panel >/dev/null 2>&1) &
@@ -390,7 +391,7 @@ export XDG_CURRENT_DESKTOP="Wayfire"
 export XDG_SESSION_TYPE="wayland"
 export QT_QPA_PLATFORM="wayland;xcb"
 export QT_QPA_PLATFORMTHEME="lxqt"
-export ELECTRON_OZONE_PLATFORM_HINT="wayland"
+export ELECTRON_OZONE_PLATFORM_HINT="x11"
 export MOZ_ENABLE_WAYLAND=1
 export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
 export XCURSOR_THEME="${XCURSOR_THEME:-breeze_cursors}"
