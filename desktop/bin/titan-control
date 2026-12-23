@@ -26,6 +26,8 @@ from PySide6.QtWidgets import (
     QTreeWidget, QTreeWidgetItem, QInputDialog, QStackedWidget, QGridLayout, QSizePolicy,
 )
 
+from titan_common import aplicar_estilo_dialogos
+
 HOME = os.path.expanduser("~")
 LXQT_CONF = os.path.join(HOME, ".config/lxqt/lxqt.conf")
 GTK3_CONF = os.path.join(HOME, ".config/gtk-3.0/settings.ini")
@@ -546,6 +548,15 @@ def apply_gtk(st):
         if not cp.has_option("Settings", "gtk-cursor-theme-name"):
             cp.set("Settings", "gtk-cursor-theme-name", "Adwaita")
         write_ini(cp, path)
+    for cmd in (os.path.join(HOME, ".local/share/qt-desktop/bin/titan-gtk-theme"), "titan-gtk-theme"):
+        if os.path.isabs(cmd) and not os.path.isfile(cmd):
+            continue
+        try:
+            subprocess.run([cmd], check=False, timeout=8,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            break
+        except Exception:
+            pass
 
 
 def apply_wallpaper(st, old_path):
@@ -3298,6 +3309,7 @@ class AppearanceWindow(QMainWindow):
 
 def main():
     app = QApplication(sys.argv)
+    aplicar_estilo_dialogos(app)
     app.setApplicationName("titan-control")
     app.setDesktopFileName("titan-control")
     app.setWindowIcon(theme_icon("titan-control"))

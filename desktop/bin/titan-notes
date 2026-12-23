@@ -9,6 +9,7 @@ from PySide6.QtWidgets import (
     QApplication, QMainWindow, QPlainTextEdit, QFileDialog, QMessageBox,
     QToolBar, QLabel,
 )
+from titan_common import aplicar_estilo_dialogos
 
 
 class NotesWindow(QMainWindow):
@@ -191,6 +192,8 @@ class NotesWindow(QMainWindow):
 
 def main():
     app = QApplication(sys.argv)
+    app.setFont(QFont("Adwaita Sans", 10))
+    aplicar_estilo_dialogos(app)
     app.setApplicationName("titan-notes")
     app.setDesktopFileName("titan-notes")
     path = sys.argv[1] if len(sys.argv) > 1 else None

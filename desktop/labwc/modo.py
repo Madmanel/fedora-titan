@@ -105,6 +105,19 @@ def gset(key, value):
     subprocess.run(["gsettings", "set", IFACE, key, value], check=False)
 
 
+def aplicar_gtk_titan():
+    """Regenera gtk.css de GTK 3/4 y sincroniza gsettings con theme.json."""
+    for cmd in (os.path.join(HOME, ".local/share/qt-desktop/bin/titan-gtk-theme"), "titan-gtk-theme"):
+        if os.path.isabs(cmd) and not os.path.isfile(cmd):
+            continue
+        try:
+            subprocess.run([cmd], check=False, timeout=8,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            return
+        except Exception:
+            pass
+
+
 def is_light(color):
     c = color.lstrip("#")[-6:]
     return sum(int(c[i:i + 2], 16) for i in (0, 2, 4)) > 380
@@ -127,6 +140,7 @@ def main():
     if want == "actual":
         if theme.get("mode") != "dark":
             apply_windows(theme, False)   # lo demás ya lo ha escrito «Apariencia»
+            aplicar_gtk_titan()
             return
         want = "oscuro"
     if want not in ("claro", "oscuro"):
@@ -172,7 +186,7 @@ def main():
             cp.set("Settings", "gtk-application-prefer-dark-theme", "1" if dark else "0")
             cp.set("Settings", "gtk-icon-theme-name", icons)
             save_ini(cp, path)
-    gset("color-scheme", "prefer-dark" if dark else "default")
+    gset("color-scheme", "prefer-dark" if dark else "prefer-light")
     gset("gtk-theme", "Adwaita-dark" if dark else light_gtk)
 
     gset("icon-theme", icons if dark else saved.get("gtk_icons", icons))
@@ -187,6 +201,7 @@ def main():
     else:
         theme.pop("wallpaper_dark", None)
     write(THEME, json.dumps(theme, indent=2, ensure_ascii=False))
+    aplicar_gtk_titan()
 
 
 if __name__ == "__main__":

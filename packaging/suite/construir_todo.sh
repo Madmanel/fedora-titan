@@ -6,8 +6,8 @@ D="$(dirname "$0")"
 for paso in 01_crear_arbol.py 02_adaptar_tema_y_decoracion.py 03_sin_negritas.py \
             04_fuentes_adwaita.py 05_marca_datos_boveda.py 06_python_y_pdfdesktop.py \
             07_frameless.py 08_python_sin_dialogo.py 09_nombres_limpios.py \
-            10_textos_limpios.py 11_visor_imagenes.py 12_lanzadores_iconos_desktop.py \
-            13_construir_rpms.py; do
+            10_textos_limpios.py 11_visor_imagenes.py 12_dialogos_titan.py \
+            13_lanzadores_iconos_desktop.py 14_construir_rpms.py; do
     echo "== $paso"
     python3 "$D/$paso"
 done

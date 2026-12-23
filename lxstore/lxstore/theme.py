@@ -361,4 +361,59 @@ QCheckBox::indicator { width: 14px; height: 14px; border-radius: 3px; border: 1p
 QCheckBox::indicator:checked { background: $accent; border-color: $accent; }
 
 QFrame#Separator { background: $border; max-height: 1px; min-height: 1px; border: none; }
+
+/* ---------- Diálogos estándar de Qt con el estilo de Titan ---------- */
+QMessageBox, QInputDialog, QFileDialog, QColorDialog, QErrorMessage, QProgressDialog {
+    background: $bg; color: $text; font-family: "$font_family"; font-weight: 400;
+}
+QMessageBox QLabel, QInputDialog QLabel, QFileDialog QLabel, QColorDialog QLabel, QProgressDialog QLabel {
+    color: $text; font-weight: 400; background: transparent;
+}
+QMessageBox QPushButton, QInputDialog QPushButton, QFileDialog QPushButton,
+QColorDialog QPushButton, QErrorMessage QPushButton, QProgressDialog QPushButton {
+    background: $surface; color: $text; border: 1px solid $border; border-radius: 9px;
+    padding: 7px 16px; min-width: 76px; font-weight: 400;
+}
+QMessageBox QPushButton:hover, QInputDialog QPushButton:hover, QFileDialog QPushButton:hover,
+QColorDialog QPushButton:hover, QErrorMessage QPushButton:hover, QProgressDialog QPushButton:hover {
+    background: $accent_soft;
+}
+QMessageBox QPushButton:pressed, QInputDialog QPushButton:pressed, QFileDialog QPushButton:pressed,
+QColorDialog QPushButton:pressed, QErrorMessage QPushButton:pressed, QProgressDialog QPushButton:pressed {
+    background: $accent_soft_hover;
+}
+QMessageBox QPushButton:default, QInputDialog QPushButton:default, QFileDialog QPushButton:default,
+QColorDialog QPushButton:default, QErrorMessage QPushButton:default, QProgressDialog QPushButton:default {
+    background: $accent; color: $on_accent; border: 1px solid $accent;
+}
+QMessageBox QPushButton:default:hover, QInputDialog QPushButton:default:hover, QFileDialog QPushButton:default:hover {
+    background: $accent_hover;
+}
+QMessageBox QPushButton:disabled, QInputDialog QPushButton:disabled, QFileDialog QPushButton:disabled,
+QProgressDialog QPushButton:disabled { color: $faint; background: $bg; }
+QInputDialog QLineEdit, QFileDialog QLineEdit, QColorDialog QLineEdit, QInputDialog QSpinBox,
+QInputDialog QDoubleSpinBox, QInputDialog QComboBox, QFileDialog QComboBox {
+    background: $surface; color: $text; border: 1px solid $border_strong; border-radius: 9px;
+    padding: 6px 10px; selection-background-color: $accent; selection-color: $on_accent;
+}
+QInputDialog QLineEdit:focus, QFileDialog QLineEdit:focus, QInputDialog QSpinBox:focus,
+QInputDialog QComboBox:focus, QFileDialog QComboBox:focus { border: 1.5px solid $accent; }
+QFileDialog QTreeView, QFileDialog QListView, QFileDialog QTableView,
+QInputDialog QListView, QColorDialog QListView {
+    background: $surface; color: $text; border: 1px solid $border; border-radius: 10px;
+    alternate-background-color: $bg; selection-background-color: $accent_soft; selection-color: $text;
+}
+QFileDialog QHeaderView::section {
+    background: $bg; color: $muted; border: none; border-bottom: 1px solid $border;
+    padding: 6px; font-weight: 400;
+}
+QFileDialog QToolButton {
+    background: transparent; color: $text; border: 1px solid transparent; border-radius: 8px; padding: 5px;
+}
+QFileDialog QToolButton:hover { background: $accent_soft; border-color: $border; }
+QFileDialog QSplitter::handle { background: $border; }
+QInputDialog QComboBox QAbstractItemView, QFileDialog QComboBox QAbstractItemView {
+    background: $surface; color: $text; border: 1px solid $border;
+    selection-background-color: $accent_soft; selection-color: $text; outline: 0;
+}
 """

@@ -10,6 +10,8 @@ de Wayfire, sin negritas, Adwaita Sans, datos en `~/.local/share/<app>`) y const
   `pdfparade`, `taskora` y `visor-imagenes`.
 - **Visor de imágenes** sustituye a Fotos: usa el nombre y el icono del antiguo visor,
   es el predeterminado para todos los formatos de imagen y la app antigua se retira.
+- Los diálogos estándar de Qt (mensajes, archivos, entrada, color) siguen el tema de Titan
+  y se traducen al español; GTK/portal usan `titan-gtk-theme`.
 - Los lanzadores quedan en `/usr/libexec/<app>`, las entradas en
   `/usr/share/applications/<app>.desktop` y los datos en `~/.local/share/<app>`.
 
@@ -18,7 +20,7 @@ de Wayfire, sin negritas, Adwaita Sans, datos en `~/.local/share/<app>`) y const
 ```sh
 ./construir_todo.sh
 sudo dnf reinstall -y --disablerepo='*' $(find /tmp/opencode/titan-suite-rpms -name '*.rpm')
-./14_visor_predeterminado.sh
+./15_visor_predeterminado.sh
 ```
 
 Dependencias: `python3-pyside6`, `python3-cryptography`, `python3-keyring`, `python3-mutagen`,

@@ -5,9 +5,76 @@ import os
 import signal
 import sys
 
-from PySide6.QtCore import QCoreApplication, QEvent, QObject, QTimer, Qt
-from PySide6.QtGui import QIcon
-from PySide6.QtWidgets import QApplication
+import json
+from PySide6.QtCore import QCoreApplication, QEvent, QLibraryInfo, QObject, QTimer, Qt, QTranslator
+from PySide6.QtGui import QColor, QIcon, QPalette
+from PySide6.QtWidgets import QApplication, QProxyStyle, QStyle
+
+
+class TitanDialogStyle(QProxyStyle):
+    """Evita los iconos antiguos en los botones de los diálogos estándar."""
+
+    def styleHint(self, hint, option=None, widget=None, data=None):
+        if hint == QStyle.StyleHint.SH_DialogButtonBox_ButtonsHaveIcons:
+            return 0
+        if option is None:
+            return super().styleHint(hint)
+        return super().styleHint(hint, option, widget, data)
+
+
+def aplicar_tema_dialogos_titan(app: QApplication) -> None:
+    """Paleta de Titan (claro/oscuro), traducción al español y estilo de diálogos."""
+    try:
+        base = app.style()
+        if not isinstance(base, TitanDialogStyle):
+            app.setStyle(TitanDialogStyle(base))
+    except Exception:
+        pass
+    try:
+        if not getattr(app, "_titan_traductores", None):
+            directorio = QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)
+            trs = []
+            for nombre in ("qtbase_es", "qt_es"):
+                ruta = os.path.join(directorio, nombre + ".qm")
+                if os.path.isfile(ruta):
+                    tr = QTranslator(app)
+                    if tr.load(ruta):
+                        app.installTranslator(tr)
+                        trs.append(tr)
+            app._titan_traductores = trs
+    except Exception:
+        pass
+    try:
+        ruta = os.path.join(os.path.expanduser("~"), ".config/qt-shell/theme.json")
+        datos = json.load(open(ruta, encoding="utf-8"))
+    except Exception:
+        datos = {}
+    oscuro = str(datos.get("mode") or "light").lower() == "dark"
+    acento = QColor(str(datos.get("accent") or "#007aff"))
+    if not acento.isValid():
+        acento = QColor("#007aff")
+    luma = 0.2126 * acento.redF() + 0.7152 * acento.greenF() + 0.0722 * acento.blueF()
+    sobre = "#1d1d1f" if luma > 0.62 else "#ffffff"
+    if oscuro:
+        col = {"bg": "#171922", "card": "#222633", "line": "#343a4a", "text": "#f2f5fb",
+               "dim": "#9aa5b8", "sel": "#2c3a52"}
+    else:
+        col = {"bg": "#f3f5fa", "card": "#ffffff", "line": "#dce2ec", "text": "#1d1d1f",
+               "dim": "#6d7582", "sel": "#d8e7ff"}
+    try:
+        pal = app.palette()
+        pal.setColor(QPalette.Window, QColor(col["bg"]))
+        pal.setColor(QPalette.WindowText, QColor(col["text"]))
+        pal.setColor(QPalette.Base, QColor(col["card"]))
+        pal.setColor(QPalette.Text, QColor(col["text"]))
+        pal.setColor(QPalette.Button, QColor(col["card"]))
+        pal.setColor(QPalette.ButtonText, QColor(col["text"]))
+        pal.setColor(QPalette.Highlight, acento)
+        pal.setColor(QPalette.HighlightedText, QColor(sobre))
+        pal.setColor(QPalette.PlaceholderText, QColor(col["dim"]))
+        app.setPalette(pal)
+    except Exception:
+        pass
 
 from . import APP_DESKTOP_ID, APP_ID, APP_NAME, APP_VERSION, icons
 from .context import AppContext
@@ -127,6 +194,7 @@ def main(argv: list[str] | None = None) -> int:
 
     QApplication.setAttribute(Qt.ApplicationAttribute.AA_DontShowIconsInMenus, False)
     app = QApplication(argv)
+    aplicar_tema_dialogos_titan(app)
     app.setApplicationDisplayName(APP_NAME)
     # Nombre de escritorio (para que Wayland asocie la ventana con titan-store.desktop)
     try:

@@ -305,6 +305,8 @@ from PySide6.QtWidgets import QApplication, QWidget
 from PySide6.QtCore import Qt
 import tema_suite
 app = QApplication([])
+tema_suite.aplicar_estilo_dialogos(app)
+assert "TITAN_DIALOGOS" in app.styleSheet()
 w = QWidget()
 barra = tema_suite.preparar_ventana(w, "Prueba")
 assert barra is not None
@@ -429,6 +431,36 @@ def test_system():
         ok("firewalld responde")
     else:
         warn("firewalld no responde", f"rc={rc} {err[:80]}")
+    # Diálogos estándar de Qt con estilo Titan
+    try:
+        from PySide6.QtWidgets import QApplication, QMessageBox  # noqa: F401
+        import titan_common
+        ok("Estilos de diálogos de Titan", "QMessageBox/QFileDialog/QInputDialog")
+    except Exception as exc:
+        fail("Estilos de diálogos de Titan", str(exc))
+    # Tema GTK y portal (diálogos de apps GTK/Flatpak)
+    gtk_css = [os.path.join(HOME, ".config/gtk-3.0/gtk.css"),
+               os.path.join(HOME, ".config/gtk-4.0/gtk.css")]
+    gtk_bin = os.path.join(BIN, "titan-gtk-theme")
+    if os.path.isfile(gtk_bin) and all(os.path.isfile(x) for x in gtk_css):
+        ok("Tema GTK de Titan", "gtk-3.0 y gtk-4.0")
+    else:
+        fail("Tema GTK de Titan", f"bin={os.path.isfile(gtk_bin)} css={[os.path.isfile(x) for x in gtk_css]}")
+    rc, out, err = run(["systemctl", "--user", "is-active", "xdg-desktop-portal.service"], timeout=6)
+    if out.strip() == "active":
+        ok("Portal del escritorio activo")
+    else:
+        warn("Portal del escritorio", out.strip() or err.strip())
+    try:
+        modo = json.load(open(os.path.join(HOME, ".config/qt-shell/theme.json"), encoding="utf-8")).get("mode", "light")
+    except Exception:
+        modo = "light"
+    rc, out, err = run(["gsettings", "get", "org.gnome.desktop.interface", "color-scheme"], timeout=5)
+    esperado = "prefer-dark" if modo == "dark" else "prefer-light"
+    if esperado in out:
+        ok("gsettings color-scheme sincronizado", esperado)
+    else:
+        fail("gsettings color-scheme", out.strip() or err.strip())
     # Diálogo de autenticación propio (PolicyKit) con estilo de Titan
     agente = os.path.join(BIN, "titan-polkit-agent")
     sesion = os.path.join(HOME, ".local/bin/titan-wayfire-session")
