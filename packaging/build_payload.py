@@ -380,7 +380,7 @@ export XDG_SESSION_TYPE=wayland
 export XDG_CURRENT_DESKTOP="labwc:wlroots"
 export QT_QPA_PLATFORM="wayland;xcb" QT_QPA_PLATFORMTHEME=lxqt
 export ELECTRON_OZONE_PLATFORM_HINT=x11 MOZ_ENABLE_WAYLAND=1
-export XCURSOR_THEME="${XCURSOR_THEME:-breeze_cursors}" XCURSOR_SIZE="${XCURSOR_SIZE:-24}"
+export XCURSOR_THEME="${XCURSOR_THEME:-Adwaita}" XCURSOR_SIZE="${XCURSOR_SIZE:-24}"
 
 LAYOUT="$(localectl status 2>/dev/null | sed -n 's/^ *X11 Layout: *//p')"
 VARIANT="$(localectl status 2>/dev/null | sed -n 's/^ *X11 Variant: *//p')"
@@ -405,13 +405,15 @@ export QT_QPA_PLATFORMTHEME="lxqt"
 export ELECTRON_OZONE_PLATFORM_HINT="x11"
 export MOZ_ENABLE_WAYLAND=1
 export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
-export XCURSOR_THEME="${XCURSOR_THEME:-breeze_cursors}"
+export XCURSOR_THEME="${XCURSOR_THEME:-Adwaita}"
 export XCURSOR_SIZE="${XCURSOR_SIZE:-24}"
 export WAYFIRE_PLUGIN_PATH="/usr/lib64/titan/wayfire${WAYFIRE_PLUGIN_PATH:+:$WAYFIRE_PLUGIN_PATH}"
 export WAYFIRE_PLUGIN_XML_PATH="/usr/share/titan/wayfire/metadata${WAYFIRE_PLUGIN_XML_PATH:+:$WAYFIRE_PLUGIN_XML_PATH}"
 
 dbus-update-activation-environment --systemd WAYLAND_DISPLAY DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE QT_QPA_PLATFORMTHEME QT_QPA_PLATFORM XDG_RUNTIME_DIR >/dev/null 2>&1
-systemctl --user start graphical-session.target >/dev/null 2>&1 || true
+# graphical-session.target no admite arranque manual (RefuseManualStart): se activa
+# a través de titan-session.target (BindsTo=). Sin esto los portales no arrancan.
+systemctl --user start titan-session.target >/dev/null 2>&1 || true
 systemctl --user start xdg-desktop-portal.service xdg-desktop-portal-gtk.service xdg-desktop-portal-wlr.service >/dev/null 2>&1 || true
 
 # Shell de Titan (fondo, widget, lanzador, hot corner, notificaciones...)
@@ -426,6 +428,14 @@ swayidle -w timeout 600 "$LOCK" timeout 610 'wlopm --off "*"' resume 'wlopm --on
 exit 0
 ''', 0o755)
 
+write("usr/lib/systemd/user/titan-session.target", """[Unit]
+Description=Sesión gráfica Titan (Wayfire)
+Documentation=man:systemd.special(7)
+BindsTo=graphical-session.target
+Wants=graphical-session-pre.target
+After=graphical-session-pre.target
+""")
+
 write("usr/bin/titan-session", r'''#!/bin/sh
 # Sesión Titan: Wayfire + Quickshell
 export PATH="/usr/bin:/usr/local/bin:$PATH"
@@ -436,7 +446,7 @@ export QT_QPA_PLATFORMTHEME="lxqt"
 export ELECTRON_OZONE_PLATFORM_HINT="x11"
 export MOZ_ENABLE_WAYLAND=1
 export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
-export XCURSOR_THEME="${XCURSOR_THEME:-breeze_cursors}"
+export XCURSOR_THEME="${XCURSOR_THEME:-Adwaita}"
 export XCURSOR_SIZE="${XCURSOR_SIZE:-24}"
 export WAYFIRE_PLUGIN_PATH="/usr/lib64/titan/wayfire${WAYFIRE_PLUGIN_PATH:+:$WAYFIRE_PLUGIN_PATH}"
 export WAYFIRE_PLUGIN_XML_PATH="/usr/share/titan/wayfire/metadata${WAYFIRE_PLUGIN_XML_PATH:+:$WAYFIRE_PLUGIN_XML_PATH}"
@@ -520,15 +530,21 @@ if os.path.isdir(_origen_img):
                 except OSError:
                     pass
 
-# Fondos NASA
-fondos = os.path.join(HOME, "Imágenes", "Fondos")
-ensure(fondos)
-link = os.path.join(fondos, "nasa")
-if not os.path.lexists(link) and os.path.isdir("/usr/share/titan/backgrounds/nasa"):
-    try:
-        os.symlink("/usr/share/titan/backgrounds/nasa", link)
-    except OSError:
-        pass
+# Fondos NASA: ya no se enlazan en ~/Imágenes (los fondos están en ~/Imágenes/Fondos).
+# Se quitan los enlaces antiguos que apuntan a la colección del sistema y la carpeta
+# «fondos» de versiones anteriores si queda vacía. Nunca se borran archivos del usuario.
+_nasa_sys = "/usr/share/titan/backgrounds/nasa"
+for _sub in ("fondos", "Fondos"):
+    _link = os.path.join(HOME, "Imágenes", _sub, "nasa")
+    if os.path.islink(_link) and os.path.realpath(_link) == os.path.realpath(_nasa_sys):
+        try:
+            os.unlink(_link)
+        except OSError:
+            pass
+try:
+    os.rmdir(os.path.join(HOME, "Imágenes", "fondos"))   # solo si está vacía
+except OSError:
+    pass
 
 # Configuración de Qt/LXQt y Wayfire por defecto
 lxqt = os.path.join(CFG, "lxqt", "lxqt.conf")
@@ -554,9 +570,13 @@ try:
         data = json.load(fh)
     wp = data.get("wallpaper", "")
     if wp and not os.path.exists(wp):
-        fallback = os.path.join(HOME, "Imágenes/fondos/nasa/nasa_GSFC_20171208_Archive_e000357.jpg")
-        alt = "/usr/share/titan/backgrounds/nasa/nasa_GSFC_20171208_Archive_e000357.jpg"
-        data["wallpaper"] = fallback if os.path.exists(fallback) else alt
+        _def = "Fondos/76fb13ee-d584-4984-8219-82da4b4fbeb4.png"
+        for cand in (os.path.join(HOME, "Imágenes", _def),
+                     os.path.join("/usr/share/titan/backgrounds/imagenes", _def),
+                     "/usr/share/titan/backgrounds/nasa/nasa_GSFC_20171208_Archive_e000357.jpg"):
+            if os.path.exists(cand):
+                data["wallpaper"] = cand
+                break
         tmp = theme_path + ".tmp"
         with open(tmp, "w", encoding="utf-8") as fh:
             json.dump(data, fh, indent=2, ensure_ascii=False)

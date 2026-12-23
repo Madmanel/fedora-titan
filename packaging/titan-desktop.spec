@@ -16,6 +16,7 @@ Requires:       python3-psutil
 Requires:       papirus-icon-theme
 Requires:       adwaita-sans-fonts
 Requires:       adwaita-mono-fonts
+Requires:       adwaita-cursor-theme
 Requires:       grim
 Requires:       slurp
 Requires:       wl-clipboard

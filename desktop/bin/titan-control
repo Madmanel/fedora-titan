@@ -636,6 +636,7 @@ WIDGET_DEFAULTS = {
     "time_format": "HH:mm", "date_format": "dddd, d MMMM",
     "time_size": 32, "date_size": 17, "metric_size": 11, "value_size": 12,
     "bar_height": 10, "spacing": 15,
+    "background": True, "background_opacity": 55,
     "metrics": WIDGET_DEFAULT_METRICS, "colors": WIDGET_DEFAULT_COLORS,
 }
 
@@ -648,12 +649,12 @@ def load_widget_config():
         with open(WIDGET_JSON, encoding="utf-8") as fh:
             d = json.load(fh)
         if isinstance(d, dict):
-            for k in ("enabled", "show_time", "show_date", "show_title"):
+            for k in ("enabled", "show_time", "show_date", "show_title", "background"):
                 if k in d:
                     cfg[k] = as_bool(d[k], cfg[k])
             for k, lo, hi in (("width", 180, 420), ("time_size", 14, 72), ("date_size", 9, 40),
                               ("metric_size", 8, 24), ("value_size", 8, 24), ("bar_height", 4, 24),
-                              ("spacing", 4, 50)):
+                              ("spacing", 4, 50), ("background_opacity", 0, 100)):
                 if k in d:
                     try:
                         cfg[k] = max(lo, min(hi, int(d[k])))
@@ -1857,6 +1858,16 @@ class AppearanceWindow(QMainWindow):
         self.spin_widget_width.setValue(int(cfg.get("width", 252)))
         self.spin_widget_width.setSuffix(" px")
         form.addRow("Ancho:", self.spin_widget_width)
+        self.chk_widget_bg = QCheckBox("Fondo translúcido (mejor lectura sobre fondos claros)")
+        self.chk_widget_bg.setChecked(bool(cfg.get("background", True)))
+        form.addRow("", self.chk_widget_bg)
+        self.spin_widget_bg_opacity = QSpinBox()
+        self.spin_widget_bg_opacity.setRange(0, 100)
+        self.spin_widget_bg_opacity.setValue(int(cfg.get("background_opacity", 55)))
+        self.spin_widget_bg_opacity.setSuffix(" %")
+        self.spin_widget_bg_opacity.setEnabled(self.chk_widget_bg.isChecked())
+        self.chk_widget_bg.toggled.connect(self.spin_widget_bg_opacity.setEnabled)
+        form.addRow("Opacidad del fondo:", self.spin_widget_bg_opacity)
         lay.addWidget(box)
 
         box2 = QGroupBox("Reloj y fecha")
@@ -3243,6 +3254,8 @@ class AppearanceWindow(QMainWindow):
         widget_cfg = {
             "enabled": bool(self.chk_widget_enabled.isChecked()),
             "width": int(self.spin_widget_width.value()),
+            "background": bool(self.chk_widget_bg.isChecked()),
+            "background_opacity": int(self.spin_widget_bg_opacity.value()),
             "show_time": bool(self.chk_widget_time.isChecked()),
             "show_date": bool(self.chk_widget_date.isChecked()),
             "show_title": bool(self.chk_widget_title.isChecked()),

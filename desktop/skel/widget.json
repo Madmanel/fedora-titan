@@ -33,5 +33,7 @@
     "value": "#ffffff",
     "date": "#ffffff",
     "clock": "#ffffff"
-  }
+  },
+  "background": true,
+  "background_opacity": 55
 }

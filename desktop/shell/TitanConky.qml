@@ -9,8 +9,15 @@ PanelWindow {
     id: win
     anchors { top: true; right: true }
     margins { top: Theme.topInset + 12; right: 26 }
-    implicitWidth: intVal("width", 252)
-    implicitHeight: body.implicitHeight
+    // Fondo translúcido para que el texto se lea sobre cualquier fondo de pantalla
+    // (widget.json: "background": false lo quita, "background_opacity": 0-100)
+    readonly property bool hasBg: val("background", true) !== false
+    readonly property int pad: hasBg ? 18 : 0
+    // ¿Texto claro? (según el color de la hora) → fondo oscuro; si no, fondo claro
+    readonly property color ink: col("clock", "#ffffff")
+    readonly property bool lightInk: (0.2126 * ink.r + 0.7152 * ink.g + 0.0722 * ink.b) > 0.5
+    implicitWidth: intVal("width", 252) + 2 * pad
+    implicitHeight: body.implicitHeight + 2 * pad
     visible: val("enabled", true) !== false
     color: "transparent"
     exclusionMode: ExclusionMode.Ignore
@@ -178,7 +185,7 @@ PanelWindow {
             width: parent.width
             height: metric.barHeight
             radius: height / 2
-            color: Qt.rgba(1, 1, 1, 0.13)
+            color: win.lightInk ? Qt.rgba(1, 1, 1, 0.13) : Qt.rgba(0, 0, 0, 0.10)
             Rectangle {
                 width: parent.width * Math.max(0, Math.min(1, (metric.value || 0) / 100.0))
                 height: parent.height
@@ -188,9 +195,21 @@ PanelWindow {
         }
     }
 
+    Rectangle {
+        anchors.fill: parent
+        visible: win.hasBg
+        radius: 20
+        readonly property real alpha: Math.max(0, Math.min(100, win.intVal("background_opacity", 55))) / 100
+        color: win.lightInk ? Qt.rgba(0.07, 0.08, 0.10, alpha) : Qt.rgba(0.98, 0.98, 0.99, alpha)
+        border.color: win.lightInk ? Qt.rgba(1, 1, 1, 0.10) : Qt.rgba(0, 0, 0, 0.08)
+        border.width: 1
+    }
+
     Column {
         id: body
-        width: parent.width
+        x: win.pad
+        y: win.pad
+        width: parent.width - 2 * win.pad
         spacing: win.intVal("spacing", 15)
 
         Item {
