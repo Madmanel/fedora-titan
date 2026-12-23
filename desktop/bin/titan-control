@@ -1361,11 +1361,16 @@ class AppearanceWindow(QMainWindow):
             return
         exe = path
         if not os.path.exists(exe):
-            found = shutil.which(exe)
-            if found:
-                exe = found
+            base = os.path.basename(exe)
+            cand = os.path.join("/usr/bin", base)
+            if os.path.exists(cand):
+                exe = cand
             else:
-                return
+                found = shutil.which(base)
+                if found:
+                    exe = found
+                else:
+                    return
         try:
             subprocess.Popen([exe] + list(args or []), start_new_session=True,
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

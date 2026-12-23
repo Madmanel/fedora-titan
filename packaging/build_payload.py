@@ -79,7 +79,7 @@ ensure_dir(P)
 # 1. Aplicaciones Python y Qt -> /usr/bin
 for name in ("titan-archive", "titan-calculator", "titan-control", "titan-files",
              "titan-images", "titan-monitor", "titan-notes", "titan-pdf",
-             "titan-screenshot", "titan-stats", "titan-terminal", "titan-volume",
+             "titan-screenshot", "titan-stats", "titan-terminal", "titan-volume", "titan-bluetooth",
              "titan-app-remove", "qt-firewall", "qt-net-tray", "qt-webapp"):
     copy_file(os.path.join(QTD, "bin", name), f"usr/bin/{name}", 0o755)
 copy_file(os.path.join(QTD, "bin", "titan_common.py"), f"{PY_SITE}/titan_common.py", 0o644)
@@ -93,6 +93,7 @@ replace(tc, [
     ('os.path.join(HOME, ".local/share/qt-desktop/bin/titan-calculator")', '"titan-calculator"'),
     ('os.path.join(HOME, ".local/share/qt-desktop/bin/titan-notes")', '"titan-notes"'),
     ('os.path.join(HOME, ".local/bin/lxstore")', '"lxstore"'),
+    ('os.path.join(HOME, ".local/share/qt-desktop/bin/titan-bluetooth")', '"titan-bluetooth"'),
     ('wrapper = os.path.join(HOME, ".local/bin/qt-shell-labwc")', 'wrapper = "/usr/bin/qt-shell-labwc"'),
 ])
 
@@ -198,6 +199,7 @@ for f in os.listdir(ICONS):
 
 EXECS = {
     "titan-archive.desktop": "/usr/bin/titan-archive %U",
+    "titan-bluetooth.desktop": "/usr/bin/titan-bluetooth",
     "titan-calculator.desktop": "/usr/bin/titan-calculator",
     "titan-control.desktop": "/usr/bin/titan-control",
     "titan-files.desktop": "/usr/bin/titan-files %U",
