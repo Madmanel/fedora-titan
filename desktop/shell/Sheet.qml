@@ -11,19 +11,20 @@ PanelWindow {
     property int cardHeight: 400
     property bool centered: true
     property bool overLauncher: false
-    // fromCorner: la tarjeta sale de la esquina izquierda (donde está el botón/esquina del menú)
-    property bool fromCorner: false
-    readonly property int edge: 14
-    readonly property int launcherW: Math.min(880, win.width - 2 * edge)
+    // peek (0-1): la tarjeta asoma mientras se arrastra la línea superior (PullHandle) sin estar abierta
+    property real peek: 0
+    property bool dragging: false
+    readonly property int edge: 22
+    readonly property int launcherW: Math.min(960, win.width - 2 * edge)
     readonly property int launcherH: Math.min(640, win.height - Theme.topInset - 2 * edge)
-    readonly property real launcherX: edge
+    readonly property real launcherX: Math.round((win.width - launcherW) / 2)
     readonly property real launcherY: Theme.panelBottom
         ? win.height - launcherH - Theme.topInset - edge
         : Theme.topInset + edge
     default property alias content: inner.data
     signal opened()
 
-    visible: open || card.opacity > 0
+    visible: open || card.opacity > 0 || peek > 0
     color: "transparent"
     anchors { top: true; bottom: true; left: true; right: true }
     exclusionMode: ExclusionMode.Ignore
@@ -54,27 +55,29 @@ PanelWindow {
         height: Math.min(win.cardHeight, win.height - Theme.topInset - 24)
         x: win.overLauncher
            ? Math.max(12, Math.min(win.width - width - 12, win.launcherX + win.launcherW - width - 14))
-           : win.fromCorner ? win.launcherX
            : (win.centered ? Math.round((win.width - width) / 2) : win.width - width - 10)
         y: win.overLauncher
            ? Math.max(Theme.topInset + 8, win.launcherY + win.launcherH - height - 74)
-           : win.fromCorner ? win.launcherY
            : (Theme.panelBottom
               ? win.height - height - Theme.topInset - (win.centered ? 22 : 8)
               : Theme.topInset + (win.centered ? 22 : 8))
         radius: Theme.radius
         color: Theme.card
         border.color: Theme.line
-        opacity: win.open ? 1 : 0
-        scale: win.open ? 1 : (win.fromCorner ? 0.92 : 0.97)
+        opacity: win.open ? 1 : win.peek
+        scale: win.open ? 1 : 0.94 + 0.06 * win.peek
+        // al desplegar arrastrando, la tarjeta baja desde arriba siguiendo al ratón
+        transform: Translate {
+            y: win.open ? 0 : -60 * (1 - win.peek)
+            Behavior on y { enabled: !win.dragging; NumberAnimation { duration: Theme.fast; easing.type: Easing.OutCubic } }
+        }
         transformOrigin: win.overLauncher ? Item.BottomRight
-                         : win.fromCorner ? (Theme.panelBottom ? Item.BottomLeft : Item.TopLeft)
                          : (win.centered
                             ? (Theme.panelBottom ? Item.Bottom : Item.Top)
                             : (Theme.panelBottom ? Item.BottomRight : Item.TopRight))
         Behavior on height { enabled: win.open; NumberAnimation { duration: Theme.fast; easing.type: Easing.OutCubic } }
-        Behavior on opacity { NumberAnimation { duration: Theme.fast; easing.type: Easing.OutCubic } }
-        Behavior on scale { NumberAnimation { duration: Theme.fast; easing.type: Easing.OutCubic } }
+        Behavior on opacity { enabled: !win.dragging; NumberAnimation { duration: Theme.fast; easing.type: Easing.OutCubic } }
+        Behavior on scale { enabled: !win.dragging; NumberAnimation { duration: Theme.fast; easing.type: Easing.OutCubic } }
         MouseArea { anchors.fill: parent }
         FocusScope {
             id: inner

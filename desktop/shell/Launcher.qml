@@ -5,14 +5,14 @@ import Quickshell.Wayland
 import Quickshell.Widgets
 import Quickshell.Services.UPower
 
-// Menú de aplicaciones: sale de la esquina superior izquierda (tecla Super, esquina activa o
-// botón de la barra). Buscador arriba, categorías a la izquierda, aplicaciones en cuadrícula y,
-// abajo, el usuario, las ventanas abiertas y los accesos de red, sonido, ajustes y apagado.
+// Menú de aplicaciones, centrado arriba. Se abre con la tecla Super, la esquina activa, el botón de
+// la barra o arrastrando hacia abajo la línea de la parte superior de la pantalla (PullHandle).
+// Buscador, categorías en una fila, aplicaciones en cuadrícula y, abajo, el usuario, las ventanas
+// abiertas y los accesos de red, sonido, ajustes y apagado.
 Sheet {
     id: root
     signal quickRequested()
     signal powerRequested()
-    fromCorner: true
     cardWidth: launcherW
     cardHeight: launcherH
 
@@ -34,6 +34,7 @@ Sheet {
         search.text = ""
         category = Apps.pinnedApps.length ? "Favoritos" : "Todas"
         grid.currentIndex = 0
+        cats.positionViewAtBeginning()
         search.forceActiveFocus()
     }
     onResultsChanged: { grid.currentIndex = 0; grid.positionViewAtBeginning() }
@@ -58,7 +59,10 @@ Sheet {
     }
     function moveCategory(step) {
         var i = tabs.indexOf(category)
-        category = tabs[Math.max(0, Math.min(tabs.length - 1, (i < 0 ? 0 : i) + step))]
+        i = Math.max(0, Math.min(tabs.length - 1, (i < 0 ? 0 : i) + step))
+        search.text = ""
+        category = tabs[i]
+        cats.positionViewAtIndex(i, ListView.Contain)
     }
 
     // ------------------------------------------------------------------ buscador
@@ -88,57 +92,111 @@ Sheet {
         Glyph { name: "system-search-symbolic"; tint: Theme.dim; implicitSize: 18; x: 15; anchors.verticalCenter: parent.verticalCenter }
     }
 
-    // ------------------------------------------------------------------ categorías
-    ListView {
-        id: cats
-        anchors { top: search.bottom; topMargin: 14; left: parent.left; bottom: footer.top; bottomMargin: 12 }
-        width: 196
-        clip: true
-        spacing: 2
-        boundsBehavior: Flickable.StopAtBounds
-        model: root.tabs
-        delegate: Rectangle {
-            id: catRow
-            required property string modelData
-            readonly property bool on: !root.searching && root.category === modelData
-            width: cats.width
-            height: 38
-            radius: 10
-            color: on ? Theme.selected : (catMouse.containsMouse ? Theme.hover : "transparent")
-            Behavior on color { ColorAnimation { duration: 110 } }
-            Glyph {
-                x: 12
-                anchors.verticalCenter: parent.verticalCenter
-                name: root.catIcon(catRow.modelData)
-                implicitSize: 17
-                tint: catRow.on ? Theme.accent : Theme.dim
+    // ------------------------------------------------------------------ categorías (fila)
+    component ArrowBtn: Rectangle {
+        property alias icon: g.name
+        signal clicked()
+        width: 30; height: 30; radius: 15
+        color: am.containsMouse ? Theme.hover : Theme.card
+        border.width: 1
+        border.color: Theme.line
+        Glyph { id: g; anchors.centerIn: parent; implicitSize: 14; tint: Theme.dim }
+        MouseArea { id: am; anchors.fill: parent; hoverEnabled: true; onClicked: parent.clicked() }
+    }
+    Item {
+        id: catsBox
+        anchors { top: search.bottom; topMargin: 14; left: parent.left; right: parent.right }
+        height: 36
+        ListView {
+            id: cats
+            anchors.fill: parent
+            orientation: ListView.Horizontal
+            spacing: 6
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
+            model: root.tabs
+            highlightFollowsCurrentItem: false
+            // la rueda del ratón mueve la fila de lado
+            WheelHandler {
+                onWheel: e => {
+                    var d = (e.angleDelta.y !== 0 ? e.angleDelta.y : e.angleDelta.x)
+                    cats.contentX = Math.max(0, Math.min(cats.contentWidth - cats.width, cats.contentX - d))
+                }
             }
-            Txt {
-                anchors { left: parent.left; leftMargin: 40; right: parent.right; rightMargin: 8; verticalCenter: parent.verticalCenter }
-                text: catRow.modelData
-                font.pixelSize: 14
-                font.weight: catRow.on ? Font.DemiBold : Font.Normal
-                color: catRow.on ? Theme.cardText : Qt.rgba(Theme.cardText.r, Theme.cardText.g, Theme.cardText.b, 0.82)
-            }
-            MouseArea {
-                id: catMouse
-                anchors.fill: parent
-                hoverEnabled: true
-                onClicked: { search.text = ""; root.category = catRow.modelData; search.forceActiveFocus() }
+            delegate: Rectangle {
+                id: chip
+                required property string modelData
+                readonly property bool on: !root.searching && root.category === modelData
+                width: chipRow.implicitWidth + 28
+                height: cats.height
+                radius: height / 2
+                color: on ? Theme.accent : (chipMouse.containsMouse ? Theme.hover : "transparent")
+                border.width: on ? 0 : 1
+                border.color: Theme.line
+                Behavior on color { ColorAnimation { duration: 110 } }
+                Row {
+                    id: chipRow
+                    anchors.centerIn: parent
+                    spacing: 7
+                    Glyph {
+                        anchors.verticalCenter: parent.verticalCenter
+                        name: root.catIcon(chip.modelData)
+                        implicitSize: 15
+                        tint: chip.on ? "#ffffff" : Theme.dim
+                    }
+                    Txt {
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: chip.modelData
+                        font.pixelSize: 13
+                        font.weight: chip.on ? Font.DemiBold : Font.Normal
+                        color: chip.on ? "#ffffff" : Theme.cardText
+                    }
+                }
+                MouseArea {
+                    id: chipMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    onClicked: { search.text = ""; root.category = chip.modelData; search.forceActiveFocus() }
+                }
             }
         }
-    }
-    Rectangle {
-        id: sep
-        anchors { top: cats.top; bottom: cats.bottom; left: cats.right; leftMargin: 12 }
-        width: 1
-        color: Theme.line
+        // Difuminado y flechas cuando la fila no cabe
+        Rectangle {
+            visible: !cats.atXBeginning
+            anchors { left: parent.left; top: parent.top; bottom: parent.bottom }
+            width: 56
+            gradient: Gradient {
+                orientation: Gradient.Horizontal
+                GradientStop { position: 0.45; color: Theme.card }
+                GradientStop { position: 1.0; color: Qt.rgba(Theme.card.r, Theme.card.g, Theme.card.b, 0) }
+            }
+            ArrowBtn {
+                anchors { left: parent.left; verticalCenter: parent.verticalCenter }
+                icon: "go-previous-symbolic"
+                onClicked: cats.contentX = Math.max(0, cats.contentX - cats.width * 0.6)
+            }
+        }
+        Rectangle {
+            visible: !cats.atXEnd && cats.contentWidth > cats.width
+            anchors { right: parent.right; top: parent.top; bottom: parent.bottom }
+            width: 56
+            gradient: Gradient {
+                orientation: Gradient.Horizontal
+                GradientStop { position: 0.0; color: Qt.rgba(Theme.card.r, Theme.card.g, Theme.card.b, 0) }
+                GradientStop { position: 0.55; color: Theme.card }
+            }
+            ArrowBtn {
+                anchors { right: parent.right; verticalCenter: parent.verticalCenter }
+                icon: "go-next-symbolic"
+                onClicked: cats.contentX = Math.min(cats.contentWidth - cats.width, cats.contentX + cats.width * 0.6)
+            }
+        }
     }
 
     // ------------------------------------------------------------------ aplicaciones
     Item {
         id: pane
-        anchors { top: cats.top; bottom: cats.bottom; left: sep.right; leftMargin: 14; right: parent.right }
+        anchors { top: catsBox.bottom; topMargin: 16; bottom: footer.top; bottomMargin: 12; left: parent.left; leftMargin: 4; right: parent.right; rightMargin: 4 }
 
         Row {
             id: paneHead
@@ -164,7 +222,7 @@ Sheet {
             anchors { top: paneHead.bottom; topMargin: 8; left: parent.left; right: parent.right; bottom: parent.bottom }
             clip: true
             model: root.results
-            cellWidth: Math.floor(grid.width / 5)
+            cellWidth: Math.floor(grid.width / 6)
             cellHeight: 118
             boundsBehavior: Flickable.StopAtBounds
             highlightMoveDuration: 80
@@ -175,7 +233,7 @@ Sheet {
             Keys.onTabPressed: event => { root.moveCategory(1); event.accepted = true }
             Keys.onBacktabPressed: event => { root.moveCategory(-1); event.accepted = true }
             Keys.onUpPressed: event => {
-                if (grid.currentIndex < 5) search.forceActiveFocus()
+                if (grid.currentIndex < 6) search.forceActiveFocus()
                 else grid.moveCurrentIndexUp()
                 event.accepted = true
             }

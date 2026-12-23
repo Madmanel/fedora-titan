@@ -42,6 +42,15 @@ ShellRoot {
         visible: !Theme.barVisible
         onHovered: root.openLauncherFromCorner(hotCorner.screen)
     }
+    Variants {   // línea superior: arrastrar hacia abajo despliega el menú de aplicaciones
+        model: Quickshell.screens
+        PullHandle {
+            required property var modelData
+            screen: modelData
+            target: launcher
+            onPullOpen: root.openLauncherFromCorner(modelData)
+        }
+    }
     TitanConky { id: titanConky; onBellClicked: root.only(notifMenu) }
     Launcher {
         id: launcher
