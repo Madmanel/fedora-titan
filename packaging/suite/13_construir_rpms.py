@@ -1,0 +1,106 @@
+#!/usr/bin/python3
+import os, subprocess, shutil, sys
+STAGE = "/tmp/opencode/titan-suite-stage"
+SPECS = "/tmp/opencode/titan-suite-specs"
+RPMS = "/tmp/opencode/titan-suite-rpms"
+for d in (SPECS, RPMS):
+    os.makedirs(d, exist_ok=True)
+for f in os.listdir(RPMS):
+    fp = os.path.join(RPMS, f)
+    shutil.rmtree(fp) if os.path.isdir(fp) else os.remove(fp)
+
+APPS = [
+    ("music", "Music", "Music", "python3-pyside6"),
+    ("radio", "Radio", "Radio", "python3-pyside6"),
+    ("podcast", "Podcast", "Podcast", "python3-pyside6"),
+    ("tube", "Tube", "Tube", "python3-pyside6, yt-dlp"),
+    ("agenda", "Agenda", "Agenda", "python3-pyside6, python3-cryptography, python3-keyring"),
+    ("visor-imagenes", "Visor de imágenes", "Fotos", "python3-pyside6"),
+    ("mail", "Mail", "Mail", "python3-pyside6, python3-cryptography, python3-keyring"),
+    ("chat", "Chat", "Chat", "python3-pyside6"),
+    ("git", "Git", "Git", "python3-pyside6, python3-cryptography, python3-keyring, git"),
+    ("torrent", "Torrent", "Torrent", "python3-pyside6, rb_libtorrent-python3"),
+    ("visorstl", "Visor STL", "VisorSTL", "python3-pyside6"),
+    ("connorai", "ConnorAi", "ConnorAi", "python3-pyside6, python3-tkinter"),
+    ("python", "Python", "Python", "python3-pyside6, python3-jedi, python3-autopep8, python3-pyflakes"),
+    ("medianas", "MediaNAS", "MediaNAS", "mpv-libs"),
+    ("pdfparade", "PdfParade", "PdfParade", ""),
+    ("taskora", "Taskora", "Taskora", ""),
+]
+HEAD = '''%global debug_package %{nil}
+%global __os_install_post %{nil}
+'''
+
+def build(name, version, release, summary, desc, files_spec, install_cmds, requires=(), extra=""):
+    spec = f'''{HEAD}Name:           {name}
+Version:        {version}
+Release:        {release}
+Summary:        {summary}
+License:        MIT
+BuildArch:      x86_64
+{extra}
+{chr(10).join("Requires:       " + r.strip() for r in requires if r.strip())}
+
+%description
+{desc}
+
+%install
+rm -rf %{{buildroot}}
+mkdir -p %{{buildroot}}
+{install_cmds}
+
+%files
+{files_spec}
+
+%post
+update-desktop-database -q /usr/share/applications 2>/dev/null || :
+gtk-update-icon-cache -q -t -f /usr/share/icons/hicolor 2>/dev/null || :
+
+%postun
+update-desktop-database -q /usr/share/applications 2>/dev/null || :
+gtk-update-icon-cache -q -t -f /usr/share/icons/hicolor 2>/dev/null || :
+'''
+    sp = os.path.join(SPECS, f"{name}.spec")
+    open(sp, "w").write(spec)
+    r = subprocess.run(["rpmbuild", "-bb", "--define", f"_rpmdir {RPMS}", "--define", "dist .fc45", sp],
+                       capture_output=True, text=True)
+    if r.returncode != 0:
+        print("ERROR build", name); print(r.stderr[-1200:]); sys.exit(1)
+    print("OK", name)
+
+build("titan-suite-common", "1.0", "1", "Módulos comunes de las aplicaciones de la suite",
+      "Temas, decoración y utilidades compartidas por las aplicaciones de la suite.",
+      "%{_datadir}/titan/suite/Sistema/Python/comun",
+      "mkdir -p %{buildroot}/usr/share/titan/suite/Sistema/Python\n"
+      "cp -a /tmp/opencode/titan-suite-stage/usr/share/titan/suite/Sistema/Python/comun %{buildroot}/usr/share/titan/suite/Sistema/Python/",
+      requires=("python3",))
+
+for slug, name, src, req in APPS:
+    reqs = ["titan-suite-common"] + ([r.strip() for r in req.split(",") if r.strip()] if req else [])
+    files = [f"%{{_datadir}}/titan/suite/Sistema/Apps/{src}", f"%{{_libexecdir}}/{slug}",
+             f"%{{_datadir}}/applications/{slug}.desktop"]
+    if slug == "pdfparade":
+        files.append("%{_datadir}/applications/PdfParade.desktop")
+    for base in ("/usr/share/icons/hicolor/scalable/apps", "/usr/share/icons/hicolor/256x256/apps"):
+        d = os.path.join(STAGE, base.lstrip("/"))
+        for f in os.listdir(d) if os.path.isdir(d) else []:
+            if f.startswith(f"{slug}."):
+                files.append(f"%{{_datadir}}/icons/hicolor/{base.split('/hicolor/',1)[1]}/{f}")
+    install = ("mkdir -p %{buildroot}/usr/share/titan/suite/Sistema/Apps %{buildroot}/usr/libexec "
+               "%{buildroot}/usr/share/applications %{buildroot}/usr/share/icons/hicolor/scalable/apps "
+               "%{buildroot}/usr/share/icons/hicolor/256x256/apps\n"
+               f"cp -a /tmp/opencode/titan-suite-stage/usr/share/titan/suite/Sistema/Apps/{src} %{{buildroot}}/usr/share/titan/suite/Sistema/Apps/\n"
+               f"install -m 755 /tmp/opencode/titan-suite-stage/usr/libexec/{slug} %{{buildroot}}/usr/libexec/\n"
+               f"install -m 644 /tmp/opencode/titan-suite-stage/usr/share/applications/{slug}.desktop %{{buildroot}}/usr/share/applications/\n")
+    if slug == "pdfparade":
+        install += "install -m 644 /tmp/opencode/titan-suite-stage/usr/share/applications/PdfParade.desktop %{buildroot}/usr/share/applications/\n"
+    for base in ("/usr/share/icons/hicolor/scalable/apps", "/usr/share/icons/hicolor/256x256/apps"):
+        d = os.path.join(STAGE, base.lstrip("/"))
+        for f in os.listdir(d) if os.path.isdir(d) else []:
+            if f.startswith(f"{slug}."):
+                install += f"install -m 644 {d}/{f} %{{buildroot}}/usr/share/icons/hicolor/{base.split('/hicolor/',1)[1]}/\n"
+    pkg = "titan-suite-fotos" if slug == "visor-imagenes" else f"titan-suite-{slug}"
+    build(pkg, "1.0", "1", f"{name}",
+          f"{name} — aplicación de la suite adaptada al escritorio (decoración y tema claro/oscuro).",
+          "\n".join(files), install, requires=reqs)
+print("TODOS LOS RPM CONSTRUIDOS")

@@ -121,8 +121,12 @@ def test_menu_and_desktop():
             apps[a] = cat.get("name")
     expected_visible = ["titan-files", "titan-terminal", "titan-store", "titan-control",
                         "qt-net", "titan-bluetooth", "qt-firewall", "titan-monitor",
-                        "titan-images", "titan-pdf", "titan-calculator", "titan-notes",
-                        "titan-screenshot"]
+                        "visor-imagenes", "titan-pdf", "titan-calculator", "titan-notes",
+                        "titan-screenshot",
+                        "music", "radio", "podcast", "tube",
+                        "agenda", "mail", "chat",
+                        "git", "torrent", "visorstl", "connorai",
+                        "python", "medianas", "pdfparade", "taskora"]
     for a in expected_visible:
         if a in apps and a not in hidden:
             ok(f"Menú incluye {a}", apps[a])
@@ -153,11 +157,11 @@ def test_menu_and_desktop():
     ok("Entradas .desktop con Exec válido", f"{checked} entradas")
 
 
-def smoke_app(label, cmd, seconds=2.0, allow_exit=False):
+def smoke_app(label, cmd, seconds=2.0, allow_exit=False, env=None):
     proc = None
     try:
         proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                text=True, env=ENV, start_new_session=True)
+                                text=True, env=env or ENV, start_new_session=True)
         deadline = time.time() + seconds
         while time.time() < deadline and proc.poll() is None:
             time.sleep(0.05)
@@ -196,7 +200,6 @@ def test_app_smoke():
     apps = [
         ("Calculadora", "titan-calculator"),
         ("Bloc de notas", "titan-notes"),
-        ("Visor de imágenes", "titan-images"),
         ("Visor de PDF", "titan-pdf"),
         ("Monitor de procesos", "titan-monitor"),
         ("Terminal", "titan-terminal"),
@@ -219,6 +222,124 @@ def test_app_smoke():
         smoke_app(label, cmd, seconds=1.8)
     if os.path.exists(LSTORE_BIN):
         smoke_app("Tienda", [LSTORE_BIN], seconds=2.5)
+
+
+SUITE_ROOT = "/usr/share/titan/suite/Sistema"
+SUITE_COMUN = os.path.join(SUITE_ROOT, "Python/comun")
+SUITE_APPS = [
+    ("music", "Music", "python"), ("radio", "Radio", "python"), ("podcast", "Podcast", "python"),
+    ("tube", "Tube", "python"), ("agenda", "Agenda", "python"), ("visor-imagenes", "Visor de imágenes", "python"),
+    ("mail", "Mail", "python"), ("chat", "Chat", "python"), ("git", "Git", "python"),
+    ("torrent", "Torrent", "python"), ("visorstl", "VisorSTL", "python"),
+    ("connorai", "ConnorAi", "python"), ("python", "Python", "python"),
+    ("medianas", "MediaNAS", "bin"), ("pdfparade", "PdfParade", "bin"), ("taskora", "Taskora", "bin"),
+]
+
+
+def test_suite_apps():
+    section("4b. Apps SuiteKey adaptadas a Titan (RPM)")
+    # paquetes instalados
+    rc, out, err = run(["rpm", "-qa", "titan-suite-*"], timeout=10)
+    instalados = sorted(x for x in out.split() if x.startswith("titan-suite-"))
+    if rc == 0 and len(instalados) == 17:
+        ok("RPM de la suite instalados", f"{len(instalados)} paquetes")
+    else:
+        fail("RPM de la suite instalados", f"{len(instalados)}: {out[:120]}")
+    faltan = []
+    for slug, _src, _kind in SUITE_APPS:
+        for ruta in (f"/usr/libexec/{slug}", f"/usr/share/applications/{slug}.desktop"):
+            if not os.path.exists(ruta):
+                faltan.append(ruta)
+    if faltan:
+        fail("Lanzadores y entradas de escritorio de la suite", ", ".join(faltan[:4]))
+    else:
+        ok("Lanzadores y entradas de escritorio de la suite", f"{len(SUITE_APPS)} apps")
+    # iconos
+    sin_icono = []
+    for slug, _src, _kind in SUITE_APPS:
+        if not any(os.path.exists(p) for p in (
+                f"/usr/share/icons/hicolor/scalable/apps/{slug}.svg",
+                f"/usr/share/icons/hicolor/256x256/apps/{slug}.png")):
+            sin_icono.append(slug)
+    if sin_icono:
+        fail("Iconos de la suite", ", ".join(sin_icono))
+    else:
+        ok("Iconos de la suite", f"{len(SUITE_APPS)} iconos")
+    # Visor de imágenes: única app de imágenes, predeterminada, con nombre e icono antiguos
+    mime = os.path.join(HOME, ".config/mimeapps.list")
+    try:
+        mtxt = open(mime, encoding="utf-8").read()
+    except OSError:
+        mtxt = ""
+    viejo = os.path.exists(os.path.join(HOME, ".local/share/qt-desktop/bin/titan-images"))
+    if (not viejo and "image/png=visor-imagenes.desktop" in mtxt
+            and "titan-images.desktop" not in mtxt
+            and os.path.exists("/usr/share/applications/visor-imagenes.desktop")
+            and os.path.exists("/usr/libexec/visor-imagenes")):
+        ok("Visor de imágenes: predeterminado y único")
+    else:
+        fail("Visor de imágenes: predeterminado y único",
+             f"viejo={viejo} png={'image/png=visor-imagenes.desktop' in mtxt} antiguo={'titan-images.desktop' in mtxt}")
+    # adaptación: sin decoración frameless propia ni negritas forzadas
+    mal = []
+    for dirpath, dirs, names in os.walk(SUITE_ROOT):
+        dirs[:] = [d for d in dirs if d != "__pycache__"]
+        for n in names:
+            if not n.endswith(".py"):
+                continue
+            p = os.path.join(dirpath, n)
+            try:
+                t = open(p, encoding="utf-8").read()
+            except OSError:
+                continue
+            if "FramelessWindowHint, True" in t or "setBold(True)" in t or "SuiteKey" in t:
+                mal.append(os.path.relpath(p, SUITE_ROOT))
+    if mal:
+        fail("Suite sin frameless/negritas/marca SuiteKey", ", ".join(mal[:4]))
+    else:
+        ok("Suite adaptada al escritorio", "decoración nativa, sin negritas, sin marca")
+    # tema y decoración desde tema.json
+    script = """
+import sys
+from PySide6.QtWidgets import QApplication, QWidget
+from PySide6.QtCore import Qt
+import tema_suite
+app = QApplication([])
+w = QWidget()
+barra = tema_suite.preparar_ventana(w, "Prueba")
+assert barra is not None
+assert not w.windowFlags() & Qt.WindowType.FramelessWindowHint
+c = tema_suite._titan_colores()
+assert c["bg"] in ("#f3f5fa", "#171922"), c["bg"]
+assert tema_suite.qss_ventana().count("border-radius: 0") >= 1
+print("ok", c["bg"])
+"""
+    entorno = dict(ENV, PYTHONPATH=SUITE_COMUN)
+    rc, out, err = run([sys.executable, "-c", script], timeout=15, env=entorno)
+    if rc == 0 and "ok" in out:
+        ok("Suite: tema Titan y ventana nativa", out.strip().split()[-1])
+    else:
+        fail("Suite: tema y ventana nativa", (err or out)[-200:])
+    # la bóveda compartida y las notas van a datos de usuario, no a /usr/share
+    with tempfile.TemporaryDirectory() as td:
+        entorno = dict(ENV, PYTHONPATH=SUITE_COMUN, XDG_DATA_HOME=td)
+        script = ("import boveda, notas; print(boveda.ruta_por_defecto()); print(notas.ruta_por_defecto())")
+        # también en el lanzador de Python los datos deben quedar en el usuario
+        rc, out, err = run([sys.executable, "-c", script], timeout=10, env=entorno)
+        lineas = out.strip().splitlines()
+        if rc == 0 and len(lineas) >= 2 and all(x.startswith(td) for x in lineas[:2]):
+            ok("Suite: bóveda y notas en datos de usuario")
+        else:
+            fail("Suite: rutas de datos", (err or out)[-200:])
+    # arranque offscreen de las apps Python (datos temporales)
+    with tempfile.TemporaryDirectory() as td:
+        entorno = dict(ENV, XDG_DATA_HOME=os.path.join(td, "data"),
+                       XDG_CONFIG_HOME=os.path.join(td, "config"),
+                       XDG_CACHE_HOME=os.path.join(td, "cache"))
+        for slug, nombre, kind in SUITE_APPS:
+            if kind != "python":
+                continue
+            smoke_app(f"Suite {nombre}", [f"/usr/libexec/{slug}"], seconds=1.6, env=entorno)
 
 
 def test_logic():
@@ -318,6 +439,7 @@ def main():
     test_lxstore_unit()
     test_menu_and_desktop()
     test_app_smoke()
+    test_suite_apps()
     test_logic()
     test_system()
     print("\n=== RESUMEN ===")

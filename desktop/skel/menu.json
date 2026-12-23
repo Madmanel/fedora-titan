@@ -5,7 +5,9 @@
       "name": "Internet",
       "apps": [
         "google-chrome",
-        "qt-net"
+        "qt-net",
+        "chat",
+        "torrent"
       ]
     },
     {
@@ -18,19 +20,30 @@
         "org.libreoffice.LibreOffice.impress",
         "org.libreoffice.LibreOffice.math",
         "org.libreoffice.LibreOffice.writer",
-        "titan-pdf"
+        "titan-pdf",
+        "agenda",
+        "mail",
+        "pdfparade",
+        "taskora"
       ]
     },
     {
       "name": "Gráficos",
       "apps": [
-        "titan-images",
-        "titan-screenshot"
+        "titan-screenshot",
+        "visorstl",
+        "visor-imagenes"
       ]
     },
     {
       "name": "Sonido y vídeo",
-      "apps": []
+      "apps": [
+        "music",
+        "radio",
+        "podcast",
+        "tube",
+        "medianas"
+      ]
     },
     {
       "name": "Juegos",
@@ -41,7 +54,10 @@
       "apps": [
         "com.anthropic.Claude",
         "ai.opencode.desktop",
-        "chatgpt"
+        "chatgpt",
+        "git",
+        "python",
+        "connorai"
       ]
     },
     {
