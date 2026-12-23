@@ -1015,7 +1015,10 @@ class Ventana(QMainWindow):
 
     def refrescar(self):
         d = self.disco()
+        # sin señales: al vaciar la tabla, Qt va cambiando de fila y elegiría otra partición
+        self.tabla.blockSignals(True)
         self.tabla.clear()
+        self.tabla.blockSignals(False)
         if not d:
             self.tit.setText("No hay discos")
             self.sub.setText("")
@@ -1166,6 +1169,7 @@ class Ventana(QMainWindow):
         if self.ocupado:
             return
         self.nota.setText("Midiendo la partición…")
+        ruta = self.ruta
 
         def medida(r):
             self.pintar_cola()
@@ -1178,6 +1182,7 @@ class Ventana(QMainWindow):
             for q in (q for d in self.reales for q in d.partes):
                 if q.ruta == p.ruta:
                     q.usado, q.minimo = r["usado"], r["minimo"]
+            self.ruta, self.sel = ruta, p.id      # la que se pidió, aunque mientras se haya elegido otra
             self.refrescar()
             self.dialogo_redimension()
         self.pedir({"orden": "medir", "disco": self.ruta, "parte": p.id}, medida)
