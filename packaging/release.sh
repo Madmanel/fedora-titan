@@ -38,8 +38,10 @@ echo "$VERSION" > "$REPO_DIR/VERSION"
 
 # 1. Payload y RPM ----------------------------------------------------------
 python3 "$REPO_DIR/packaging/build_payload.py" >/dev/null
+# Las rutas con espacios (p. ej. capturas de pantalla) van entre comillas para rpmbuild
 find "$BUILD_DIR/payload" \( -type f -o -type l \) | sed "s|^$BUILD_DIR/payload||" \
-    | grep -v '^/etc/sddm.conf.d/titan.conf$' | sort > "$BUILD_DIR/rpmbuild/SOURCES/files.list"
+    | grep -v '^/etc/sddm.conf.d/titan.conf$' | sort \
+    | sed '/[[:space:]]/s/.*/"&"/' > "$BUILD_DIR/rpmbuild/SOURCES/files.list"
 
 rpmbuild --define "_topdir $BUILD_DIR/rpmbuild" \
          --define "titan_version $VERSION" --define "titan_release 1" \
