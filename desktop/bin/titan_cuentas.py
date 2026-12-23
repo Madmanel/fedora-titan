@@ -250,6 +250,8 @@ class AltaOAuth:
         return self.p["auth"] + "?" + urllib.parse.urlencode(q, quote_via=urllib.parse.quote)
 
     def empezar(self):
+        if (self.p.get("client_secret") or "").startswith("@"):
+            raise ErrorCuentas("Esta compilación de Titan no incluye el acceso a Google.")
         self.owner_id = Gio.bus_own_name(Gio.BusType.SESSION, "org.gnome.OnlineAccounts.OAuth2",
                                          Gio.BusNameOwnerFlags.REPLACE | Gio.BusNameOwnerFlags.ALLOW_REPLACEMENT,
                                          None, self._adquirido, self._perdido)

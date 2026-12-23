@@ -430,7 +430,12 @@ class DialogoAlta(QDialog):
         self._cancelar_alta()
         self.alta = tc.AltaOAuth(tipo, self._oauth_fin)
         self.bomba.start()
-        self.alta.empezar()
+        try:
+            self.alta.empezar()
+        except tc.ErrorCuentas as e:
+            self.alta = None
+            self.pila.setCurrentIndex(0)
+            QMessageBox.warning(self, "Cuentas", str(e))
 
     def _reabrir(self):
         if self.alta and not self.alta.terminado:

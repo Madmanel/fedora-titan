@@ -88,6 +88,19 @@ for name in ("titan-archive", "titan-calculator", "titan-control", "titan-files"
     copy_file(os.path.join(SRC, "bin", name), f"usr/bin/{name}", 0o755)
 copy_file(os.path.join(SRC, "bin", "titan_common.py"), f"{PY_SITE}/titan_common.py", 0o644)
 copy_file(os.path.join(SRC, "bin", "titan_cuentas.py"), f"{PY_SITE}/titan_cuentas.py", 0o644)
+# El secreto de cliente de Google (el de GNOME Online Accounts) no está en el repo: se lee de
+# fedora-titan-build/secretos/google_client_secret o de $TITAN_GOOGLE_CLIENT_SECRET.
+_sec = os.environ.get("TITAN_GOOGLE_CLIENT_SECRET", "")
+_fsec = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "fedora-titan-build",
+                     "secretos", "google_client_secret")
+if not _sec and os.path.exists(_fsec):
+    _sec = open(_fsec, encoding="utf-8").read().strip()
+_dst = d(f"{PY_SITE}/titan_cuentas.py")
+_txt = open(_dst, encoding="utf-8").read()
+if _sec:
+    open(_dst, "w", encoding="utf-8").write(_txt.replace("@GOOGLE_CLIENT_SECRET@", _sec))
+else:
+    print("AVISO: sin secreto de cliente de Google: las cuentas de Google no funcionarán")
 copy_file(os.path.join(SRC, "bin", "titan_cuentas_ui.py"), f"{PY_SITE}/titan_cuentas_ui.py", 0o644)
 copy_file(os.path.join(SRC, "bin", "titan_drive.py"), f"{PY_SITE}/titan_drive.py", 0o644)
 print("apps copiadas")
