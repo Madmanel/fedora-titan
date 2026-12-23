@@ -395,6 +395,9 @@ export WAYFIRE_PLUGIN_XML_PATH="/usr/share/titan/wayfire/metadata${WAYFIRE_PLUGI
 dbus-update-activation-environment --systemd WAYLAND_DISPLAY DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE QT_QPA_PLATFORMTHEME QT_QPA_PLATFORM XDG_RUNTIME_DIR >/dev/null 2>&1
 # graphical-session.target no admite arranque manual (RefuseManualStart): se activa
 # a través de titan-session.target (BindsTo=). Sin esto los portales no arrancan.
+# El gestor de servicios de usuario sobrevive al cierre de sesión: si quedó una sesión
+# gráfica anterior, se para primero para que los portales no sigan con su entorno viejo.
+systemctl --user stop graphical-session.target >/dev/null 2>&1 || true
 systemctl --user start titan-session.target >/dev/null 2>&1 || true
 systemctl --user start xdg-desktop-portal.service xdg-desktop-portal-gtk.service xdg-desktop-portal-wlr.service >/dev/null 2>&1 || true
 
@@ -464,7 +467,9 @@ for c in /sys/class/drm/card[0-9]; do
     ls -d "$c/$(basename "$c")"-* >/dev/null 2>&1 && export WLR_DRM_DEVICES="/dev/dri/$(basename "$c")"
     break
 done
-exec wayfire
+wayfire
+# Al salir, cerrar la sesión gráfica (portales y demás servicios ligados a ella)
+systemctl --user stop titan-session.target graphical-session.target >/dev/null 2>&1 || true
 ''', 0o755)
 
 write("usr/bin/titan-setup-user", r'''#!/usr/bin/python3
