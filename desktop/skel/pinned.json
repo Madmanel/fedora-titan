@@ -1,11 +1,11 @@
 {
   "pinned": [
-    "titan-files",
     "titan-terminal",
-    "visor-imagenes",
-    "titan-notes",
-    "titan-calculator",
-    "titan-store",
+    "google-chrome",
+    "chatgpt",
+    "ai.opencode.desktop",
+    "com.anthropic.Claude",
+    "titan-files",
     "titan-control"
   ]
 }

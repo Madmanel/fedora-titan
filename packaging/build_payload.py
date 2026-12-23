@@ -213,11 +213,33 @@ for fn, execline in EXECS.items():
     write(f"usr/share/applications/{fn}", s)
 print("iconos y .desktop copiados")
 
-# 7. Tema SDDM de Titan y configuración (fondos neutros, no los del usuario)
+# 7. Tema SDDM de Titan y configuración (mismo fondo que el escritorio)
 SDDM = "usr/share/sddm/themes/titan"
 copy_tree(os.path.join(REPO, "desktop/labwc/sddm/titan"), SDDM)
-for modo, img in (("claro", "Light"), ("oscuro", "Dark")):
-    copy_file(os.path.join(REPO, f"desktop/backgrounds/Cupertino-{img}.png"), f"{SDDM}/fondo-{modo}.png", 0o644)
+try:
+    _th = json.loads(read(os.path.join(HOME, ".config/qt-shell/theme.json")))
+except Exception:
+    _th = {}
+
+
+def _fondo_repo(ruta):
+    """Devuelve el fichero del repo para una imagen de ~/Imágenes, o None."""
+    try:
+        ruta = os.path.abspath(str(ruta))
+        if ruta.startswith(os.path.abspath(os.path.join(HOME, "Imágenes")) + os.sep):
+            rel = os.path.relpath(ruta, os.path.join(HOME, "Imágenes"))
+            cand = os.path.join(REPO, "desktop/backgrounds/imagenes", rel)
+            if os.path.isfile(cand):
+                return cand
+    except Exception:
+        pass
+    return None
+
+
+_bg_claro = _fondo_repo(_th.get("wallpaper")) or os.path.join(REPO, "desktop/backgrounds/Cupertino-Light.png")
+_bg_oscuro = _fondo_repo(_th.get("wallpaper_dark")) or os.path.join(REPO, "desktop/backgrounds/Cupertino-Dark.png")
+copy_file(_bg_claro, f"{SDDM}/fondo-claro.png", 0o644)
+copy_file(_bg_oscuro, f"{SDDM}/fondo-oscuro.png", 0o644)
 write("etc/sddm.conf.d/titan.conf", "[Theme]\nCurrent=titan\n")
 
 # 8. Fondos de pantalla
@@ -227,6 +249,9 @@ copy_file(os.path.join(HOME, ".local/share/backgrounds/Cupertino-Dark.png"),
           "usr/share/backgrounds/titan/Cupertino-Dark.png")
 copy_tree(os.path.join(REPO, "desktop/backgrounds/nasa"), "usr/share/titan/backgrounds/nasa",
           ignore=shutil.ignore_patterns("*.tmp"))
+# Imágenes de ejemplo del usuario (se copian al home en el primer inicio si faltan)
+copy_tree(os.path.join(REPO, "desktop/backgrounds/imagenes"), "usr/share/titan/backgrounds/imagenes",
+          ignore=shutil.ignore_patterns("*.tmp", "__pycache__"))
 idx = d("usr/share/titan/backgrounds/nasa/index.json")
 if os.path.isfile(idx):
     write("usr/share/titan/backgrounds/nasa/index.json",
@@ -236,18 +261,35 @@ print("tema sddm y fondos copiados")
 # 9. Configuración por defecto para usuarios nuevos (skel de Titan)
 SKEL = "usr/share/titan/skel"
 theme = json.loads(read(os.path.join(HOME, ".config/qt-shell/theme.json")))
-theme["wallpaper"] = "@HOME@/Imágenes/fondos/nasa/nasa_GSFC_20171208_Archive_e000357.jpg"
-theme.pop("wallpaper_dark", None)
+
+
+def _a_home(ruta):
+    try:
+        r = os.path.abspath(str(ruta))
+        base = os.path.abspath(HOME) + os.sep
+        if r.startswith(base):
+            return "@HOME@/" + r[len(base):]
+    except Exception:
+        pass
+    return ruta
+
+
+if theme.get("wallpaper"):
+    theme["wallpaper"] = _a_home(theme["wallpaper"])
+if theme.get("wallpaper_dark"):
+    theme["wallpaper_dark"] = _a_home(theme["wallpaper_dark"])
 write(f"{SKEL}/theme.json", json.dumps(theme, indent=2, ensure_ascii=False) + "\n")
-for name in ("widget.json", "menu.json", "nasa-carousel.json", "modo-claro.json", "modo-oscuro.json"):
+for name in ("widget.json", "menu.json", "nasa-carousel.json", "modo-claro.json", "modo-oscuro.json", "pinned.json", "launcher.json"):
     src = os.path.join(HOME, ".config/qt-shell", name)
     if os.path.isfile(src):
         write(f"{SKEL}/{name}", read(src))
-write(f"{SKEL}/pinned.json", json.dumps({"pinned": [
-    "titan-files", "titan-terminal", "visor-imagenes", "titan-notes",
-    "titan-calculator", "titan-store", "titan-control",
-]}, indent=2) + "\n")
-write(f"{SKEL}/launcher.json", json.dumps({"recent": [], "favorites": []}, indent=2) + "\n")
+if not os.path.isfile(f"{SKEL}/pinned.json"):
+    write(f"{SKEL}/pinned.json", json.dumps({"pinned": [
+        "titan-files", "titan-terminal", "visor-imagenes", "titan-notes",
+        "titan-calculator", "titan-store", "titan-control",
+    ]}, indent=2) + "\n")
+if not os.path.isfile(f"{SKEL}/launcher.json"):
+    write(f"{SKEL}/launcher.json", json.dumps({"recent": [], "favorites": []}, indent=2) + "\n")
 
 lxqt = read(os.path.join(HOME, ".config/lxqt/lxqt.conf"))
 lxqt = "\n".join(ln for ln in lxqt.splitlines()
@@ -461,8 +503,25 @@ if not os.path.exists(ud):
     with open(ud, "w", encoding="utf-8") as fh:
         fh.write("\n".join(lines) + "\n")
 
+# Imágenes incluidas con Titan: se copian a ~/Imágenes las que falten (sin pisar las del usuario)
+import shutil as _shutil
+_origen_img = "/usr/share/titan/backgrounds/imagenes"
+if os.path.isdir(_origen_img):
+    for _carpeta, _dirs, _nombres in os.walk(_origen_img):
+        _rel = os.path.relpath(_carpeta, _origen_img)
+        _destino = os.path.join(HOME, "Imágenes") if _rel == "." else os.path.join(HOME, "Imágenes", _rel)
+        ensure(_destino)
+        for _n in _nombres:
+            _src = os.path.join(_carpeta, _n)
+            _dst = os.path.join(_destino, _n)
+            if not os.path.exists(_dst):
+                try:
+                    _shutil.copy2(_src, _dst)
+                except OSError:
+                    pass
+
 # Fondos NASA
-fondos = os.path.join(HOME, "Imágenes", "fondos")
+fondos = os.path.join(HOME, "Imágenes", "Fondos")
 ensure(fondos)
 link = os.path.join(fondos, "nasa")
 if not os.path.lexists(link) and os.path.isdir("/usr/share/titan/backgrounds/nasa"):
