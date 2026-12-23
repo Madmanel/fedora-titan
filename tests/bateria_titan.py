@@ -461,6 +461,44 @@ def test_system():
         ok("gsettings color-scheme sincronizado", esperado)
     else:
         fail("gsettings color-scheme", out.strip() or err.strip())
+    # GRUB oculto salvo pulsando tecla y entradas con nombre Fedora Titan
+    try:
+        grub_def = open("/etc/default/grub", encoding="utf-8").read()
+        rc, out, err = run(["sudo", "-n", "sh", "-c", "grep -h '^title' /boot/loader/entries/*.conf"], timeout=10)
+        bls = [x.strip() for x in out.splitlines() if x.strip()]
+        if (rc == 0 and "GRUB_TIMEOUT=0" in grub_def and "GRUB_TIMEOUT_STYLE=hidden" in grub_def
+                and bls and all("Fedora Titan" in x and "LXQt" not in x for x in bls)):
+            ok("GRUB discreto y entradas Fedora Titan", f"{len(bls)} entradas")
+        else:
+            fail("GRUB discreto y entradas Fedora Titan", f"timeout={'GRUB_TIMEOUT=0' in grub_def} hidden={'GRUB_TIMEOUT_STYLE=hidden' in grub_def}")
+    except Exception as exc:
+        fail("GRUB discreto y entradas Fedora Titan", str(exc))
+    # Arranque sin logo Lenovo: Plymouth con tema Titan
+    try:
+        pconf = open("/etc/plymouth/plymouthd.conf", encoding="utf-8").read()
+        if "Theme=titan" in pconf and os.path.isfile("/usr/share/plymouth/themes/titan/titan.plymouth"):
+            ok("Plymouth con tema Titan")
+        else:
+            fail("Plymouth con tema Titan", pconf.strip()[:100])
+    except Exception as exc:
+        fail("Plymouth con tema Titan", str(exc))
+    # Chromium/Electron con decoración nativa (XWayland): botones maximizar/minimizar
+    try:
+        chrome = open("/opt/google/chrome/google-chrome", encoding="utf-8").read()
+        claude = open("/usr/share/applications/com.anthropic.Claude.desktop", encoding="utf-8").read()
+        sesion_el = open(os.path.join(HOME, ".local/bin/titan-wayfire-session"), encoding="utf-8").read()
+        if "ozone-platform=x11" in chrome and "--ozone-platform=x11" in claude and 'ELECTRON_OZONE_PLATFORM_HINT="x11"' in sesion_el:
+            ok("Chromium/Electron con botones de maximizar y minimizar")
+        else:
+            fail("Chromium/Electron con botones de maximizar y minimizar",
+                 f"chrome={'ozone-platform=x11' in chrome} claude={'--ozone-platform=x11' in claude}")
+    except Exception as exc:
+        fail("Chromium/Electron con botones de maximizar y minimizar", str(exc))
+    # Depósito de claves (gnome-keyring) con desbloqueo por PAM
+    if os.path.isfile("/usr/lib64/security/pam_gnome_keyring.so") and "pam_gnome_keyring" in open("/etc/pam.d/sddm", encoding="utf-8").read():
+        ok("Depósito de claves con desbloqueo PAM", "gnome-keyring-pam")
+    else:
+        fail("Depósito de claves con desbloqueo PAM", "falta módulo o línea PAM")
     # Pantalla de inicio (SDDM) y de bloqueo con el mismo diseño
     try:
         sddm_dir = "/usr/share/sddm/themes/titan"

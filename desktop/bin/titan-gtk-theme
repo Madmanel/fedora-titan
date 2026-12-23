@@ -194,6 +194,12 @@ checkbutton check:checked, check:checked {{ background-color: {c['accent']}; bor
 switch {{ border-radius: 12px; background-color: {c['line']}; }}
 switch:checked {{ background-color: {c['accent']}; }}
 progressbar progress {{ background-color: {c['accent']}; border-radius: 4px; }}
+
+/* GCR / keyring: diálogo discreto */
+dialog {{ font-size: 10pt; }}
+dialog label {{ font-size: 10pt; }}
+dialog entry {{ min-height: 26px; padding: 3px 8px; }}
+dialog button {{ min-height: 24px; padding: 3px 12px; }}
 """
 
 
