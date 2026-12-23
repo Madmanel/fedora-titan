@@ -12,7 +12,7 @@ from PySide6.QtWidgets import (
     QSplitter, QListWidget, QListWidgetItem, QStyle,
 )
 
-from titan_common import HOME, human_size, icon_for, init_app, open_path, theme_icon
+from titan_common import HOME, human_size, icon_for, init_app, open_path, theme_icon, instancia_unica
 
 
 class ArchiveWindow(QMainWindow):
@@ -356,7 +356,19 @@ class ArchiveWindow(QMainWindow):
 def main():
     app = QApplication(sys.argv)
     init_app(app, "titan-archive", "titan-archive")
+    ventana = []
+
+    def recibir(a, cwd):
+        if not a:
+            return
+        p = os.path.abspath(os.path.join(cwd or "", a[0]))
+        if os.path.isfile(p):
+            ventana[0].open_archive(p)
+
+    if not instancia_unica("titan-archive", sys.argv[1:], recibir):
+        return 0
     w = ArchiveWindow(sys.argv[1] if len(sys.argv) > 1 else None)
+    ventana.append(w)
     w.show()
     return app.exec()
 

@@ -67,7 +67,7 @@ ShellRoot {
     SessionMenu { id: power }
     CalendarMenu { id: calendar }
     NotifsMenu { id: notifMenu }
-    Notifications { covered: calendar.open || quick.open || power.open || notifMenu.open }
+    Notifications { below: titanConky; covered: calendar.open || quick.open || power.open || notifMenu.open }
     Osd { suppressed: quick.open }
     PolkitDialog {}   // agente PolicyKit (contraseña de administrador)
 
@@ -90,6 +90,7 @@ ShellRoot {
     IpcHandler {
         target: "shell"
         function lanzador(): void { root.only(launcher) }
+        function activar(appId: string): void { Apps.activate(appId) }
         function ajustes(): void { root.only(quick) }
         function sesion(): void { root.only(power) }
         function calendario(): void { root.only(calendar) }

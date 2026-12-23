@@ -26,7 +26,7 @@ from PySide6.QtWidgets import (
     QTreeWidget, QTreeWidgetItem, QInputDialog, QStackedWidget, QGridLayout, QSizePolicy,
 )
 
-from titan_common import aplicar_estilo_dialogos, setup_icon_theme
+from titan_common import aplicar_estilo_dialogos, setup_icon_theme, instancia_unica
 
 HOME = os.path.expanduser("~")
 LXQT_CONF = os.path.join(HOME, ".config/lxqt/lxqt.conf")
@@ -1259,11 +1259,15 @@ class AppearanceWindow(QMainWindow):
         self.stack = QStackedWidget()
         # En pantallas muy anchas el contenido no se estira de lado a lado
         self.stack.setMaximumWidth(1080)
+        # Titan no tiene barra (el menú se abre con la línea superior o Super) y el widget del
+        # escritorio tiene un diseño fijo: sus páginas se construyen para que Aplicar/Restablecer
+        # sigan teniendo sus controles, pero no se muestran.
+        self._panel_page = self.build_tab_panel()
+        self._widget_page = self.build_tab_widget()   # el widget del escritorio tiene un diseño fijo
+        self.chk_panel_visible.setChecked(False)
         pages = [
             ("Inicio", "go-home", self.build_page_home()),
             ("Apariencia", "preferences-desktop-theme", self.build_tab_general()),
-            ("Barra y panel", "preferences-desktop-display", self.build_tab_panel()),
-            ("Widget de escritorio", "utilities-system-monitor", self.build_tab_widget()),
             ("Menú de aplicaciones", "applications-other", self.build_tab_menu()),
             ("Ventanas", "preferences-system-windows", self.build_tab_windows()),
             ("Pantalla", "video-display", self.build_tab_display()),
@@ -1428,29 +1432,25 @@ class AppearanceWindow(QMainWindow):
         modules = [
             ("Apariencia", "Tema, color de acento, iconos, fuente y fondo de pantalla.", "preferences-desktop-theme",
              ["tema", "color", "iconos", "fuente", "fondo", "general"], 1),
-            ("Barra y panel", "Posición, altura, iconos, opacidad, reloj y etiquetas.", "preferences-desktop-display",
-             ["barra", "panel", "altura", "opacidad", "reloj", "posicion"], 2),
-            ("Widget de escritorio", "Reloj, fecha, métricas, orden, tamaños y colores del widget nativo.", "utilities-system-monitor",
-             ["widget", "conky", "reloj", "fecha", "hora", "metricas", "cpu", "ram", "colores"], 3),
             ("Menú de aplicaciones", "Categorías, aplicaciones visibles y organización del menú.", "applications-other",
-             ["menu", "categorias", "aplicaciones", "ocultar", "mover"], 4),
+             ["menu", "categorias", "aplicaciones", "ocultar", "mover"], 2),
             ("Ventanas y decoración", "Decoración, barra de título, colores, esquinas, sombras, movimiento, teselado y efectos.", "preferences-system-windows",
              ["ventanas", "decoracion", "titulo", "barras", "bordes", "wayfire", "esquinas", "sombras", "efectos", "animaciones",
-              "wobbly", "grid", "rejilla", "teselado", "mover", "redimensionar"], 5),
+              "wobbly", "grid", "rejilla", "teselado", "mover", "redimensionar"], 3),
             ("Pantalla", "Brillo, resolución y escala de la pantalla.", "video-display",
-             ["pantalla", "brillo", "resolucion", "escala", "monitor"], 6),
+             ["pantalla", "brillo", "resolucion", "escala", "monitor"], 4),
             ("Teclado y ratón", "Distribución del teclado, repetición, ratón y panel táctil.", "input-keyboard",
-             ["teclado", "raton", "touchpad", "panel tactil", "distribucion", "xkb", "input"], 7),
+             ["teclado", "raton", "touchpad", "panel tactil", "distribucion", "xkb", "input"], 5),
             ("Fecha y hora", "Zona horaria, sincronización NTP e idioma del sistema.", "preferences-system-time",
-             ["fecha", "hora", "zona horaria", "ntp", "idioma", "reloj"], 8),
+             ["fecha", "hora", "zona horaria", "ntp", "idioma", "reloj"], 6),
             ("Energía y batería", "Estado de la batería, alimentación y rendimiento.", "preferences-system-power",
-             ["energia", "bateria", "cpu", "gobernador", "rendimiento", "power"], 9),
+             ["energia", "bateria", "cpu", "gobernador", "rendimiento", "power"], 7),
             ("Impresoras", "Estado de CUPS y impresoras configuradas.", "printer",
-             ["impresora", "impresoras", "cups", "imprimir"], 10),
+             ["impresora", "impresoras", "cups", "imprimir"], 8),
             ("Bluetooth", "Activar Bluetooth, visibilidad y dispositivos emparejados.", "bluetooth",
-             ["bluetooth", "dispositivos", "emparejar", "auriculares"], 11),
+             ["bluetooth", "dispositivos", "emparejar", "auriculares"], 9),
             ("Sistema", "Información del equipo, del escritorio y versiones.", "computer",
-             ["sistema", "informacion", "acerca", "version", "kernel", "equipo"], 12),
+             ["sistema", "informacion", "acerca", "version", "kernel", "equipo"], 10),
         ]
         self._grid_settings = grid
         for i, (name, desc, icon, keys, page) in enumerate(modules):
@@ -1675,7 +1675,7 @@ class AppearanceWindow(QMainWindow):
         self.btn_accent = ColorButton(self.st["accent"], "Color de acento")
         form.addRow("Color de acento:", self.btn_accent)
         note_mode = QLabel("Titan tiene dos modos, claro y oscuro, con sus iconos y colores fijos para que todo "
-                           "el escritorio se vea igual y sin sorpresas. También se cambia desde los ajustes rápidos de la barra.")
+                           "el escritorio se vea igual y sin sorpresas. También se cambia desde los ajustes rápidos.")
         note_mode.setObjectName("muted")
         note_mode.setWordWrap(True)
         form.addRow("", note_mode)
@@ -3262,7 +3262,7 @@ class AppearanceWindow(QMainWindow):
         )
 
     def reset_panel(self):
-        self.chk_panel_visible.setChecked(True)
+        self.chk_panel_visible.setChecked(False)
         self.cmb_panel_pos.setCurrentIndex(max(0, self.cmb_panel_pos.findData("top")))
         self.spin_panel_height.setValue(38)
         self.spin_panel_icon.setValue(18)
@@ -3291,7 +3291,7 @@ class AppearanceWindow(QMainWindow):
         st["wallpaper"] = self.lbl_wallpaper.text().strip() or WALLPAPER_DEFAULT
         st["carousel"] = bool(self.chk_carousel.isChecked())
         self._sync_title_colors_from_wf_widgets()
-        st["panel_visible"] = bool(self.chk_panel_visible.isChecked())
+        st["panel_visible"] = False   # Titan no tiene barra
         st["panel_position"] = self.cmb_panel_pos.currentData()
         st["panel_height"] = int(self.spin_panel_height.value())
         st["panel_icon_size"] = int(self.spin_panel_icon.value())
@@ -3389,6 +3389,8 @@ def main():
     app.setApplicationName("titan-control")
     app.setDesktopFileName("titan-control")
     app.setWindowIcon(theme_icon("titan-control"))
+    if not instancia_unica("titan-control"):
+        return 0
     w = AppearanceWindow()
     w.st["_old_wallpaper"] = w.st["wallpaper"]
     w.show()

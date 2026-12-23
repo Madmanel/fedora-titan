@@ -30,7 +30,7 @@ Singleton {
     readonly property int radius: 16
     readonly property int fast: 160
     // Configuración de la barra superior (la escribe «Apariencia y escritorio»)
-    readonly property bool barVisible: val("panel_visible", true) !== false
+    readonly property bool barVisible: false   // Titan no tiene barra: el menú se abre con la línea superior o Super
     readonly property int topInset: barVisible ? barHeight : 0
     readonly property string panelPosition: String(pick("panel_position", "top"))
     readonly property bool panelBottom: panelPosition === "bottom"

@@ -118,7 +118,8 @@ PanelWindow {
     }
 
     FileView {
-        path: Quickshell.env("HOME") + "/.config/qt-shell/widget.json"
+        // Diseño fijo de Titan: se lee del propio shell, no de la configuración del usuario
+        path: Quickshell.shellPath("widget.json")
         watchChanges: true
         atomicWrites: true
         printErrors: false

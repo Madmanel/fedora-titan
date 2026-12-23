@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (
     QSizePolicy, QMenu,
 )
 
-from titan_common import accent, init_app, is_dark, theme_icon
+from titan_common import accent, init_app, is_dark, theme_icon, instancia_unica
 
 ENV = dict(os.environ, LC_ALL="C", LANG="C")
 
@@ -812,6 +812,8 @@ class BluetoothWindow(QWidget):
 def main():
     app = QApplication(sys.argv)
     init_app(app, "titan-bluetooth", "bluetooth")
+    if not instancia_unica("titan-bluetooth"):
+        return 0
     app.setApplicationDisplayName("Bluetooth")
     app.setWindowIcon(theme_icon("bluetooth", "network-wireless"))
     w = BluetoothWindow()

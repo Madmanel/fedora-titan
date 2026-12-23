@@ -2,6 +2,7 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import Quickshell.Wayland
 
 // Lista de aplicaciones, categorías y búsqueda
 Singleton {
@@ -136,7 +137,28 @@ Singleton {
         var g = groups.find(x => x[0] === category)
         return g ? all.filter(a => inGroup(a, g)) : all
     }
+    // En Titan cada aplicación se abre una sola vez: si ya tiene ventana, se activa esa.
+    function windowOf(appId) {
+        if (!appId) return null
+        var id = String(appId).toLowerCase().replace(/\.desktop$/, "")
+        var tops = ToplevelManager.toplevels.values
+        for (var i = 0; i < tops.length; i++) {
+            var t = tops[i]
+            var tid = String(t.appId || "").toLowerCase()
+            if (!tid) continue
+            if (tid === id || tid.replace(/\.desktop$/, "") === id) return t
+            var e = DesktopEntries.heuristicLookup(t.appId)
+            if (e && String(e.id).toLowerCase().replace(/\.desktop$/, "") === id) return t
+        }
+        return null
+    }
+    function activate(appId) {
+        var t = windowOf(appId)
+        if (t) { t.activate(); return true }
+        return false
+    }
     function launch(app) {
+        if (!app.runInTerminal && activate(app.id)) return
         if (app.runInTerminal) {
             // app.command ya viene separado en argumentos
             Quickshell.execDetached([Quickshell.env("HOME") + "/.local/share/qt-desktop/bin/titan-terminal", "-e"].concat(app.command))

@@ -12,7 +12,7 @@ from PySide6.QtWidgets import (
     QLabel, QStyle,
 )
 
-from titan_common import HOME, human_size, init_app, theme_icon
+from titan_common import HOME, human_size, init_app, theme_icon, instancia_unica
 
 IMAGE_EXT = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".tif", ".tiff", ".svg", ".avif", ".jxl"}
 THEME_FILE = os.path.join(HOME, ".config/qt-shell/theme.json")
@@ -329,7 +329,21 @@ def main():
     app = QApplication(sys.argv)
     init_app(app, "titan-images", "titan-images")
     path = sys.argv[1] if len(sys.argv) > 1 else None
+    ventana = []
+
+    def recibir(a, cwd):
+        if not a:
+            return
+        p = os.path.abspath(os.path.join(cwd or "", a[0]))
+        if os.path.isdir(p):
+            ventana[0].load_folder(p)
+        elif os.path.isfile(p):
+            ventana[0].load_folder(os.path.dirname(p), p)
+
+    if not instancia_unica("titan-images", sys.argv[1:], recibir):
+        return 0
     w = ImagesWindow(path)
+    ventana.append(w)
     w.setAcceptDrops(True)
     w.show()
     return app.exec()

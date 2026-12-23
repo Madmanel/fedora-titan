@@ -16,7 +16,7 @@ from PySide6.QtWidgets import (
     QFrame,
 )
 
-from titan_common import aplicar_estilo_dialogos, setup_icon_theme
+from titan_common import aplicar_estilo_dialogos, setup_icon_theme, instancia_unica
 
 HOME = os.path.expanduser("~")
 THEME = os.path.join(HOME, ".config/qt-shell/theme.json")
@@ -672,6 +672,8 @@ def main():
     aplicar_estilo_dialogos(app)
     app.setApplicationName("titan-calculator")
     app.setDesktopFileName("titan-calculator")
+    if not instancia_unica("titan-calculator"):
+        return 0
     w = Calculator()
     w.show()
     return app.exec()

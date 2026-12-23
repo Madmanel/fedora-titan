@@ -35,7 +35,7 @@ try:
 except ImportError:
     from PySide6.QtGui import QFileSystemModel
 
-from titan_common import HOME, human_size, icon_for, init_app, open_path, theme_icon, accent, is_dark
+from titan_common import HOME, human_size, icon_for, init_app, open_path, theme_icon, accent, is_dark, instancia_unica
 from titan_common import theme_icon as _theme_icon_base
 
 # En modo oscuro los iconos monocromos de la interfaz (barra de herramientas, migas,
@@ -1671,10 +1671,10 @@ QLabel#zoomLabel {{ color: {fg}; padding: 0 8px 0 10px; }}
         grp.setExclusive(True)
         grp.addAction(self.act_view_icons)
         grp.addAction(self.act_view_list)
-        self.act_new_window = self._make_action("window-new", "Nueva ventana", "Ctrl+N",
-                                                lambda: self.new_window())
+        # Titan abre cada aplicación una sola vez: Ctrl+N también abre una pestaña
         self.act_new_tab = self._make_action("tab-new", "Nueva pestaña", "Ctrl+T",
                                              lambda: self.new_tab())
+        self.act_new_tab.setShortcuts([QKeySequence("Ctrl+T"), QKeySequence("Ctrl+N")])
         self.act_close_tab = self._make_action("tab-close", "Cerrar pestaña", "Ctrl+W",
                                                lambda: self.close_tab())
         self.act_new = self._make_action("folder-new", "Nueva carpeta", "Ctrl+Shift+N", self.new_folder)
@@ -2251,8 +2251,6 @@ QLabel#zoomLabel {{ color: {fg}; padding: 0 8px 0 10px; }}
                            lambda p=token: self.navigate(p))
             menu.addAction(theme_icon("tab-new", "tab-new"), "Abrir en una pestaña nueva",
                            lambda p=token: self.new_tab(p))
-            menu.addAction(theme_icon("window-new", "window-new"), "Abrir en una ventana nueva",
-                           lambda p=token: self.new_window(p))
         menu.exec(lst.mapToGlobal(pos))
 
     def sidebar_drop(self, item, paths):
@@ -2483,8 +2481,6 @@ QLabel#zoomLabel {{ color: {fg}; padding: 0 8px 0 10px; }}
                            lambda: self.navigate("/"))
             menu.addAction(theme_icon("tab-new", "tab-new"), "Abrir en una pestaña nueva",
                            lambda: self.new_tab("/"))
-            menu.addAction(theme_icon("window-new", "window-new"), "Abrir en una ventana nueva",
-                           lambda: self.new_window("/"))
         elif mp:
             menu.addAction(theme_icon("folder-open", "folder-open"), "Abrir", lambda: self.navigate(mp))
             menu.addAction(theme_icon("media-eject", "media-eject"), "Desmontar y expulsar",
@@ -4487,7 +4483,6 @@ QLabel#zoomLabel {{ color: {fg}; padding: 0 8px 0 10px; }}
     def _fill_main_menu(self):
         m = self.main_menu
         m.clear()
-        m.addAction(self.act_new_window)
         m.addAction(self.act_new_tab)
         m.addAction(self.act_close_tab)
         m.addSeparator()
@@ -4619,7 +4614,7 @@ QLabel#zoomLabel {{ color: {fg}; padding: 0 8px 0 10px; }}
 
     def show_shortcuts(self):
         pairs = [
-            ("Ctrl+N", "Nueva ventana"), ("Ctrl+T", "Nueva pestaña"),
+            ("Ctrl+T / Ctrl+N", "Nueva pestaña"),
             ("Ctrl+W", "Cerrar pestaña"), ("Ctrl+Tab", "Cambiar de pestaña"),
             ("Ctrl+Mayús+N", "Nueva carpeta"), ("Ctrl+L", "Escribir ubicación"),
             ("Ctrl+F", "Buscar"), ("Ctrl+H", "Archivos ocultos"),
@@ -4920,8 +4915,6 @@ QLabel#zoomLabel {{ color: {fg}; padding: 0 8px 0 10px; }}
                 if os.path.isdir(p0):
                     menu.addAction(theme_icon("tab-new", "tab-new"), "Abrir en una pestaña nueva",
                                    lambda p=p0: self.new_tab(p))
-                menu.addAction(theme_icon("window-new", "window-new"), "Abrir en una ventana nueva",
-                               lambda p=p0: self.new_window(p))
                 term_dir = p0 if os.path.isdir(p0) else os.path.dirname(p0)
                 menu.addAction(theme_icon("utilities-terminal", "utilities-terminal"),
                                "Abrir en el terminal", lambda d=term_dir: self.open_terminal(d))
@@ -5019,9 +5012,6 @@ QLabel#zoomLabel {{ color: {fg}; padding: 0 8px 0 10px; }}
         if self.location_kind == "path" and not in_trash:
             menu.addAction(theme_icon("tab-new", "tab-new"), "Abrir en una pestaña nueva",
                            lambda: self.new_tab(self.current_path))
-        if not in_trash:
-            menu.addAction(theme_icon("window-new", "window-new"), "Abrir en una ventana nueva",
-                           lambda: self.new_window())
         if in_trash:
             menu.addAction(theme_icon("edit-clear-all", "edit-clear-all"), "Vaciar papelera",
                            self.empty_trash)
@@ -5116,7 +5106,16 @@ def main():
     app = QApplication(sys.argv)
     init_app(app, "titan-files", "titan-files")
     path = sys.argv[1] if len(sys.argv) > 1 else None
+    ventana = []
+
+    def recibir(a, cwd):
+        p = os.path.abspath(os.path.join(cwd or "", a[0])) if a else None
+        ventana[0].new_tab(p)
+
+    if not instancia_unica("titan-files", sys.argv[1:], recibir):
+        return 0
     w = FilesWindow(path)
+    ventana.append(w)
     w.show()
     return app.exec()
 

@@ -7,10 +7,17 @@ import Quickshell.Services.Notifications
 PanelWindow {
     id: win
     property bool covered: false   // hay un menú abierto encima
+    // Las emergentes salen debajo del widget del escritorio (si está activo), alineadas a su derecha.
+    // La capa se oculta cuando no hay ninguna, así que cada tanda se coloca con la altura actual del widget.
+    property var below: null
+    readonly property bool underWidget: below !== null && below.visible
     visible: !covered && Notifs.popups.values.length > 0
     color: "transparent"
     anchors { top: true; right: true }
-    margins { top: 10; right: 10 }
+    margins {
+        top: underWidget ? below.margins.top + below.implicitHeight + 10 : 10
+        right: underWidget ? below.margins.right : 10
+    }
     implicitWidth: 340
     implicitHeight: Math.max(1, col.implicitHeight)
     exclusionMode: ExclusionMode.Normal

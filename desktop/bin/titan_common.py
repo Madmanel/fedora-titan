@@ -1,6 +1,7 @@
 """Utilidades compartidas por las aplicaciones de Titan."""
 import json
 import os
+import sys
 import subprocess
 
 import os
@@ -271,3 +272,77 @@ def fmt_duration(seconds):
     if m:
         return f"{m} min {s} s"
     return f"{s} s"
+
+
+# ---------------------------------------------------------------- una sola instancia
+# En Titan cada aplicación se abre una sola vez. Si ya está abierta, la segunda copia le pasa sus
+# argumentos (p. ej. un archivo para abrir) y termina; la primera los atiende y pide al shell que
+# traiga su ventana al frente (en Wayland una aplicación no puede darse el foco a sí misma).
+
+def activar_ventana(app_id):
+    """Pide al shell de Titan que active la ventana de app_id."""
+    import shutil
+    import subprocess
+    exe = shutil.which("qt-shell-labwc")
+    if not exe:
+        return
+    try:
+        subprocess.Popen([exe, "msg", "activar", app_id], stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL, start_new_session=True)
+    except Exception:
+        pass
+
+
+def instancia_unica(app_id, args=None, al_recibir=None):
+    """Devuelve True si esta es la única copia (y se queda escuchando) o False si ya había otra
+    abierta: en ese caso le ha enviado args y el llamante debe salir. al_recibir(args) se llama en
+    la copia abierta con los argumentos de cada copia nueva; después se activa su ventana."""
+    import json
+    from PySide6.QtCore import QCoreApplication
+    from PySide6.QtNetwork import QLocalServer, QLocalSocket
+    nombre = f"titan-{app_id}-{os.getuid()}"
+    datos = json.dumps({"args": list(args or []), "cwd": os.getcwd()}).encode() + b"\n"
+
+    sock = QLocalSocket()
+    sock.connectToServer(nombre)
+    if sock.waitForConnected(500):
+        sock.write(datos)
+        sock.flush()
+        sock.waitForBytesWritten(1000)
+        sock.waitForReadyRead(1000)       # la copia abierta confirma que lo ha recibido
+        sock.disconnectFromServer()
+        return False
+
+    server = QLocalServer(QCoreApplication.instance())
+    QLocalServer.removeServer(nombre)     # socket huérfano de una copia que se cerró mal
+    server.listen(nombre)
+
+    def nueva_conexion():
+        c = server.nextPendingConnection()
+        if c is None:
+            return
+        buf = bytearray()
+
+        def leer():
+            buf.extend(bytes(c.readAll()))
+            if not buf.endswith(b"\n"):
+                return
+            c.write(b"ok\n")
+            c.flush()
+            try:
+                d = json.loads(bytes(buf).decode())
+            except Exception:
+                d = {"args": [], "cwd": os.getcwd()}
+            if al_recibir:
+                try:
+                    al_recibir(d["args"], d.get("cwd"))
+                except Exception as e:
+                    print(f"{app_id}: {e}", file=sys.stderr)
+            activar_ventana(app_id)
+        c.readyRead.connect(leer)
+        c.disconnected.connect(c.deleteLater)
+        if c.bytesAvailable():
+            leer()
+    server.newConnection.connect(nueva_conexion)
+    QCoreApplication.instance()._titan_instancia = server   # que no lo recoja el GC
+    return True

@@ -510,7 +510,7 @@ def write_if_missing(path, content):
 
 
 ensure(QT)
-for name in ("theme.json", "widget.json", "menu.json", "pinned.json",
+for name in ("theme.json", "menu.json", "pinned.json",
              "nasa-carousel.json", "launcher.json"):
     src = os.path.join(SKEL, name)
     if os.path.isfile(src):

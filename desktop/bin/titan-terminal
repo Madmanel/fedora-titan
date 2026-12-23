@@ -22,7 +22,7 @@ from PySide6.QtWidgets import (
     QDialogButtonBox, QFontComboBox, QSpinBox, QSlider, QComboBox, QMessageBox,
 )
 
-from titan_common import HOME, init_app, theme_icon
+from titan_common import HOME, init_app, theme_icon, instancia_unica
 
 SCHEMES = {
     "Oscuro": {"bg": "#1b1c22", "fg": "#e6e8ef", "cursor": "#4da3ff",
@@ -1298,7 +1298,7 @@ class TerminalWindow(QMainWindow):
             self._icon_actions.append((act, icon_name))
             return act
 
-        self.act_new = mk("tab-new", "Nueva pestaña", "Ctrl+Shift+T", lambda: self.add_tab(self.current_cwd()))
+        self.act_new = mk("tab-new", "Nueva pestaña", ["Ctrl+Shift+T", "Ctrl+Shift+N"], lambda: self.add_tab(self.current_cwd()))
         self.act_copy = mk("edit-copy", "Copiar", ["Ctrl+Shift+C", "Ctrl+Insert"], self.copy_current)
         self.act_paste = mk("edit-paste", "Pegar", ["Ctrl+Shift+V", "Shift+Insert"], self.paste_current)
         self.act_zoom_out = mk("zoom-out", "Reducir tamaño de letra", ["Ctrl+minus", "Ctrl+-"], lambda: self.zoom(-1))
@@ -1308,7 +1308,6 @@ class TerminalWindow(QMainWindow):
         self.act_select_all = mk("edit-select-all", "Seleccionar todo", "Ctrl+Shift+A", self.select_all_current)
         self.act_close_tab = mk("tab-close", "Cerrar pestaña", "Ctrl+Shift+W",
                                 lambda: self.close_tab(self.tabs.currentIndex()))
-        self.act_new_window = mk("window-new", "Nueva ventana", "Ctrl+Shift+N", self.new_window)
         self.act_next_tab = mk("go-next", "Pestaña siguiente", ["Ctrl+Tab", "Ctrl+PageDown"],
                                lambda: self.next_tab(1))
         self.act_prev_tab = mk("go-previous", "Pestaña anterior", ["Ctrl+Shift+Tab", "Ctrl+PageUp"],
@@ -1687,7 +1686,6 @@ class TerminalWindow(QMainWindow):
         m = self.menu
         m.clear()
         m.addAction(self.act_new)
-        m.addAction(self.act_new_window)
         m.addAction(self.act_close_tab)
         m.addSeparator()
         m.addAction(self.act_search)
@@ -1787,7 +1785,7 @@ class TerminalWindow(QMainWindow):
         QMessageBox.information(
             self, "Atajos del Terminal",
             "Ctrl+Shift+T  Nueva pestaña (en la carpeta actual)\nCtrl+Shift+W  Cerrar pestaña\n"
-            "Ctrl+Tab / Ctrl+Mayús+Tab  Cambiar de pestaña\nCtrl+Shift+N  Nueva ventana\n"
+            "Ctrl+Tab / Ctrl+Mayús+Tab  Cambiar de pestaña\n"
             "Ctrl+Shift+C / Ctrl+Insert  Copiar selección (Ctrl+C si hay selección)\nCtrl+Shift+V / Shift+Insert  Pegar\nCtrl+Shift+A  Seleccionar todo\n"
             "Ctrl+Shift+F  Buscar\nIntro / Mayús+Intro  Siguiente / anterior coincidencia (en búsqueda)\n"
             "Ctrl++ / Ctrl+- / Ctrl+0  Zoom\nF11  Pantalla completa\n"
@@ -1820,7 +1818,15 @@ def main():
             return 127
     app = QApplication(sys.argv)
     init_app(app, "titan-terminal", "titan-terminal")
+    ventana = []
+
+    def recibir(a, cwd):
+        ventana[0].add_tab(cwd=cwd or None, command=a or None)
+
+    if not instancia_unica("titan-terminal", command or [], recibir):
+        return 0
     w = TerminalWindow(command=command)
+    ventana.append(w)
     w.show()
     w.current_view().setFocus()
     return app.exec()

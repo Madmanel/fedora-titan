@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (
     QInputDialog, QListView, QAbstractItemView,
 )
 
-from titan_common import HOME, init_app, human_size, theme_icon
+from titan_common import HOME, init_app, human_size, theme_icon, instancia_unica
 
 THEME_FILE = os.path.join(HOME, ".config/qt-shell/theme.json")
 THUMB_SIZE = QSize(108, 146)
@@ -819,7 +819,19 @@ def main():
     app = QApplication(sys.argv)
     init_app(app, "titan-pdf", "titan-pdf")
     path = sys.argv[1] if len(sys.argv) > 1 else None
+    ventana = []
+
+    def recibir(a, cwd):
+        if not a:
+            return
+        p = os.path.abspath(os.path.join(cwd or "", a[0]))
+        if os.path.isfile(p):
+            ventana[0].load_file(p)
+
+    if not instancia_unica("titan-pdf", sys.argv[1:], recibir):
+        return 0
     w = PdfWindow(path)
+    ventana.append(w)
     w.show()
     return app.exec()
 

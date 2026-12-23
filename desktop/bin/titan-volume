@@ -16,7 +16,7 @@ from PySide6.QtWidgets import (
     QSlider, QPushButton, QComboBox, QFrame, QLabel, QTabWidget, QScrollArea,
 )
 
-from titan_common import HOME, accent, init_app, is_dark, theme_icon
+from titan_common import HOME, accent, init_app, is_dark, theme_icon, instancia_unica
 
 
 def run(cmd):
@@ -725,6 +725,8 @@ class VolumeWindow(QMainWindow):
 def main():
     app = QApplication(sys.argv)
     init_app(app, "titan-volume", "titan-volume")
+    if not instancia_unica("titan-volume"):
+        return 0
     w = VolumeWindow()
     w.show()
     return app.exec()
