@@ -4,7 +4,9 @@ import Quickshell.Wayland
 
 // Línea en el centro de la parte superior de la pantalla (como en Android): al arrastrarla hacia
 // abajo el menú de aplicaciones va apareciendo con el ratón y, al soltar, se abre si se ha bajado
-// lo suficiente. Un clic también lo abre.
+// lo suficiente. Un clic también lo abre. Es una franja de 5 px pegada al borde superior (basta con
+// llevar el ratón arriba del todo) y se oculta si la ventana activa está a pantalla completa o si la
+// barra superior está visible.
 PanelWindow {
     id: win
     property var target            // el Launcher (un Sheet): usa su «peek» mientras se arrastra
@@ -14,9 +16,12 @@ PanelWindow {
     property bool moved: false
 
     anchors { top: true }
-    margins.top: Theme.barVisible && !Theme.panelBottom ? Theme.barHeight : 0
-    implicitWidth: 180
-    implicitHeight: 12
+    implicitWidth: 160
+    implicitHeight: 5
+    readonly property var active: ToplevelManager.activeToplevel
+    // Con la barra arriba ya está su botón del menú; la línea solo va pegada al borde de la pantalla
+    // (Quickshell no recoloca una capa ya mostrada si cambia su margen, por eso no se desplaza).
+    visible: !(Theme.barVisible && !Theme.panelBottom) && !(active && active.fullscreen)
     color: "transparent"
     exclusionMode: ExclusionMode.Ignore
     WlrLayershell.namespace: "titan-pull-handle"
@@ -35,9 +40,9 @@ PanelWindow {
     Rectangle {
         id: pill
         anchors.horizontalCenter: parent.horizontalCenter
-        y: 4
-        width: win.hot ? 92 : 60
-        height: win.hot ? 5 : 4
+        y: 1
+        width: win.hot ? 92 : 56
+        height: 3
         radius: height / 2
         color: "#ffffff"
         opacity: win.hot ? 0.95 : 0.6
