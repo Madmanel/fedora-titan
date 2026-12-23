@@ -13,6 +13,8 @@ Sheet {
     id: root
     signal quickRequested()
     signal powerRequested()
+    // Algo de transparencia: deja intuir el escritorio sin perder legibilidad
+    cardAlpha: Theme.dark ? 0.82 : 0.78
     cardWidth: launcherW
     cardHeight: launcherH
 
@@ -167,8 +169,8 @@ Sheet {
             width: 56
             gradient: Gradient {
                 orientation: Gradient.Horizontal
-                GradientStop { position: 0.45; color: Theme.card }
-                GradientStop { position: 1.0; color: Qt.rgba(Theme.card.r, Theme.card.g, Theme.card.b, 0) }
+                GradientStop { position: 0.45; color: root.cardBg }
+                GradientStop { position: 1.0; color: "transparent" }
             }
             ArrowBtn {
                 anchors { left: parent.left; verticalCenter: parent.verticalCenter }
@@ -182,8 +184,8 @@ Sheet {
             width: 56
             gradient: Gradient {
                 orientation: Gradient.Horizontal
-                GradientStop { position: 0.0; color: Qt.rgba(Theme.card.r, Theme.card.g, Theme.card.b, 0) }
-                GradientStop { position: 0.55; color: Theme.card }
+                GradientStop { position: 0.0; color: "transparent" }
+                GradientStop { position: 0.55; color: root.cardBg }
             }
             ArrowBtn {
                 anchors { right: parent.right; verticalCenter: parent.verticalCenter }

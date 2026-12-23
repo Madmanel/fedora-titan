@@ -13,6 +13,9 @@ PanelWindow {
     property bool overLauncher: false
     // peek (0-1): la tarjeta asoma mientras se arrastra la línea superior (TopEdge) sin estar abierta
     property real peek: 0
+    // Opacidad del fondo de la tarjeta (1 = opaca); el contenido se dibuja siempre nítido
+    property real cardAlpha: 1
+    readonly property color cardBg: Qt.rgba(Theme.card.r, Theme.card.g, Theme.card.b, cardAlpha)
     property bool dragging: false
     readonly property int edge: 22
     readonly property int launcherW: Math.min(960, win.width - 2 * edge)
@@ -62,7 +65,7 @@ PanelWindow {
               ? win.height - height - Theme.topInset - (win.centered ? 22 : 8)
               : Theme.topInset + (win.centered ? 22 : 8))
         radius: Theme.radius
-        color: Theme.card
+        color: win.cardBg
         border.color: Theme.line
         opacity: win.open ? 1 : win.peek
         scale: win.open ? 1 : 0.94 + 0.06 * win.peek
