@@ -1,7 +1,5 @@
 {
-  "hidden": [
-    "qt-net"
-  ],
+  "hidden": [],
   "categories": [
     {
       "name": "Internet",
@@ -57,6 +55,7 @@
     {
       "name": "Sistema",
       "apps": [
+        "titan-bluetooth",
         "titan-control",
         "qt-firewall",
         "org.fedoraproject.MediaWriter",

@@ -850,6 +850,193 @@ def fold_text(s):
     return (s or "").lower().translate(table)
 
 
+SYS_ENV = dict(os.environ, LC_ALL="C", LANG="C")
+
+
+def _run(args, timeout=10, env=None):
+    try:
+        p = subprocess.run(args, capture_output=True, text=True, timeout=timeout,
+                           env=env or SYS_ENV)
+        return p.returncode, (p.stdout or "").strip(), (p.stderr or "").strip()
+    except Exception as exc:
+        return 1, "", str(exc)
+
+
+def read_brightness():
+    base = "/sys/class/backlight"
+    try:
+        names = sorted(os.listdir(base))
+    except OSError:
+        return None
+    for name in names:
+        try:
+            cur = int(open(os.path.join(base, name, "brightness")).read().strip())
+            mx = int(open(os.path.join(base, name, "max_brightness")).read().strip())
+            if mx > 0:
+                return {"device": name, "raw": cur, "max": mx}
+        except Exception:
+            continue
+    return None
+
+
+def set_brightness_logind(device, raw):
+    return _run(["busctl", "call", "org.freedesktop.login1",
+                 "/org/freedesktop/login1/session/auto",
+                 "org.freedesktop.login1.Session", "SetBrightness",
+                 "ssu", "backlight", str(device), str(int(raw))], timeout=8,
+                env=dict(os.environ))
+
+
+def read_displays():
+    out = []
+    base = "/sys/class/drm"
+    try:
+        entries = sorted(os.listdir(base))
+    except OSError:
+        return out
+    for entry in entries:
+        if "-" not in entry:
+            continue
+        path = os.path.join(base, entry)
+        try:
+            status = open(os.path.join(path, "status")).read().strip()
+        except Exception:
+            continue
+        name = entry.split("-", 1)[1]
+        modes = []
+        try:
+            for line in open(os.path.join(path, "modes")):
+                line = line.strip()
+                if line and line not in modes:
+                    modes.append(line)
+        except Exception:
+            pass
+        out.append({"entry": entry, "name": name, "status": status, "modes": modes})
+    return out
+
+
+def read_battery():
+    info = {"present": False, "capacity": None, "status": "", "ac_online": None}
+    base = "/sys/class/power_supply"
+    try:
+        names = sorted(os.listdir(base))
+    except OSError:
+        return info
+    for name in names:
+        path = os.path.join(base, name)
+        kind = ""
+        try:
+            kind = open(os.path.join(path, "type")).read().strip().lower()
+        except Exception:
+            continue
+        if kind == "battery" and not info["present"]:
+            info["present"] = True
+            try:
+                info["capacity"] = int(open(os.path.join(path, "capacity")).read().strip())
+            except Exception:
+                pass
+            try:
+                info["status"] = open(os.path.join(path, "status")).read().strip()
+            except Exception:
+                pass
+        elif kind == "mains":
+            try:
+                info["ac_online"] = open(os.path.join(path, "online")).read().strip() == "1"
+            except Exception:
+                pass
+    return info
+
+
+def read_timedatectl():
+    td = {"Timezone": "", "NTP": "", "NTPSynchronized": "", "TimeUSec": "",
+          "LocalRTC": "", "CanNTP": ""}
+    rc, out, _ = _run(["timedatectl", "show"], timeout=8)
+    if rc == 0:
+        for line in out.splitlines():
+            if "=" in line:
+                k, v = line.split("=", 1)
+                td[k.strip()] = v.strip()
+    return td
+
+
+def read_locale():
+    rc, out, _ = _run(["localectl", "status"], timeout=8)
+    if rc != 0:
+        return ""
+    for line in out.splitlines():
+        if line.strip().startswith("System Locale:"):
+            return line.split(":", 1)[1].strip()
+    return ""
+
+
+def read_printers():
+    info = {"cups": False, "printers": [], "default": "", "error": ""}
+    rc, out, _ = _run(["systemctl", "is-active", "cups"], timeout=6)
+    info["cups"] = out.strip() == "active"
+    rc, out, err = _run(["lpstat", "-p", "-d"], timeout=8)
+    combined = (out + " " + err).lower()
+    if rc != 0 and "no destinations added" not in combined:
+        info["error"] = err or out or "No se pudo consultar CUPS."
+        return info
+    for line in out.splitlines():
+        s = line.strip()
+        if s.startswith("printer "):
+            parts = s.split()
+            name = parts[1] if len(parts) > 1 else ""
+            status = " ".join(parts[2:])
+            if name:
+                info["printers"].append({"name": name, "status": status})
+        elif s.startswith("system default destination:"):
+            info["default"] = s.split(":", 1)[1].strip()
+    return info
+
+
+def read_bluetooth_center():
+    info = {"available": False, "powered": False, "discoverable": False,
+            "pairable": False, "alias": "", "address": "", "devices": []}
+    rc, out, err = _run(["bluetoothctl", "show"], timeout=8)
+    if rc != 0:
+        info["error"] = err or out or "No hay adaptador Bluetooth."
+        return info
+    info["available"] = True
+    for line in out.splitlines():
+        s = line.strip()
+        if s.startswith("Controller "):
+            info["address"] = s.split()[1]
+        elif s.startswith("Alias:"):
+            info["alias"] = s.split(":", 1)[1].strip()
+        elif s.startswith("Powered:"):
+            info["powered"] = s.split(":", 1)[1].strip() == "yes"
+        elif s.startswith("Discoverable:"):
+            info["discoverable"] = s.split(":", 1)[1].strip() == "yes"
+        elif s.startswith("Pairable:"):
+            info["pairable"] = s.split(":", 1)[1].strip() == "yes"
+    rc, out, _ = _run(["bluetoothctl", "devices"], timeout=8)
+    if rc == 0:
+        for line in out.splitlines():
+            s = line.strip()
+            if not s.startswith("Device "):
+                continue
+            parts = s.split(None, 2)
+            if len(parts) < 2:
+                continue
+            mac = parts[1]
+            name = parts[2] if len(parts) > 2 else mac
+            rc2, inf, _ = _run(["bluetoothctl", "info", mac], timeout=5)
+            if rc2 != 0:
+                continue
+            paired = connected = False
+            for ln in inf.splitlines():
+                ls = ln.strip()
+                if ls.startswith("Paired:"):
+                    paired = ls.split(":", 1)[1].strip() == "yes"
+                elif ls.startswith("Connected:"):
+                    connected = ls.split(":", 1)[1].strip() == "yes"
+            if paired:
+                info["devices"].append({"mac": mac, "name": name, "connected": connected})
+    return info
+
+
 class AppearanceWindow(QMainWindow):
     def __init__(self):
         super().__init__()
@@ -873,12 +1060,14 @@ class AppearanceWindow(QMainWindow):
             self._line, self._hover, self._panel = "#343a4a", "#2c303d", "#222633"
             self._accent_soft, self._accent_text = "#2c3a52", "#8fc1ff"
             self._hero_a, self._hero_b, self._hero_line = "#263147", "#1e2433", "#3a4b68"
+            self._apply_danger = "#ff7b86"
         else:
             self._bg, self._card_bg, self._input = "#f3f5fa", "#ffffff", "#ffffff"
             self._fg, self._dim, self._muted = "#1d1d1f", "#6f7680", "#85858b"
             self._line, self._hover, self._panel = "#dce2ec", "#e5ebf4", "#f0f3f8"
             self._accent_soft, self._accent_text = "#d8e7ff", "#14305a"
             self._hero_a, self._hero_b, self._hero_line = "#e8f1ff", "#f6f9ff", "#cfe0fa"
+            self._apply_danger = "#c62828"
         acc = QColor(self.st.get("accent", "#007aff"))
         acc_css = acc.name() if acc.isValid() else "#007aff"
         self.setStyleSheet(
@@ -926,7 +1115,7 @@ class AppearanceWindow(QMainWindow):
         f = QFont(); f.setPointSize(19)
         title.setFont(f)
         titlebox.addWidget(title)
-        sub = QLabel("Ajustes del escritorio: apariencia, panel, widget, menú de aplicaciones, ventanas, GTK y sistema.")
+        sub = QLabel("Ajustes del escritorio: apariencia, panel, ventanas, pantalla, teclado, fecha, energía, impresoras, Bluetooth y sistema.")
         sub.setStyleSheet(f"color: {self._muted};")
         titlebox.addWidget(sub)
         header.addLayout(titlebox, 1)
@@ -961,6 +1150,12 @@ class AppearanceWindow(QMainWindow):
             ("Widget de escritorio", "utilities-system-monitor", self.build_tab_widget()),
             ("Menú de aplicaciones", "applications-other", self.build_tab_menu()),
             ("Ventanas", "preferences-system-windows", self.build_tab_windows()),
+            ("Pantalla", "video-display", self.build_tab_display()),
+            ("Teclado y ratón", "input-keyboard", self.build_tab_input()),
+            ("Fecha y hora", "preferences-system-time", self.build_tab_datetime()),
+            ("Energía y batería", "preferences-system-power", self.build_tab_power()),
+            ("Impresoras", "printer", self.build_tab_printers()),
+            ("Bluetooth", "bluetooth", self.build_tab_bluetooth()),
             ("Estilo de apps GTK", "applications-graphics", self.build_tab_gtk()),
             ("Sistema", "computer", self.build_page_system()),
         ]
@@ -1091,16 +1286,29 @@ class AppearanceWindow(QMainWindow):
             ("Ventanas y decoración", "Decoración, barra de título, colores, esquinas, sombras, movimiento, teselado y efectos.", "preferences-system-windows",
              ["ventanas", "decoracion", "titulo", "barras", "bordes", "wayfire", "esquinas", "sombras", "efectos", "animaciones",
               "wobbly", "grid", "rejilla", "teselado", "mover", "redimensionar"], 5),
+            ("Pantalla", "Brillo, resolución y escala de la pantalla.", "video-display",
+             ["pantalla", "brillo", "resolucion", "escala", "monitor"], 6),
+            ("Teclado y ratón", "Distribución del teclado, repetición, ratón y panel táctil.", "input-keyboard",
+             ["teclado", "raton", "touchpad", "panel tactil", "distribucion", "xkb", "input"], 7),
+            ("Fecha y hora", "Zona horaria, sincronización NTP e idioma del sistema.", "preferences-system-time",
+             ["fecha", "hora", "zona horaria", "ntp", "idioma", "reloj"], 8),
+            ("Energía y batería", "Estado de la batería, alimentación y rendimiento.", "preferences-system-power",
+             ["energia", "bateria", "cpu", "gobernador", "rendimiento", "power"], 9),
+            ("Impresoras", "Estado de CUPS y impresoras configuradas.", "printer",
+             ["impresora", "impresoras", "cups", "imprimir"], 10),
+            ("Bluetooth", "Activar Bluetooth, visibilidad y dispositivos emparejados.", "bluetooth",
+             ["bluetooth", "dispositivos", "emparejar", "auriculares"], 11),
             ("Estilo de apps GTK", "Tema, iconos, fuente y modo oscuro de las aplicaciones GTK.", "applications-graphics",
-             ["gtk", "tema", "iconos", "fuente", "oscuro"], 6),
+             ["gtk", "tema", "iconos", "fuente", "oscuro"], 12),
             ("Sistema", "Información del equipo, del escritorio y versiones.", "computer",
-             ["sistema", "informacion", "acerca", "version", "kernel", "equipo"], 7),
+             ["sistema", "informacion", "acerca", "version", "kernel", "equipo"], 13),
         ]
         self._grid_settings = grid
         for i, (name, desc, icon, keys, page) in enumerate(modules):
             card = self._card(name, desc, icon, keys, lambda idx=page: self.go_page(idx))
             grid.addWidget(card, i // 2, i % 2)
         lay.addLayout(grid)
+        self._home_settings_count = len(self._searchables)
 
         self._home_apps_title = self._section_title("Aplicaciones incluidas")
         lay.addWidget(self._home_apps_title)
@@ -1132,6 +1340,8 @@ class AppearanceWindow(QMainWindow):
              ["sonido", "audio", "volumen", "microfono"], os.path.join(HOME, ".local/share/qt-desktop/bin/titan-volume")),
             ("Captura de pantalla", "Capturas de pantalla y región.", "titan-screenshot",
              ["captura", "pantalla", "screenshot"], os.path.join(HOME, ".local/share/qt-desktop/bin/titan-screenshot")),
+            ("Bluetooth", "Emparejar, conectar y administrar dispositivos Bluetooth.", "bluetooth",
+             ["bluetooth", "dispositivos", "auriculares", "emparejar"], os.path.join(HOME, ".local/share/qt-desktop/bin/titan-bluetooth")),
         ]
         for i, (name, desc, icon, keys, exe) in enumerate(apps):
             card = self._card(name, desc, icon, keys, lambda e=exe: self._launch(e))
@@ -1147,10 +1357,17 @@ class AppearanceWindow(QMainWindow):
         return w
 
     def _launch(self, path, args=None):
-        if not path or not os.path.exists(path):
+        if not path:
             return
+        exe = path
+        if not os.path.exists(exe):
+            found = shutil.which(exe)
+            if found:
+                exe = found
+            else:
+                return
         try:
-            subprocess.Popen([path] + list(args or []), start_new_session=True,
+            subprocess.Popen([exe] + list(args or []), start_new_session=True,
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         except Exception:
             pass
@@ -1164,8 +1381,9 @@ class AppearanceWindow(QMainWindow):
             any_visible = any_visible or vis
         self.lbl_no_results.setVisible(bool(q) and not any_visible)
         if self._home_settings_title is not None:
-            settings_any = any(vis for w, _ in self._searchables[:7] for vis in [not w.isHidden()])
-            apps_any = any(vis for w, _ in self._searchables[7:] for vis in [not w.isHidden()])
+            n_settings = getattr(self, "_home_settings_count", 7)
+            settings_any = any(vis for w, _ in self._searchables[:n_settings] for vis in [not w.isHidden()])
+            apps_any = any(vis for w, _ in self._searchables[n_settings:] for vis in [not w.isHidden()])
             self._home_settings_title.setVisible((not q) or settings_any)
             self._home_apps_title.setVisible((not q) or apps_any)
         if q and self.stack.currentIndex() != 0:
@@ -1266,6 +1484,7 @@ class AppearanceWindow(QMainWindow):
             ("Visor de imágenes y Visor de PDF", "Visores con tema claro/oscuro, miniaturas y búsqueda."),
             ("Monitor de procesos", "Procesos, árbol, recursos y acciones con menú contextual."),
             ("Red", "Wi-Fi con bandas 2,4/5/6 GHz, conexiones guardadas y detalles."),
+            ("Bluetooth", "Gestor para emparejar, conectar y administrar dispositivos Bluetooth."),
             ("Cortafuegos", "Zonas, servicios, puertos y modo pánico de firewalld."),
             ("Sonido", "Salida, entrada, aplicaciones y perfiles de PipeWire."),
             ("Captura de pantalla", "Capturas de pantalla y región."),
@@ -2265,6 +2484,577 @@ class AppearanceWindow(QMainWindow):
             updates.setdefault("core", {})["plugins"] = " ".join(plist)
         self._wf_write_conf(updates)
 
+    # ------------------------------------------------------ pantalla
+    def build_tab_display(self):
+        w = QWidget()
+        lay = QVBoxLayout(w)
+        lay.setContentsMargins(14, 14, 14, 14)
+        lay.setSpacing(12)
+
+        displays = read_displays()
+        connected = [d for d in displays if d["status"] == "connected"] or displays[:1]
+        self._display_info = connected
+        conf = self._wf_read_conf()
+        box = QGroupBox("Monitor")
+        form = QFormLayout(box)
+        form.setSpacing(10)
+        if connected:
+            disp = connected[0]
+            out_name = disp["name"]
+            self._display_output = out_name
+            out_conf = conf.get(f"output:{out_name}", {})
+            cur_mode = out_conf.get("mode", "")
+            modes = disp.get("modes") or []
+            cur_res = cur_mode.split("@")[0] if cur_mode else (modes[0] if modes else "")
+            rate = "60000"
+            if "@" in cur_mode:
+                rate = cur_mode.split("@", 1)[1] or "60000"
+            info_text = f"Salida {out_name} · conectada"
+            if cur_res:
+                info_text += f" · resolución actual {cur_res}"
+            info_lbl = QLabel(info_text)
+            info_lbl.setObjectName("muted")
+            form.addRow("Monitor:", info_lbl)
+
+            self.cmb_resolution = QComboBox()
+            seen = set()
+            for m in modes:
+                res = m.split("@")[0]
+                if res in seen:
+                    continue
+                seen.add(res)
+                r = rate if res == cur_res else "60000"
+                try:
+                    hz = int(r) // 1000
+                except Exception:
+                    hz = 60
+                self.cmb_resolution.addItem(f"{res}  ({hz} Hz)", f"{res}@{r}")
+            if cur_res and cur_res not in seen:
+                self.cmb_resolution.addItem(cur_res, cur_mode or f"{cur_res}@60000")
+            if self.cmb_resolution.count():
+                self._set_combo(self.cmb_resolution, cur_mode if cur_mode else self.cmb_resolution.itemData(0))
+                if self.cmb_resolution.currentIndex() < 0:
+                    self.cmb_resolution.setCurrentIndex(0)
+            form.addRow("Resolución:", self.cmb_resolution)
+
+            self.cmb_scale = QComboBox()
+            for label, val in (("100 %", "1.0"), ("125 %", "1.25"), ("150 %", "1.5"),
+                               ("175 %", "1.75"), ("200 %", "2.0")):
+                self.cmb_scale.addItem(label, val)
+            cur_scale = str(out_conf.get("scale", "1.0") or "1.0")
+            self._set_combo(self.cmb_scale, cur_scale)
+            if self.cmb_scale.currentIndex() < 0:
+                self.cmb_scale.addItem(f"{cur_scale}×", cur_scale)
+                self.cmb_scale.setCurrentIndex(self.cmb_scale.count() - 1)
+            form.addRow("Escala:", self.cmb_scale)
+        else:
+            self._display_output = ""
+            self.cmb_resolution = None
+            self.cmb_scale = None
+            form.addRow("Monitor:", QLabel("No se ha detectado ninguna pantalla conectada."))
+        lay.addWidget(box)
+
+        box_b = QGroupBox("Brillo de la pantalla")
+        fb = QFormLayout(box_b)
+        fb.setSpacing(10)
+        bright = read_brightness()
+        self._bright_initial = bright
+        if bright:
+            row = QHBoxLayout()
+            self.slider_brightness = QSlider(Qt.Horizontal)
+            self.slider_brightness.setRange(1, int(bright["max"]))
+            self.slider_brightness.setValue(max(1, int(bright["raw"])))
+            self.lbl_brightness = QLabel("")
+            self.lbl_brightness.setMinimumWidth(46)
+            self.lbl_brightness.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+            self._update_brightness_label(self.slider_brightness.value())
+            self.slider_brightness.valueChanged.connect(self._update_brightness_label)
+            self.slider_brightness.sliderReleased.connect(self._preview_brightness)
+            row.addWidget(self.slider_brightness, 1)
+            row.addWidget(self.lbl_brightness)
+            fb.addRow("Brillo:", row)
+            note_b = QLabel("El brillo se aplica al instante mediante logind (sin contraseña). "
+                            "La resolución y la escala se guardan en Wayfire y se aplican al reiniciar la sesión.")
+            note_b.setObjectName("muted")
+            note_b.setWordWrap(True)
+            fb.addRow("", note_b)
+        else:
+            self.slider_brightness = None
+            self.lbl_brightness = None
+            fb.addRow("Brillo:", QLabel("No se detecta luz de fondo en este equipo."))
+        lay.addWidget(box_b)
+        lay.addStretch(1)
+        return w
+
+    def _brightness_percent(self, raw):
+        b = getattr(self, "_bright_initial", None)
+        if not b:
+            return 0
+        return max(1, min(100, round(raw * 100.0 / max(1, int(b["max"])))))
+
+    def _update_brightness_label(self, raw):
+        if getattr(self, "lbl_brightness", None) is not None:
+            self.lbl_brightness.setText(f"{self._brightness_percent(raw)} %")
+
+    def _preview_brightness(self, *_):
+        b = getattr(self, "_bright_initial", None)
+        if not b or getattr(self, "slider_brightness", None) is None:
+            return
+        set_brightness_logind(b["device"], self.slider_brightness.value())
+
+    def apply_display(self):
+        out = getattr(self, "_display_output", "")
+        if out and getattr(self, "cmb_resolution", None) is not None:
+            updates = {}
+            mode = self.cmb_resolution.currentData()
+            if mode:
+                updates["mode"] = mode
+            if self.cmb_scale is not None:
+                updates["scale"] = self.cmb_scale.currentData() or "1.0"
+            if updates:
+                self._wf_write_conf({f"output:{out}": updates})
+        b = getattr(self, "_bright_initial", None)
+        if b and getattr(self, "slider_brightness", None) is not None:
+            raw = int(self.slider_brightness.value())
+            rc, _, err = set_brightness_logind(b["device"], raw)
+            if rc != 0:
+                self._apply_errors.append(f"Brillo: {err or 'no se pudo cambiar'}")
+            else:
+                b["raw"] = raw
+
+    # ------------------------------------------------------ teclado y ratón
+    def build_tab_input(self):
+        w = QWidget()
+        lay = QVBoxLayout(w)
+        lay.setContentsMargins(14, 14, 14, 14)
+        lay.setSpacing(12)
+        conf = self._wf_read_conf().get("input", {})
+
+        box = QGroupBox("Teclado")
+        form = QFormLayout(box)
+        form.setSpacing(10)
+        self.cmb_kb_layout = QComboBox()
+        layouts = [
+            ("Español", "es"), ("Español (Latinoamérica)", "latam"),
+            ("Inglés (EE. UU.)", "us"), ("Inglés (Reino Unido)", "gb"),
+            ("Francés", "fr"), ("Alemán", "de"), ("Portugués", "pt"),
+            ("Italiano", "it"), ("Ruso", "ru"), ("Árabe", "ara"),
+        ]
+        cur_layout = conf.get("xkb_layout", "es")
+        for label, val in layouts:
+            self.cmb_kb_layout.addItem(f"{label} ({val})", val)
+        if self.cmb_kb_layout.findData(cur_layout) < 0:
+            self.cmb_kb_layout.addItem(cur_layout, cur_layout)
+        self.cmb_kb_layout.setCurrentIndex(max(0, self.cmb_kb_layout.findData(cur_layout)))
+        form.addRow("Distribución:", self.cmb_kb_layout)
+
+        self.spin_kb_delay = QSpinBox()
+        self.spin_kb_delay.setRange(100, 2000)
+        self.spin_kb_delay.setSingleStep(50)
+        self.spin_kb_delay.setSuffix(" ms")
+        try:
+            self.spin_kb_delay.setValue(int(conf.get("kb_repeat_delay", "400")))
+        except Exception:
+            self.spin_kb_delay.setValue(400)
+        form.addRow("Retardo de repetición:", self.spin_kb_delay)
+
+        self.spin_kb_rate = QSpinBox()
+        self.spin_kb_rate.setRange(1, 100)
+        self.spin_kb_rate.setSuffix(" Hz")
+        try:
+            self.spin_kb_rate.setValue(int(conf.get("kb_repeat_rate", "40")))
+        except Exception:
+            self.spin_kb_rate.setValue(40)
+        form.addRow("Velocidad de repetición:", self.spin_kb_rate)
+
+        self.chk_kb_numlock = QCheckBox("Bloq Num activado al iniciar")
+        self.chk_kb_numlock.setChecked(str(conf.get("kb_numlock_default_state", "false")).lower() in ("1", "true", "yes"))
+        form.addRow("", self.chk_kb_numlock)
+        lay.addWidget(box)
+
+        box2 = QGroupBox("Ratón")
+        f2 = QFormLayout(box2)
+        f2.setSpacing(10)
+        self.cmb_mouse_accel = QComboBox()
+        for label, val in (("Predeterminado", "default"), ("Ninguno", "none"),
+                           ("Adaptativo", "adaptive"), ("Plano", "flat")):
+            self.cmb_mouse_accel.addItem(label, val)
+        self._set_combo(self.cmb_mouse_accel, conf.get("mouse_accel_profile", "default"))
+        f2.addRow("Perfil de aceleración:", self.cmb_mouse_accel)
+        self.spin_mouse_speed = QDoubleSpinBox()
+        self.spin_mouse_speed.setRange(-1.0, 1.0)
+        self.spin_mouse_speed.setSingleStep(0.05)
+        self.spin_mouse_speed.setDecimals(2)
+        try:
+            self.spin_mouse_speed.setValue(float(conf.get("mouse_cursor_speed", "0.0")))
+        except Exception:
+            self.spin_mouse_speed.setValue(0.0)
+        f2.addRow("Velocidad del puntero:", self.spin_mouse_speed)
+        self.spin_mouse_scroll = QDoubleSpinBox()
+        self.spin_mouse_scroll.setRange(0.1, 5.0)
+        self.spin_mouse_scroll.setSingleStep(0.1)
+        self.spin_mouse_scroll.setDecimals(2)
+        try:
+            self.spin_mouse_scroll.setValue(float(conf.get("mouse_scroll_speed", "1.0")))
+        except Exception:
+            self.spin_mouse_scroll.setValue(1.0)
+        f2.addRow("Velocidad de desplazamiento:", self.spin_mouse_scroll)
+        self.chk_mouse_natural = QCheckBox("Desplazamiento natural (invertido)")
+        self.chk_mouse_natural.setChecked(str(conf.get("mouse_natural_scroll", "false")).lower() in ("1", "true", "yes"))
+        f2.addRow("", self.chk_mouse_natural)
+        self.chk_mouse_middle = QCheckBox("Emulación de botón central (clic con ambos botones)")
+        self.chk_mouse_middle.setChecked(str(conf.get("middle_emulation", "false")).lower() in ("1", "true", "yes"))
+        f2.addRow("", self.chk_mouse_middle)
+        lay.addWidget(box2)
+
+        box3 = QGroupBox("Panel táctil")
+        f3 = QFormLayout(box3)
+        f3.setSpacing(10)
+        self.chk_tap_click = QCheckBox("Tocar para hacer clic")
+        self.chk_tap_click.setChecked(str(conf.get("tap_to_click", "true")).lower() in ("1", "true", "yes"))
+        f3.addRow("", self.chk_tap_click)
+        self.chk_touch_natural = QCheckBox("Desplazamiento natural (invertido)")
+        self.chk_touch_natural.setChecked(str(conf.get("natural_scroll", "false")).lower() in ("1", "true", "yes"))
+        f3.addRow("", self.chk_touch_natural)
+        self.chk_touch_typing = QCheckBox("Desactivar el panel táctil mientras escribo")
+        self.chk_touch_typing.setChecked(str(conf.get("disable_touchpad_while_typing", "false")).lower() in ("1", "true", "yes"))
+        f3.addRow("", self.chk_touch_typing)
+        self.cmb_touch_click = QComboBox()
+        for label, val in (("Predeterminado", "default"), ("Ninguno", "none"),
+                           ("Áreas de botones", "button-areas"), ("Dos dedos/palm", "clickfinger")):
+            self.cmb_touch_click.addItem(label, val)
+        self._set_combo(self.cmb_touch_click, conf.get("click_method", "default"))
+        f3.addRow("Método de clic:", self.cmb_touch_click)
+        self.cmb_touch_scroll = QComboBox()
+        for label, val in (("Predeterminado", "default"), ("Ninguno", "none"),
+                           ("Dos dedos", "two-finger"), ("Borde", "edge"),
+                           ("Al pulsar", "on-button-down")):
+            self.cmb_touch_scroll.addItem(label, val)
+        self._set_combo(self.cmb_touch_scroll, conf.get("scroll_method", "default"))
+        f3.addRow("Método de desplazamiento:", self.cmb_touch_scroll)
+        self.spin_touch_speed = QDoubleSpinBox()
+        self.spin_touch_speed.setRange(-1.0, 1.0)
+        self.spin_touch_speed.setSingleStep(0.05)
+        self.spin_touch_speed.setDecimals(2)
+        try:
+            self.spin_touch_speed.setValue(float(conf.get("touchpad_cursor_speed", "0.0")))
+        except Exception:
+            self.spin_touch_speed.setValue(0.0)
+        f3.addRow("Velocidad del puntero:", self.spin_touch_speed)
+        self.spin_touch_scroll = QDoubleSpinBox()
+        self.spin_touch_scroll.setRange(0.1, 5.0)
+        self.spin_touch_scroll.setSingleStep(0.1)
+        self.spin_touch_scroll.setDecimals(2)
+        try:
+            self.spin_touch_scroll.setValue(float(conf.get("touchpad_scroll_speed", "1.0")))
+        except Exception:
+            self.spin_touch_scroll.setValue(1.0)
+        f3.addRow("Velocidad de desplazamiento:", self.spin_touch_scroll)
+        lay.addWidget(box3)
+        note = QLabel("Estos ajustes se guardan en ~/.config/wayfire.ini (sección [input]) y Wayfire los aplica al momento.")
+        note.setObjectName("muted")
+        note.setWordWrap(True)
+        lay.addWidget(note)
+        lay.addStretch(1)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.NoFrame)
+        scroll.setWidget(w)
+        return scroll
+
+    def apply_input(self):
+        def b(chk):
+            return "true" if chk.isChecked() else "false"
+        upd = {
+            "xkb_layout": self.cmb_kb_layout.currentData() or "es",
+            "kb_repeat_delay": str(int(self.spin_kb_delay.value())),
+            "kb_repeat_rate": str(int(self.spin_kb_rate.value())),
+            "kb_numlock_default_state": b(self.chk_kb_numlock),
+            "mouse_accel_profile": self.cmb_mouse_accel.currentData() or "default",
+            "mouse_cursor_speed": f"{self.spin_mouse_speed.value():g}",
+            "mouse_scroll_speed": f"{self.spin_mouse_scroll.value():g}",
+            "mouse_natural_scroll": b(self.chk_mouse_natural),
+            "middle_emulation": b(self.chk_mouse_middle),
+            "tap_to_click": b(self.chk_tap_click),
+            "natural_scroll": b(self.chk_touch_natural),
+            "disable_touchpad_while_typing": b(self.chk_touch_typing),
+            "click_method": self.cmb_touch_click.currentData() or "default",
+            "scroll_method": self.cmb_touch_scroll.currentData() or "default",
+            "touchpad_cursor_speed": f"{self.spin_touch_speed.value():g}",
+            "touchpad_scroll_speed": f"{self.spin_touch_scroll.value():g}",
+        }
+        self._wf_write_conf({"input": upd})
+
+    # ------------------------------------------------------ fecha y hora
+    def build_tab_datetime(self):
+        w = QWidget()
+        lay = QVBoxLayout(w)
+        lay.setContentsMargins(14, 14, 14, 14)
+        lay.setSpacing(12)
+        td = read_timedatectl()
+        self._td_initial = {"timezone": td.get("Timezone", ""), "ntp": td.get("NTP", "") == "yes"}
+        box = QGroupBox("Fecha, hora y zona horaria")
+        form = QFormLayout(box)
+        form.setSpacing(10)
+        now_lbl = QLabel(td.get("TimeUSec", "") or "—")
+        now_lbl.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        form.addRow("Hora del sistema:", now_lbl)
+        tz_lbl = QLabel(td.get("Timezone", "") or "—")
+        tz_lbl.setObjectName("muted")
+        form.addRow("Zona horaria actual:", tz_lbl)
+
+        self.cmb_tz = QComboBox()
+        rc, out, _ = _run(["timedatectl", "list-timezones"], timeout=8)
+        zones = out.splitlines() if rc == 0 else []
+        common = ["Europe/Madrid", "Atlantic/Canary", "Europe/London", "Europe/Paris",
+                  "Europe/Berlin", "Europe/Lisbon", "Europe/Rome", "America/New_York",
+                  "America/Los_Angeles", "America/Mexico_City", "America/Bogota",
+                  "America/Argentina/Buenos_Aires", "Asia/Tokyo", "UTC"]
+        for z in common:
+            if z not in zones:
+                zones.insert(0, z)
+        if td.get("Timezone") and td["Timezone"] not in zones:
+            zones.insert(0, td["Timezone"])
+        for z in zones:
+            self.cmb_tz.addItem(z, z)
+        self.cmb_tz.setCurrentIndex(max(0, self.cmb_tz.findData(td.get("Timezone", ""))))
+        form.addRow("Zona horaria:", self.cmb_tz)
+
+        self.chk_ntp = QCheckBox("Sincronizar automáticamente por red (NTP)")
+        self.chk_ntp.setChecked(td.get("NTP", "") == "yes")
+        form.addRow("", self.chk_ntp)
+        sync_lbl = QLabel("Sincronizado: " + ("sí" if td.get("NTPSynchronized") == "yes" else "no"))
+        sync_lbl.setObjectName("muted")
+        form.addRow("", sync_lbl)
+        locale = read_locale()
+        if locale:
+            loc_lbl = QLabel(locale)
+            loc_lbl.setObjectName("muted")
+            loc_lbl.setTextInteractionFlags(Qt.TextSelectableByMouse)
+            form.addRow("Idioma del sistema:", loc_lbl)
+        note = QLabel("Cambiar la zona horaria o el NTP puede pedir autorización. "
+                      "El idioma del sistema se configura con localectl (LANG).")
+        note.setObjectName("muted")
+        note.setWordWrap(True)
+        form.addRow("", note)
+        lay.addWidget(box)
+        lay.addStretch(1)
+        return w
+
+    def apply_datetime(self):
+        init = getattr(self, "_td_initial", None)
+        if not init:
+            return
+        tz = self.cmb_tz.currentData() or self.cmb_tz.currentText().strip()
+        ntp = bool(self.chk_ntp.isChecked())
+        if tz and tz != init.get("timezone"):
+            rc, out, err = _run(["timedatectl", "set-timezone", tz], timeout=25)
+            if rc == 0:
+                init["timezone"] = tz
+            else:
+                self._apply_errors.append(f"Zona horaria: {err or out or 'no se pudo cambiar'}")
+        if ntp != init.get("ntp"):
+            rc, out, err = _run(["timedatectl", "set-ntp", "true" if ntp else "false"], timeout=25)
+            if rc == 0:
+                init["ntp"] = ntp
+            else:
+                self._apply_errors.append(f"NTP: {err or out or 'no se pudo cambiar'}")
+
+    # ------------------------------------------------------ energía y batería
+    def build_tab_power(self):
+        w = QWidget()
+        lay = QVBoxLayout(w)
+        lay.setContentsMargins(14, 14, 14, 14)
+        lay.setSpacing(12)
+        bat = read_battery()
+        box = QGroupBox("Batería")
+        form = QFormLayout(box)
+        form.setSpacing(10)
+        if bat["present"]:
+            cap = bat.get("capacity")
+            lbl = QLabel(f"{cap} %" if cap is not None else "—")
+            lbl.setObjectName("statusTitle")
+            form.addRow("Carga:", lbl)
+            st = bat.get("status") or "—"
+            st_es = {"Charging": "Cargando", "Discharging": "Descargando",
+                     "Full": "Carga completa", "Not charging": "Sin carga",
+                     "Unknown": "Desconocido"}.get(st, st)
+            form.addRow("Estado:", QLabel(st_es))
+            ac = bat.get("ac_online")
+            if ac is not None:
+                form.addRow("Alimentación externa:", QLabel("Conectada" if ac else "Desconectada"))
+        else:
+            msg = QLabel("No se detecta batería en este equipo (alimentación fija).")
+            msg.setObjectName("muted")
+            msg.setWordWrap(True)
+            form.addRow("Batería:", msg)
+        lay.addWidget(box)
+
+        box2 = QGroupBox("Rendimiento y energía")
+        f2 = QFormLayout(box2)
+        f2.setSpacing(10)
+        gov = ""
+        try:
+            gov = open("/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor").read().strip()
+        except Exception:
+            pass
+        gov_es = {"powersave": "Ahorro de energía", "performance": "Rendimiento",
+                  "schedutil": "Equilibrado (schedutil)", "ondemand": "Equilibrado (ondemand)"}.get(gov, gov or "No disponible")
+        f2.addRow("Gobernador de CPU:", QLabel(gov_es))
+        pp = shutil.which("powerprofilesctl")
+        prof = ""
+        if pp:
+            rc, out, _ = _run([pp, "get"], timeout=5)
+            prof = out.strip() if rc == 0 else ""
+        prof_es = {"power-saver": "Ahorro de energía", "balanced": "Equilibrado",
+                   "performance": "Rendimiento"}.get(prof, prof or "No disponible")
+        f2.addRow("Perfil de energía:", QLabel(prof_es))
+        note = QLabel("El brillo de la pantalla se ajusta en la página «Pantalla». "
+                      "El perfil de energía y el gobernador dependen del hardware y del sistema.")
+        note.setObjectName("muted")
+        note.setWordWrap(True)
+        f2.addRow("", note)
+        lay.addWidget(box2)
+        lay.addStretch(1)
+        return w
+
+    # ------------------------------------------------------ impresoras
+    def build_tab_printers(self):
+        w = QWidget()
+        lay = QVBoxLayout(w)
+        lay.setContentsMargins(14, 14, 14, 14)
+        lay.setSpacing(12)
+        info = read_printers()
+        box = QGroupBox("Impresoras")
+        v = QVBoxLayout(box)
+        v.setSpacing(8)
+        status = QLabel("Servicio CUPS: " + ("activo" if info["cups"] else "inactivo"))
+        status.setObjectName("muted")
+        v.addWidget(status)
+        if info["printers"]:
+            if info["default"]:
+                dl = QLabel(f"Impresora predeterminada: {info['default']}")
+                dl.setObjectName("muted")
+                v.addWidget(dl)
+            for pr in info["printers"]:
+                row = QLabel(f"{pr['name']}  —  {pr['status']}")
+                row.setWordWrap(True)
+                row.setTextInteractionFlags(Qt.TextSelectableByMouse)
+                v.addWidget(row)
+        elif info["error"]:
+            err = QLabel(info["error"])
+            err.setWordWrap(True)
+            err.setObjectName("muted")
+            v.addWidget(err)
+        else:
+            none = QLabel("No hay impresoras configuradas.")
+            none.setObjectName("muted")
+            v.addWidget(none)
+        note = QLabel("Para añadir o configurar impresoras se usa la interfaz web de CUPS. "
+                      "Puedes abrirla en el navegador con el botón inferior.")
+        note.setObjectName("muted")
+        note.setWordWrap(True)
+        v.addWidget(note)
+        btn_row = QHBoxLayout()
+        btn_cups = QPushButton("Abrir CUPS en el navegador")
+        btn_cups.clicked.connect(lambda: self._launch("xdg-open", ["http://localhost:631"]))
+        btn_cups.setEnabled(bool(info["cups"]))
+        btn_row.addWidget(btn_cups)
+        btn_row.addStretch(1)
+        v.addLayout(btn_row)
+        lay.addWidget(box)
+        lay.addStretch(1)
+        return w
+
+    # ------------------------------------------------------ bluetooth
+    def build_tab_bluetooth(self):
+        w = QWidget()
+        lay = QVBoxLayout(w)
+        lay.setContentsMargins(14, 14, 14, 14)
+        lay.setSpacing(12)
+        bt = read_bluetooth_center()
+        self._bt_initial = {
+            "powered": bool(bt.get("powered")),
+            "discoverable": bool(bt.get("discoverable")),
+            "pairable": bool(bt.get("pairable")),
+        }
+        box = QGroupBox("Adaptador Bluetooth")
+        v = QVBoxLayout(box)
+        v.setSpacing(8)
+        if bt.get("available"):
+            name = bt.get("alias") or "Adaptador Bluetooth"
+            addr = bt.get("address") or ""
+            lbl = QLabel(name + (f"  ·  {addr}" if addr else ""))
+            lbl.setObjectName("muted")
+            v.addWidget(lbl)
+            self.chk_bt_power = QCheckBox("Bluetooth activado")
+            self.chk_bt_power.setChecked(bool(bt.get("powered")))
+            v.addWidget(self.chk_bt_power)
+            self.chk_bt_discoverable = QCheckBox("Visible para otros dispositivos")
+            self.chk_bt_discoverable.setChecked(bool(bt.get("discoverable")))
+            v.addWidget(self.chk_bt_discoverable)
+            self.chk_bt_pairable = QCheckBox("Permitir emparejamiento")
+            self.chk_bt_pairable.setChecked(bool(bt.get("pairable")))
+            v.addWidget(self.chk_bt_pairable)
+            devices = bt.get("devices") or []
+            dev_box = QGroupBox("Dispositivos emparejados")
+            dv = QVBoxLayout(dev_box)
+            if devices:
+                for dev in devices:
+                    st = "Conectado" if dev.get("connected") else "Desemparejado"
+                    row = QLabel(f"{dev['name']}  ·  {dev['mac']}  —  {st}")
+                    row.setTextInteractionFlags(Qt.TextSelectableByMouse)
+                    dv.addWidget(row)
+            else:
+                emp = QLabel("No hay dispositivos emparejados.")
+                emp.setObjectName("muted")
+                dv.addWidget(emp)
+            v.addWidget(dev_box)
+            btn_open = QPushButton("Abrir gestor de Bluetooth…")
+            btn_open.clicked.connect(lambda: self._launch(
+                os.path.join(HOME, ".local/share/qt-desktop/bin/titan-bluetooth")))
+            v.addWidget(btn_open, 0, Qt.AlignLeft)
+        else:
+            self.chk_bt_power = None
+            self.chk_bt_discoverable = None
+            self.chk_bt_pairable = None
+            err = QLabel(bt.get("error") or "No hay adaptador Bluetooth disponible.")
+            err.setObjectName("muted")
+            err.setWordWrap(True)
+            v.addWidget(err)
+        note = QLabel("Para buscar, emparejar, conectar o quitar dispositivos usa el gestor de Bluetooth. "
+                      "El cambio de estado del adaptador se aplica al pulsar «Aplicar».")
+        note.setObjectName("muted")
+        note.setWordWrap(True)
+        v.addWidget(note)
+        lay.addWidget(box)
+        lay.addStretch(1)
+        return w
+
+    def apply_bluetooth(self):
+        init = getattr(self, "_bt_initial", None)
+        if not init or getattr(self, "chk_bt_power", None) is None:
+            return
+        want = {
+            "powered": bool(self.chk_bt_power.isChecked()),
+            "discoverable": bool(self.chk_bt_discoverable.isChecked()),
+            "pairable": bool(self.chk_bt_pairable.isChecked()),
+        }
+        if want["powered"] != init["powered"]:
+            rc, out, err = _run(["bluetoothctl", "power", "on" if want["powered"] else "off"], timeout=15)
+            if rc == 0:
+                init["powered"] = want["powered"]
+            else:
+                self._apply_errors.append(f"Bluetooth: {err or out or 'no se pudo cambiar'}")
+        if want["powered"]:
+            for key, cmd in (("discoverable", "discoverable"), ("pairable", "pairable")):
+                if want[key] != init[key]:
+                    rc, out, err = _run(["bluetoothctl", cmd, "on" if want[key] else "off"], timeout=15)
+                    if rc == 0:
+                        init[key] = want[key]
+                    else:
+                        self._apply_errors.append(f"Bluetooth {cmd}: {err or out or 'no se pudo cambiar'}")
+
     def build_tab_gtk(self):
         w = QWidget()
         lay = QVBoxLayout(w)
@@ -2451,6 +3241,7 @@ class AppearanceWindow(QMainWindow):
             "metrics": widget_metrics,
             "colors": {k: b.color().name() for k, b in self.widget_color_btns.items()},
         }
+        self._apply_errors = []
         try:
             apply_lxqt(st)
             apply_gtk(st)
@@ -2460,6 +3251,11 @@ class AppearanceWindow(QMainWindow):
             apply_menu_config(menu_hidden, menu_cats)
             apply_widget_config(widget_cfg)
             self.apply_wayfire()
+            for fn in (self.apply_display, self.apply_input, self.apply_datetime, self.apply_bluetooth):
+                try:
+                    fn()
+                except Exception as exc:
+                    self._apply_errors.append(str(exc))
             self.menu_hidden = menu_hidden
             self.widget_cfg = widget_cfg
             dark = is_dark_mode()
@@ -2486,7 +3282,12 @@ class AppearanceWindow(QMainWindow):
                 pal.setColor(QPalette.HighlightedText, text_on(QColor(accent)))
                 app.setPalette(pal)
 
-        self.status.setText("Cambios aplicados ✓  ·  panel, widget, ventanas, fondo y menú se actualizan en vivo; apps GTK al reiniciarse.")
+        status = "Cambios aplicados ✓  ·  panel, widget, ventanas, fondo y menú se actualizan en vivo; apps GTK al reiniciarse."
+        errs = getattr(self, "_apply_errors", [])
+        if errs:
+            status += "  ·  Avisos: " + " | ".join(errs[:4])
+        self.status.setText(status)
+        self.status.setStyleSheet(f"color: {self._apply_danger if errs else self._muted};")
         self.st["_old_wallpaper"] = st["wallpaper"]
 
 
