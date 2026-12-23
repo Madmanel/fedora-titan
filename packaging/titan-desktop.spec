@@ -41,6 +41,15 @@ Requires:       python3-gobject
 Requires:       dnf5daemon-server
 Requires:       flatpak
 Requires:       udisks2
+# Particiones
+Requires:       polkit
+Requires:       util-linux
+Requires:       e2fsprogs
+Requires:       btrfs-progs
+Requires:       xfsprogs
+Requires:       dosfstools
+Requires:       exfatprogs
+Requires:       ntfsprogs
 
 %description
 Escritorio Titan: shell Quickshell (panel, lanzador, widget nativo, notificaciones,
