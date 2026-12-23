@@ -20,7 +20,7 @@ from PySide6.QtWidgets import (
     QInputDialog, QTabWidget, QScrollArea, QGridLayout, QSizePolicy,
 )
 
-from titan_common import HOME, accent, fmt_duration, human_size, init_app, is_dark, theme_icon, instancia_unica
+from titan_common import HOME, accent, fmt_duration, human_size, init_app, is_dark, theme_icon, instancia_unica, seguir_modo, estilo
 
 
 class Sparkline(QWidget):
@@ -75,13 +75,6 @@ class StatCard(QFrame):
     def __init__(self, title, color, show_graph=True, parent=None):
         super().__init__(parent)
         self.setObjectName("statCard")
-        dark = is_dark()
-        bg = "#20232c" if dark else "#ffffff"
-        bd = "#343a48" if dark else "#d8e0eb"
-        fg = "#f1f4fa" if dark else "#1d1d1f"
-        dim = "#9aa5b8" if dark else "#6e7681"
-        self.setStyleSheet(
-            f"QFrame#statCard {{ background: {bg}; border: 1px solid {bd}; border-radius: 14px; }}")
         lay = QVBoxLayout(self)
         lay.setContentsMargins(16, 12, 16, 12)
         lay.setSpacing(2)
@@ -89,7 +82,6 @@ class StatCard(QFrame):
         dot = QLabel("●")
         dot.setStyleSheet(f"color: {color}; font-size: 11pt;")
         self.lbl_title = QLabel(title)
-        self.lbl_title.setStyleSheet(f"color: {dim}; font-size: 10pt;")
         top.addWidget(dot)
         top.addWidget(self.lbl_title)
         top.addStretch(1)
@@ -97,15 +89,27 @@ class StatCard(QFrame):
         self.lbl_value = QLabel("--")
         f = QFont(); f.setPointSize(19)
         self.lbl_value.setFont(f)
-        self.lbl_value.setStyleSheet(f"color: {fg};")
         lay.addWidget(self.lbl_value)
         self.lbl_sub = QLabel("")
-        self.lbl_sub.setStyleSheet(f"color: {dim}; font-size: 9pt;")
         lay.addWidget(self.lbl_sub)
         self.spark = None
         if show_graph:
             self.spark = Sparkline(color)
             lay.addWidget(self.spark)
+        self._tema()
+        seguir_modo(lambda oscuro: self._tema())
+
+    def _tema(self):
+        dark = is_dark()
+        bg = "#20232c" if dark else "#ffffff"
+        bd = "#343a48" if dark else "#d8e0eb"
+        fg = "#f1f4fa" if dark else "#1d1d1f"
+        dim = "#9aa5b8" if dark else "#6e7681"
+        self.setStyleSheet(
+            f"QFrame#statCard {{ background: {bg}; border: 1px solid {bd}; border-radius: 14px; }}")
+        self.lbl_title.setStyleSheet(f"color: {dim}; font-size: 10pt;")
+        self.lbl_value.setStyleSheet(f"color: {fg};")
+        self.lbl_sub.setStyleSheet(f"color: {dim}; font-size: 9pt;")
 
 
 STATUS_ES = {
@@ -167,14 +171,18 @@ class ResourceGraph(QWidget):
         self.fixed_max = max_value
         self.series = [{"name": s.get("name", ""), "color": QColor(s["color"]),
                         "values": deque([0.0] * 60, maxlen=60)} for s in series]
+        self._colores()
+        seguir_modo(lambda oscuro: (self._colores(), self.update()))
+        self.setMinimumHeight(height)
+        self.setMaximumHeight(height)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+
+    def _colores(self):
         self.dark = is_dark()
         self.bg = QColor("#20232c" if self.dark else "#ffffff")
         self.fg = QColor("#eef2fa" if self.dark else "#1d1d1f")
         self.dim = QColor("#98a3b8" if self.dark else "#6f7785")
         self.line = QColor("#2c3240" if self.dark else "#d9e1ec")
-        self.setMinimumHeight(height)
-        self.setMaximumHeight(height)
-        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
 
     def add(self, idx, value):
         if 0 <= idx < len(self.series):
@@ -269,30 +277,8 @@ class MonitorWindow(QMainWindow):
         self.setWindowIcon(theme_icon("titan-monitor", "utilities-system-monitor"))
         self.resize(1050, 700)
         self.setMinimumSize(760, 520)
-        self.accent = accent()
-        self.acc_name = self.accent.name()
-        self.dark = is_dark()
-        bg = "#15171e" if self.dark else "#f4f6fa"
-        fg = "#eef2fa" if self.dark else "#1d1d1f"
-        dim = "#98a3b8" if self.dark else "#6f7785"
-        card = "#20232c" if self.dark else "#ffffff"
-        line = "#2c3240" if self.dark else "#d9e1ec"
-        self.setStyleSheet(
-            f"QMainWindow {{ background: {bg}; }}"
-            f"QWidget {{ color: {fg}; }}"
-            f"QLineEdit, QComboBox {{ background: {card}; border: 1px solid {line}; border-radius: 8px; padding: 6px 8px; }}"
-            f"QPushButton {{ background: {card}; border: 1px solid {line}; border-radius: 8px; padding: 6px 12px; }}"
-            f"QPushButton:hover {{ border-color: {self.acc_name}; }}"
-            f"QTreeWidget {{ background: {card}; alternate-background-color: {'#1b1e26' if self.dark else '#f7f9fc'};"
-            f" border: 1px solid {line}; border-radius: 12px; outline: none; }}"
-            f"QTreeWidget::item {{ padding: 3px 2px; }}"
-            f"QTreeWidget::item:selected {{ background: {self.acc_name}; color: white; }}"
-            f"QHeaderView::section {{ background: {card}; color: {dim}; border: none; padding: 6px; }}"
-            f"QTabWidget::pane {{ border: none; background: transparent; }}"
-            f"QTabBar::tab {{ background: transparent; color: {dim}; padding: 7px 16px; border: none; }}"
-            f"QTabBar::tab:selected {{ color: {fg}; border-bottom: 2px solid {self.acc_name}; }}"
-            f"QTabBar::tab:hover:!selected {{ color: {fg}; }}"
-            f"QScrollArea {{ background: transparent; border: none; }}")
+        self._tema()
+        seguir_modo(lambda oscuro: self._tema())
 
         central = QWidget()
         self.setCentralWidget(central)
@@ -344,11 +330,11 @@ class MonitorWindow(QMainWindow):
 
         bar = QHBoxLayout()
         self.lbl_count = QLabel("")
-        self.lbl_count.setStyleSheet(f"color: {dim};")
+        estilo(self.lbl_count, lambda: f"color: {self._dim};")
         bar.addWidget(self.lbl_count)
         bar.addStretch(1)
         self.lbl_hint = QLabel("Clic derecho sobre un proceso para ver acciones")
-        self.lbl_hint.setStyleSheet(f"color: {dim};")
+        estilo(self.lbl_hint, lambda: f"color: {self._dim};")
         bar.addWidget(self.lbl_hint)
         self.btn_tree = QPushButton("Árbol")
         self.btn_tree.setCheckable(True)
@@ -436,6 +422,34 @@ class MonitorWindow(QMainWindow):
         self.refresh()
 
     # ---------------- recursos (gráficas)
+    def _tema(self):
+        """Colores y hoja de estilo del modo actual (también al pasar de claro a oscuro)."""
+        self.accent = accent()
+        self.acc_name = self.accent.name()
+        self.dark = is_dark()
+        bg = "#15171e" if self.dark else "#f4f6fa"
+        fg = "#eef2fa" if self.dark else "#1d1d1f"
+        dim = "#98a3b8" if self.dark else "#6f7785"
+        card = "#20232c" if self.dark else "#ffffff"
+        line = "#2c3240" if self.dark else "#d9e1ec"
+        self._dim = dim
+        self.setStyleSheet(
+            f"QMainWindow {{ background: {bg}; }}"
+            f"QWidget {{ color: {fg}; }}"
+            f"QLineEdit, QComboBox {{ background: {card}; border: 1px solid {line}; border-radius: 8px; padding: 6px 8px; }}"
+            f"QPushButton {{ background: {card}; border: 1px solid {line}; border-radius: 8px; padding: 6px 12px; }}"
+            f"QPushButton:hover {{ border-color: {self.acc_name}; }}"
+            f"QTreeWidget {{ background: {card}; alternate-background-color: {'#1b1e26' if self.dark else '#f7f9fc'};"
+            f" border: 1px solid {line}; border-radius: 12px; outline: none; }}"
+            f"QTreeWidget::item {{ padding: 3px 2px; }}"
+            f"QTreeWidget::item:selected {{ background: {self.acc_name}; color: white; }}"
+            f"QHeaderView::section {{ background: {card}; color: {dim}; border: none; padding: 6px; }}"
+            f"QTabWidget::pane {{ border: none; background: transparent; }}"
+            f"QTabBar::tab {{ background: transparent; color: {dim}; padding: 7px 16px; border: none; }}"
+            f"QTabBar::tab:selected {{ color: {fg}; border-bottom: 2px solid {self.acc_name}; }}"
+            f"QTabBar::tab:hover:!selected {{ color: {fg}; }}"
+            f"QScrollArea {{ background: transparent; border: none; }}")
+
     def _build_resources_tab(self):
         tab = QWidget()
         outer = QVBoxLayout(tab)

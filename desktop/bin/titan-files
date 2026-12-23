@@ -35,7 +35,7 @@ try:
 except ImportError:
     from PySide6.QtGui import QFileSystemModel
 
-from titan_common import HOME, human_size, icon_for, init_app, open_path, theme_icon, accent, is_dark, instancia_unica
+from titan_common import HOME, human_size, icon_for, init_app, open_path, theme_icon, accent, is_dark, instancia_unica, poner_hoja, seguir_modo
 from titan_common import theme_icon as _theme_icon_base
 
 # En modo oscuro los iconos monocromos de la interfaz (barra de herramientas, migas,
@@ -54,7 +54,9 @@ def _is_dark_cached():
 
 def theme_icon(name, fallback="qt-appearance"):
     ic = _theme_icon_base(name, fallback)
-    if not name or ic.isNull() or not _is_dark_cached():
+    # Con el tema de iconos Titan-Dark los simbólicos ya vienen claros, y los iconos del tema se
+    # actualizan solos al pasar de claro a oscuro: solo se tiñen si falta ese tema.
+    if not name or ic.isNull() or not _is_dark_cached() or QIcon.themeName().startswith("Titan"):
         return ic
     if name not in _MONO_ICONS and not name.endswith("-symbolic"):
         return ic
@@ -1488,7 +1490,7 @@ class FilesWindow(QMainWindow):
         geo = self.settings.value("geometry")
         if geo:
             self.restoreGeometry(geo)
-        QApplication.instance().setStyleSheet(self._build_qss())
+        poner_hoja(QApplication.instance(), self._build_qss())
         if start_path:
             sp = os.path.abspath(os.path.expanduser(start_path))
             if os.path.isfile(sp):
@@ -1514,6 +1516,20 @@ class FilesWindow(QMainWindow):
         self.sel_side_acc = f"rgba({a.red()},{a.green()},{a.blue()},{0.28 if d else 0.16})"
         self.sel_side_text = a.lighter(150).name() if d else a.darker(150).name()
         self.entry_bg = "#2a2a31" if d else "#f2f2f7"
+
+    def aplicar_modo(self, dark):
+        """Cambio de claro/oscuro (o de acento) en vivo, sin reiniciar la ventana."""
+        _DARK_CACHE.clear()
+        self.dark = dark
+        self.acc = accent()
+        if getattr(self, "delegate", None) is not None:
+            self.delegate.dark = dark
+            self.delegate.acc = self.acc
+        self._init_colors()
+        poner_hoja(QApplication.instance(), self._build_qss())
+        for w in self.findChildren(QFrame):
+            if w.styleSheet().startswith("background: ") and w.maximumHeight() == 1:
+                w.setStyleSheet(f"background: {self.line}; border: none;")
 
     def _build_qss(self):
         acc, bg, header_bg, side_bg, fg, dim, line = (
@@ -2142,7 +2158,7 @@ QLabel#zoomLabel {{ color: {fg}; padding: 0 8px 0 10px; }}
         self.side_items = {}
 
         def make_item(key, label, icon, token, fallback="folder", tip=None):
-            it = QListWidgetItem(icon_for(icon, 18, fallback), label)
+            it = QListWidgetItem(theme_icon(icon, fallback), label)
             it.setData(Qt.UserRole, token)
             it.setSizeHint(QSize(0, 36))
             if tip:
@@ -2377,7 +2393,7 @@ QLabel#zoomLabel {{ color: {fg}; padding: 0 8px 0 10px; }}
     def _populate_devices(self, devs):
         self.devices.clear()
         # El sistema de archivos raíz siempre está disponible en «Dispositivos»
-        root_it = QListWidgetItem(icon_for("drive-harddisk", 18, "folder"), "Sistema de archivos")
+        root_it = QListWidgetItem(theme_icon("drive-harddisk", "folder"), "Sistema de archivos")
         root_it.setData(Qt.UserRole, "/")
         root_it.setData(Qt.UserRole + 1, "")
         root_it.setToolTip("Sistema de archivos raíz (/)")
@@ -2385,7 +2401,7 @@ QLabel#zoomLabel {{ color: {fg}; padding: 0 8px 0 10px; }}
         self.devices.addItem(root_it)
         for d in devs:
             mp = d["mount"]
-            it = QListWidgetItem(icon_for("drive-removable-media-usb", 18, "drive-removable-media"), d["name"])
+            it = QListWidgetItem(theme_icon("drive-removable-media-usb", "drive-removable-media"), d["name"])
             it.setData(Qt.UserRole, mp or "")
             it.setData(Qt.UserRole + 1, d["dev"])
             it.setData(Qt.UserRole + 2, d["fstype"])
@@ -3476,7 +3492,7 @@ QLabel#zoomLabel {{ color: {fg}; padding: 0 8px 0 10px; }}
             return
         has = _trash_has_items()
         icon_name = "user-trash-full" if has else "user-trash"
-        self.trash_item.setIcon(icon_for(icon_name, 18, "user-trash"))
+        self.trash_item.setIcon(theme_icon(icon_name, "user-trash"))
         if hasattr(self, "btn_clear_trash"):
             self.btn_clear_trash.setEnabled(has)
         if self.is_trash_view() and hasattr(self, "crumb_bar"):
@@ -5116,6 +5132,7 @@ def main():
         return 0
     w = FilesWindow(path)
     ventana.append(w)
+    seguir_modo(w.aplicar_modo)
     w.show()
     return app.exec()
 

@@ -12,7 +12,7 @@ from PySide6.QtWidgets import (
     QLabel, QStyle,
 )
 
-from titan_common import HOME, human_size, init_app, theme_icon, instancia_unica
+from titan_common import HOME, human_size, init_app, theme_icon, instancia_unica, seguir_modo, estilo, vivo
 
 IMAGE_EXT = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".tif", ".tiff", ".svg", ".avif", ".jxl"}
 THEME_FILE = os.path.join(HOME, ".config/qt-shell/theme.json")
@@ -105,6 +105,75 @@ class ImagesWindow(QMainWindow):
         super().__init__()
         self.setWindowIcon(theme_icon("titan-images", "image-x-generic"))
         self.resize(1050, 720)
+        self._tema()
+        seguir_modo(lambda oscuro: self._tema())
+        self.files = []
+        self.index = -1
+        self.rotation = 0
+        self.current_pm = QPixmap()
+        self.current_path = None
+
+        central = QWidget()
+        self.setCentralWidget(central)
+        lay = QVBoxLayout(central)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(0)
+        self.view = ImageView()
+        vivo(lambda: self.view.setBackgroundBrush(QColor(self.view_bg)))
+        lay.addWidget(self.view, 1)
+
+        self.strip = QListWidget()
+        self.strip.setFlow(QListWidget.LeftToRight)
+        self.strip.setViewMode(QListWidget.IconMode)
+        self.strip.setIconSize(QSize(112, 72))
+        self.strip.setFixedHeight(112)
+        self.strip.setSpacing(6)
+        self.strip.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.strip.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        self.strip.setMovement(QListWidget.Static)
+        self.strip.setWrapping(False)
+        self.strip.itemClicked.connect(self.strip_clicked)
+        lay.addWidget(self.strip)
+
+        tb = QToolBar("Imagen")
+        tb.setMovable(False)
+        tb.setIconSize(QSize(24, 24))
+        tb.setToolButtonStyle(Qt.ToolButtonIconOnly)
+        self.addToolBar(tb)
+        def act(icon, text, shortcut, slot):
+            a = QAction(text, self)
+            vivo(lambda a=a, icon=icon: a.setIcon(tinted_icon(icon, self.fg)))
+            if shortcut:
+                a.setShortcut(QKeySequence(shortcut))
+            a.triggered.connect(slot)
+            tb.addAction(a)
+            return a
+        act("document-open", "Abrir", "Ctrl+O", self.open_dialog)
+        tb.addSeparator()
+        self.act_prev = act("go-previous", "Anterior", "Left", self.prev_image)
+        self.act_next = act("go-next", "Siguiente", "Right", self.next_image)
+        tb.addSeparator()
+        act("zoom-out", "Alejar", "Ctrl+-", lambda: self.view.zoom(1 / 1.25))
+        act("zoom-in", "Acercar", "Ctrl+=", lambda: self.view.zoom(1.25))
+        act("zoom-fit-best", "Ajustar", "Ctrl+0", self.view.fit)
+        act("zoom-original", "Tamaño real", "Ctrl+1", self.view.actual)
+        tb.addSeparator()
+        act("object-rotate-left", "Girar izquierda", "Ctrl+L", lambda: self.rotate(-90))
+        act("object-rotate-right", "Girar derecha", "Ctrl+R", lambda: self.rotate(90))
+        act("view-fullscreen", "Pantalla completa", "F11", self.toggle_fullscreen)
+
+        self.info = QLabel("")
+        estilo(self.info, lambda: f"padding: 4px 12px; color: {self.dim}; background: transparent;")
+        self.statusBar().addWidget(self.info, 1)
+
+        self._fs = False
+        if path and os.path.isdir(path):
+            self.load_folder(path)
+        elif path and os.path.isfile(path):
+            self.load_folder(os.path.dirname(os.path.abspath(path)), os.path.abspath(path))
+
+    def _tema(self):
+        """Colores y hoja de estilo del modo actual (también al pasar de claro a oscuro)."""
         theme = load_theme()
         accent = QColor(theme.get("accent", "#007aff"))
         dark = theme.get("mode") == "dark"
@@ -136,69 +205,6 @@ class ImagesWindow(QMainWindow):
             f"QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {{ width: 0; height: 0; }}"
             f"QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal {{ background: transparent; }}"
             f"QStatusBar {{ background: {self.bar}; color: {self.dim}; border-top: 1px solid {self.line}; }}")
-        self.files = []
-        self.index = -1
-        self.rotation = 0
-        self.current_pm = QPixmap()
-        self.current_path = None
-
-        central = QWidget()
-        self.setCentralWidget(central)
-        lay = QVBoxLayout(central)
-        lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(0)
-        self.view = ImageView()
-        self.view.setBackgroundBrush(QColor(self.view_bg))
-        lay.addWidget(self.view, 1)
-
-        self.strip = QListWidget()
-        self.strip.setFlow(QListWidget.LeftToRight)
-        self.strip.setViewMode(QListWidget.IconMode)
-        self.strip.setIconSize(QSize(112, 72))
-        self.strip.setFixedHeight(112)
-        self.strip.setSpacing(6)
-        self.strip.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        self.strip.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
-        self.strip.setMovement(QListWidget.Static)
-        self.strip.setWrapping(False)
-        self.strip.itemClicked.connect(self.strip_clicked)
-        lay.addWidget(self.strip)
-
-        tb = QToolBar("Imagen")
-        tb.setMovable(False)
-        tb.setIconSize(QSize(24, 24))
-        tb.setToolButtonStyle(Qt.ToolButtonIconOnly)
-        self.addToolBar(tb)
-        def act(icon, text, shortcut, slot):
-            a = QAction(tinted_icon(icon, self.fg), text, self)
-            if shortcut:
-                a.setShortcut(QKeySequence(shortcut))
-            a.triggered.connect(slot)
-            tb.addAction(a)
-            return a
-        act("document-open", "Abrir", "Ctrl+O", self.open_dialog)
-        tb.addSeparator()
-        self.act_prev = act("go-previous", "Anterior", "Left", self.prev_image)
-        self.act_next = act("go-next", "Siguiente", "Right", self.next_image)
-        tb.addSeparator()
-        act("zoom-out", "Alejar", "Ctrl+-", lambda: self.view.zoom(1 / 1.25))
-        act("zoom-in", "Acercar", "Ctrl+=", lambda: self.view.zoom(1.25))
-        act("zoom-fit-best", "Ajustar", "Ctrl+0", self.view.fit)
-        act("zoom-original", "Tamaño real", "Ctrl+1", self.view.actual)
-        tb.addSeparator()
-        act("object-rotate-left", "Girar izquierda", "Ctrl+L", lambda: self.rotate(-90))
-        act("object-rotate-right", "Girar derecha", "Ctrl+R", lambda: self.rotate(90))
-        act("view-fullscreen", "Pantalla completa", "F11", self.toggle_fullscreen)
-
-        self.info = QLabel("")
-        self.info.setStyleSheet(f"padding: 4px 12px; color: {self.dim}; background: transparent;")
-        self.statusBar().addWidget(self.info, 1)
-
-        self._fs = False
-        if path and os.path.isdir(path):
-            self.load_folder(path)
-        elif path and os.path.isfile(path):
-            self.load_folder(os.path.dirname(os.path.abspath(path)), os.path.abspath(path))
 
     def load_folder(self, folder, select=None):
         self.files = []

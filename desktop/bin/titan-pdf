@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (
     QInputDialog, QListView, QAbstractItemView,
 )
 
-from titan_common import HOME, init_app, human_size, theme_icon, instancia_unica
+from titan_common import HOME, init_app, human_size, theme_icon, instancia_unica, seguir_modo, estilo, vivo
 
 THEME_FILE = os.path.join(HOME, ".config/qt-shell/theme.json")
 THUMB_SIZE = QSize(108, 146)
@@ -56,6 +56,197 @@ class PdfWindow(QMainWindow):
         self.settings = QSettings("Titan", "Pdf")
         self.setWindowIcon(theme_icon("titan-pdf", "application-pdf"))
         self.setAcceptDrops(True)
+        self._tema()
+        seguir_modo(lambda oscuro: self._tema())
+        self.resize(1120, 740)
+        self.setMinimumSize(820, 560)
+        self.path = None
+        self.matches = []
+        self.match_idx = -1
+        self._thumb_gen = 0
+        self._thumb_queue = []
+        self._pending_page = None
+        self._fs = False
+        self._doc_key = None
+
+        self.doc = QPdfDocument(self)
+        self.search_model = QPdfSearchModel(self)
+        self.search_model.setDocument(self.doc)
+        self.bookmark_model = QPdfBookmarkModel(self)
+        self.bookmark_model.setDocument(self.doc)
+
+        # ------------------------------------------------------------ barra
+        tb = QToolBar("PDF")
+        tb.setMovable(False)
+        tb.setIconSize(QSize(22, 22))
+        tb.setToolButtonStyle(Qt.ToolButtonIconOnly)
+        self.addToolBar(tb)
+
+        def act(icon, text, shortcut, slot, checkable=False, color=None):
+            a = QAction(text, self)
+            vivo(lambda a=a, icon=icon, color=color: a.setIcon(tinted_icon(icon, color or self.fg)))
+            if shortcut:
+                a.setShortcut(QKeySequence(shortcut))
+            a.setCheckable(checkable)
+            a.triggered.connect(slot)
+            self.addAction(a)
+            tb.addAction(a)
+            return a
+
+        act("document-open", "Abrir", "Ctrl+O", self.open_dialog, color=self.accent)
+        self.act_sidebar = act("view-sidebar", "Barra lateral", "F9", self.toggle_sidebar, True, self.accent)
+        self.act_sidebar.setChecked(str(self.settings.value("sidebar", "true")).lower() not in ("0", "false", "no"))
+        tb.addSeparator()
+
+        self.act_prev = act("go-previous", "Página anterior", "Ctrl+Left", lambda: self.step_page(-1), color=self.accent)
+        self.spin_page = QSpinBox()
+        self.spin_page.setMinimum(1)
+        self.spin_page.setMaximum(1)
+        self.spin_page.setSuffix(" / 1")
+        self.spin_page.setMinimumWidth(78)
+        self.spin_page.setToolTip("Ir a la página")
+        self.spin_page.valueChanged.connect(self.page_spin_changed)
+        tb.addWidget(self.spin_page)
+        self.act_next = act("go-next", "Página siguiente", "Ctrl+Right", lambda: self.step_page(1), color=self.accent)
+        tb.addSeparator()
+
+        act("zoom-out", "Alejar", "Ctrl+-", lambda: self.zoom(1 / 1.2), color=self.accent)
+        self.lbl_zoom = QLabel("100 %")
+        self.lbl_zoom.setMinimumWidth(46)
+        self.lbl_zoom.setAlignment(Qt.AlignCenter)
+        estilo(self.lbl_zoom, lambda: f"color: {self.fg}; padding: 0 2px;")
+        tb.addWidget(self.lbl_zoom)
+        act("zoom-in", "Acercar", "Ctrl+=", lambda: self.zoom(1.2), color=self.accent)
+        act("zoom-fit-best", "Ajustar ancho", "Ctrl+0", self.fit_width, color=self.accent)
+        act("zoom-original", "Ajustar página", "Ctrl+1", self.fit_page, color=self.accent)
+        tb.addSeparator()
+
+        self.search = QLineEdit()
+        self.search.setPlaceholderText("Buscar en el PDF…")
+        self.search.setClearButtonEnabled(True)
+        self.search.setMaximumWidth(190)
+        self.search.setToolTip("Buscar en el PDF (Ctrl+F · Intro · F3 siguiente · Mayús+F3 anterior)")
+        self.search.textChanged.connect(self._search_text_changed)
+        self.search.returnPressed.connect(self._run_search_now)
+        tb.addWidget(self.search)
+        self.act_prev_match = act("go-up-search", "Coincidencia anterior", "Shift+F3", lambda: self.next_match(-1), color=self.accent)
+        self.act_next_match = act("go-down-search", "Siguiente coincidencia", "F3", lambda: self.next_match(1), color=self.accent)
+        self.lbl_search = QLabel("")
+        estilo(self.lbl_search, lambda: f"padding: 0 4px; color: {self.dim};")
+        self.lbl_search.setMinimumWidth(58)
+        tb.addWidget(self.lbl_search)
+        tb.addSeparator()
+
+        act("view-fullscreen", "Pantalla completa", "F11", self.toggle_fullscreen, color=self.accent)
+
+        self.btn_menu = QToolButton()
+        vivo(lambda: self.btn_menu.setIcon(tinted_icon("open-menu-symbolic", self.fg)))
+        self.btn_menu.setToolTip("Menú")
+        self.btn_menu.setPopupMode(QToolButton.InstantPopup)
+        estilo(self.btn_menu, lambda: f"QToolButton {{ padding: 5px 7px; border-radius: 7px; }}")
+        self.main_menu = QMenu(self)
+        self.main_menu.aboutToShow.connect(self._fill_menu)
+        self.btn_menu.setMenu(self.main_menu)
+        tb.addWidget(self.btn_menu)
+
+        # ------------------------------------------------------------ lateral
+        self.side_tabs = QTabWidget()
+        self.side_tabs.setDocumentMode(True)
+        self.pages_list = QListWidget()
+        self.pages_list.setViewMode(QListView.IconMode)
+        self.pages_list.setFlow(QListView.TopToBottom)
+        self.pages_list.setWrapping(False)
+        self.pages_list.setMovement(QListView.Static)
+        self.pages_list.setResizeMode(QListView.Adjust)
+        self.pages_list.setIconSize(THUMB_SIZE)
+        self.pages_list.setGridSize(QSize(126, 176))
+        self.pages_list.setSpacing(4)
+        self.pages_list.setUniformItemSizes(True)
+        self.pages_list.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
+        self.pages_list.setSelectionMode(QAbstractItemView.SingleSelection)
+        self.pages_list.itemClicked.connect(self.sidebar_clicked)
+        self.side_tabs.addTab(self.pages_list, "Páginas")
+        self.outline_view = QTreeView()
+        self.outline_view.setHeaderHidden(True)
+        self.outline_view.setModel(self.bookmark_model)
+        self.outline_view.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.outline_view.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
+        self.outline_view.clicked.connect(self.outline_clicked)
+        self.side_tabs.addTab(self.outline_view, "Índice")
+        self.side_wrap = QWidget()
+        sw = QVBoxLayout(self.side_wrap)
+        sw.setContentsMargins(0, 0, 0, 0)
+        sw.addWidget(self.side_tabs)
+        self.side_wrap.setFixedWidth(196)
+
+        self.view = QPdfView()
+        self.view.setDocument(self.doc)
+        self.view.setSearchModel(self.search_model)
+        self.view.setPageMode(QPdfView.PageMode.MultiPage)
+        self.view.setZoomMode(QPdfView.ZoomMode.FitToWidth)
+        self.view.setPageSpacing(10)
+        estilo(self.view, lambda: f"QPdfView {{ background: {self.view_bg}; border: none; }}")
+        self.view.viewport().installEventFilter(self)
+
+        splitter = QSplitter()
+        splitter.addWidget(self.side_wrap)
+        splitter.addWidget(self.view)
+        splitter.setHandleWidth(1)
+        splitter.setStretchFactor(1, 1)
+        splitter.setSizes([196, 924])
+        self.splitter = splitter
+
+        central = QWidget()
+        lay = QHBoxLayout(central)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.addWidget(splitter)
+        self.setCentralWidget(central)
+
+        self.status = QLabel("Abre un PDF para empezar")
+        estilo(self.status, lambda: f"padding: 3px 10px; color: {self.dim};")
+        self.statusBar().addWidget(self.status, 1)
+
+        # ------------------------------------------------------------ señales
+        self.doc.pageCountChanged.connect(self.update_page_count)
+        self.doc.statusChanged.connect(self.doc_status)
+        self.doc.passwordRequired.connect(self.ask_password)
+        self.view.pageNavigator().currentPageChanged.connect(self.page_changed)
+        self.view.zoomFactorChanged.connect(lambda *_: self.update_zoom_label())
+        self.view.zoomModeChanged.connect(lambda *_: self.update_zoom_label())
+        self.view.currentSearchResultIndexChanged.connect(lambda *_: self.update_search_label())
+        self.search_model.countChanged.connect(self._on_search_updated)
+        self.search_model.statusChanged.connect(self._on_search_updated)
+        self.act_sidebar.toggled.connect(self.toggle_sidebar)
+        self.act_sidebar.toggled.connect(self._update_sidebar_icon)
+        self._update_sidebar_icon(self.act_sidebar.isChecked())
+        seguir_modo(lambda oscuro: self._update_sidebar_icon(self.act_sidebar.isChecked()))
+
+        self._search_timer = QTimer(self)
+        self._search_timer.setSingleShot(True)
+        self._search_timer.setInterval(220)
+        self._search_timer.timeout.connect(self._run_search_now)
+
+        esc = QAction(self)
+        esc.setShortcut(QKeySequence("Escape"))
+        esc.triggered.connect(self._handle_escape)
+        self.addAction(esc)
+
+        self.side_wrap.setVisible(self.act_sidebar.isChecked())
+        mode = str(self.settings.value("page_mode", "multi"))
+        self.view.setPageMode(QPdfView.PageMode.SinglePage if mode == "single" else QPdfView.PageMode.MultiPage)
+
+        geo = self.settings.value("geometry")
+        if geo:
+            try:
+                self.restoreGeometry(geo)
+            except Exception:
+                pass
+        if path and os.path.isfile(path):
+            self.load_file(path)
+
+    # ------------------------------------------------------------ pestaña menú
+    def _tema(self):
+        """Colores y hoja de estilo del modo actual (también al pasar de claro a oscuro)."""
         theme = load_theme()
         accent = theme.get("accent", "#007aff")
         dark = theme.get("mode") == "dark"
@@ -101,191 +292,7 @@ class PdfWindow(QMainWindow):
             f"QMenu::item {{ padding: 6px 22px 6px 12px; border-radius: 6px; }}"
             f"QMenu::item:selected {{ background: {accent}; color: white; }}"
             f"QMenu::separator {{ height: 1px; background: {self.line}; margin: 4px 6px; }}")
-        self.resize(1120, 740)
-        self.setMinimumSize(820, 560)
-        self.path = None
-        self.matches = []
-        self.match_idx = -1
-        self._thumb_gen = 0
-        self._thumb_queue = []
-        self._pending_page = None
-        self._fs = False
-        self._doc_key = None
 
-        self.doc = QPdfDocument(self)
-        self.search_model = QPdfSearchModel(self)
-        self.search_model.setDocument(self.doc)
-        self.bookmark_model = QPdfBookmarkModel(self)
-        self.bookmark_model.setDocument(self.doc)
-
-        # ------------------------------------------------------------ barra
-        tb = QToolBar("PDF")
-        tb.setMovable(False)
-        tb.setIconSize(QSize(22, 22))
-        tb.setToolButtonStyle(Qt.ToolButtonIconOnly)
-        self.addToolBar(tb)
-
-        def act(icon, text, shortcut, slot, checkable=False, color=None):
-            a = QAction(tinted_icon(icon, color or self.fg), text, self)
-            if shortcut:
-                a.setShortcut(QKeySequence(shortcut))
-            a.setCheckable(checkable)
-            a.triggered.connect(slot)
-            self.addAction(a)
-            tb.addAction(a)
-            return a
-
-        act("document-open", "Abrir", "Ctrl+O", self.open_dialog, color=self.accent)
-        self.act_sidebar = act("view-sidebar", "Barra lateral", "F9", self.toggle_sidebar, True, self.accent)
-        self.act_sidebar.setChecked(str(self.settings.value("sidebar", "true")).lower() not in ("0", "false", "no"))
-        tb.addSeparator()
-
-        self.act_prev = act("go-previous", "Página anterior", "Ctrl+Left", lambda: self.step_page(-1), color=self.accent)
-        self.spin_page = QSpinBox()
-        self.spin_page.setMinimum(1)
-        self.spin_page.setMaximum(1)
-        self.spin_page.setSuffix(" / 1")
-        self.spin_page.setMinimumWidth(78)
-        self.spin_page.setToolTip("Ir a la página")
-        self.spin_page.valueChanged.connect(self.page_spin_changed)
-        tb.addWidget(self.spin_page)
-        self.act_next = act("go-next", "Página siguiente", "Ctrl+Right", lambda: self.step_page(1), color=self.accent)
-        tb.addSeparator()
-
-        act("zoom-out", "Alejar", "Ctrl+-", lambda: self.zoom(1 / 1.2), color=self.accent)
-        self.lbl_zoom = QLabel("100 %")
-        self.lbl_zoom.setMinimumWidth(46)
-        self.lbl_zoom.setAlignment(Qt.AlignCenter)
-        self.lbl_zoom.setStyleSheet(f"color: {self.fg}; padding: 0 2px;")
-        tb.addWidget(self.lbl_zoom)
-        act("zoom-in", "Acercar", "Ctrl+=", lambda: self.zoom(1.2), color=self.accent)
-        act("zoom-fit-best", "Ajustar ancho", "Ctrl+0", self.fit_width, color=self.accent)
-        act("zoom-original", "Ajustar página", "Ctrl+1", self.fit_page, color=self.accent)
-        tb.addSeparator()
-
-        self.search = QLineEdit()
-        self.search.setPlaceholderText("Buscar en el PDF…")
-        self.search.setClearButtonEnabled(True)
-        self.search.setMaximumWidth(190)
-        self.search.setToolTip("Buscar en el PDF (Ctrl+F · Intro · F3 siguiente · Mayús+F3 anterior)")
-        self.search.textChanged.connect(self._search_text_changed)
-        self.search.returnPressed.connect(self._run_search_now)
-        tb.addWidget(self.search)
-        self.act_prev_match = act("go-up-search", "Coincidencia anterior", "Shift+F3", lambda: self.next_match(-1), color=self.accent)
-        self.act_next_match = act("go-down-search", "Siguiente coincidencia", "F3", lambda: self.next_match(1), color=self.accent)
-        self.lbl_search = QLabel("")
-        self.lbl_search.setStyleSheet(f"padding: 0 4px; color: {self.dim};")
-        self.lbl_search.setMinimumWidth(58)
-        tb.addWidget(self.lbl_search)
-        tb.addSeparator()
-
-        act("view-fullscreen", "Pantalla completa", "F11", self.toggle_fullscreen, color=self.accent)
-
-        self.btn_menu = QToolButton()
-        self.btn_menu.setIcon(tinted_icon("open-menu-symbolic", self.fg))
-        self.btn_menu.setToolTip("Menú")
-        self.btn_menu.setPopupMode(QToolButton.InstantPopup)
-        self.btn_menu.setStyleSheet(f"QToolButton {{ padding: 5px 7px; border-radius: 7px; }}")
-        self.main_menu = QMenu(self)
-        self.main_menu.aboutToShow.connect(self._fill_menu)
-        self.btn_menu.setMenu(self.main_menu)
-        tb.addWidget(self.btn_menu)
-
-        # ------------------------------------------------------------ lateral
-        self.side_tabs = QTabWidget()
-        self.side_tabs.setDocumentMode(True)
-        self.pages_list = QListWidget()
-        self.pages_list.setViewMode(QListView.IconMode)
-        self.pages_list.setFlow(QListView.TopToBottom)
-        self.pages_list.setWrapping(False)
-        self.pages_list.setMovement(QListView.Static)
-        self.pages_list.setResizeMode(QListView.Adjust)
-        self.pages_list.setIconSize(THUMB_SIZE)
-        self.pages_list.setGridSize(QSize(126, 176))
-        self.pages_list.setSpacing(4)
-        self.pages_list.setUniformItemSizes(True)
-        self.pages_list.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
-        self.pages_list.setSelectionMode(QAbstractItemView.SingleSelection)
-        self.pages_list.itemClicked.connect(self.sidebar_clicked)
-        self.side_tabs.addTab(self.pages_list, "Páginas")
-        self.outline_view = QTreeView()
-        self.outline_view.setHeaderHidden(True)
-        self.outline_view.setModel(self.bookmark_model)
-        self.outline_view.setEditTriggers(QAbstractItemView.NoEditTriggers)
-        self.outline_view.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
-        self.outline_view.clicked.connect(self.outline_clicked)
-        self.side_tabs.addTab(self.outline_view, "Índice")
-        self.side_wrap = QWidget()
-        sw = QVBoxLayout(self.side_wrap)
-        sw.setContentsMargins(0, 0, 0, 0)
-        sw.addWidget(self.side_tabs)
-        self.side_wrap.setFixedWidth(196)
-
-        self.view = QPdfView()
-        self.view.setDocument(self.doc)
-        self.view.setSearchModel(self.search_model)
-        self.view.setPageMode(QPdfView.PageMode.MultiPage)
-        self.view.setZoomMode(QPdfView.ZoomMode.FitToWidth)
-        self.view.setPageSpacing(10)
-        self.view.setStyleSheet(f"QPdfView {{ background: {self.view_bg}; border: none; }}")
-        self.view.viewport().installEventFilter(self)
-
-        splitter = QSplitter()
-        splitter.addWidget(self.side_wrap)
-        splitter.addWidget(self.view)
-        splitter.setHandleWidth(1)
-        splitter.setStretchFactor(1, 1)
-        splitter.setSizes([196, 924])
-        self.splitter = splitter
-
-        central = QWidget()
-        lay = QHBoxLayout(central)
-        lay.setContentsMargins(0, 0, 0, 0)
-        lay.addWidget(splitter)
-        self.setCentralWidget(central)
-
-        self.status = QLabel("Abre un PDF para empezar")
-        self.status.setStyleSheet(f"padding: 3px 10px; color: {self.dim};")
-        self.statusBar().addWidget(self.status, 1)
-
-        # ------------------------------------------------------------ señales
-        self.doc.pageCountChanged.connect(self.update_page_count)
-        self.doc.statusChanged.connect(self.doc_status)
-        self.doc.passwordRequired.connect(self.ask_password)
-        self.view.pageNavigator().currentPageChanged.connect(self.page_changed)
-        self.view.zoomFactorChanged.connect(lambda *_: self.update_zoom_label())
-        self.view.zoomModeChanged.connect(lambda *_: self.update_zoom_label())
-        self.view.currentSearchResultIndexChanged.connect(lambda *_: self.update_search_label())
-        self.search_model.countChanged.connect(self._on_search_updated)
-        self.search_model.statusChanged.connect(self._on_search_updated)
-        self.act_sidebar.toggled.connect(self.toggle_sidebar)
-        self.act_sidebar.toggled.connect(self._update_sidebar_icon)
-        self._update_sidebar_icon(self.act_sidebar.isChecked())
-
-        self._search_timer = QTimer(self)
-        self._search_timer.setSingleShot(True)
-        self._search_timer.setInterval(220)
-        self._search_timer.timeout.connect(self._run_search_now)
-
-        esc = QAction(self)
-        esc.setShortcut(QKeySequence("Escape"))
-        esc.triggered.connect(self._handle_escape)
-        self.addAction(esc)
-
-        self.side_wrap.setVisible(self.act_sidebar.isChecked())
-        mode = str(self.settings.value("page_mode", "multi"))
-        self.view.setPageMode(QPdfView.PageMode.SinglePage if mode == "single" else QPdfView.PageMode.MultiPage)
-
-        geo = self.settings.value("geometry")
-        if geo:
-            try:
-                self.restoreGeometry(geo)
-            except Exception:
-                pass
-        if path and os.path.isfile(path):
-            self.load_file(path)
-
-    # ------------------------------------------------------------ pestaña menú
     def _fill_menu(self):
         m = self.main_menu
         m.clear()

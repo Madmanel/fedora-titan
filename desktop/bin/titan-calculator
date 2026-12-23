@@ -16,7 +16,7 @@ from PySide6.QtWidgets import (
     QFrame,
 )
 
-from titan_common import aplicar_estilo_dialogos, setup_icon_theme, instancia_unica
+from titan_common import aplicar_estilo_dialogos, setup_icon_theme, instancia_unica, seguir_modo, estilo
 
 HOME = os.path.expanduser("~")
 THEME = os.path.join(HOME, ".config/qt-shell/theme.json")
@@ -138,18 +138,7 @@ class Calculator(QMainWindow):
         self.scientific = False
         self.history_visible = False
         self.history = []
-        theme = load_theme()
-        accent = theme.get("accent", "#007aff")
-        dark = theme.get("mode") == "dark"
-        self.dark = dark
-        self.bg = "#1f1f23" if dark else "#f5f6f8"
-        self.card = "#2a2a30" if dark else "#ffffff"
-        self.fg = "#f5f5f7" if dark else "#1d1d1f"
-        self.dim = "#9a9aa0" if dark else "#6e6e73"
-        self.btn_bg = "#33333a" if dark else "#ffffff"
-        self.btn_hover = "#3d3d46" if dark else "#eef3fb"
-        self.num_bg = "#3a3a42" if dark else "#f1f3f7"
-        self.accent = accent
+        self._colores()
 
         central = QWidget()
         self.setCentralWidget(central)
@@ -171,14 +160,14 @@ class Calculator(QMainWindow):
         self.display.setFocusPolicy(Qt.NoFocus)
         self.display.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
         self.display.setMinimumHeight(72)
-        self.display.setStyleSheet(
+        estilo(self.display, lambda: 
             f"QLineEdit {{ background: {self.card}; color: {self.fg}; border: 1px solid rgba(128,128,128,0.25);"
             f" border-radius: 14px; padding: 8px 14px; font-size: 28px; font-weight: 400; }}")
         root.addWidget(self.display)
 
         self.preview = QLabel("")
         self.preview.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-        self.preview.setStyleSheet(f"color: {self.dim}; font-size: 13px; padding-right: 6px;")
+        estilo(self.preview, lambda: f"color: {self.dim}; font-size: 13px; padding-right: 6px;")
         self.preview.setMinimumHeight(20)
         root.addWidget(self.preview)
 
@@ -202,7 +191,7 @@ class Calculator(QMainWindow):
             b.setFocusPolicy(Qt.NoFocus)
             b.setMinimumHeight(46)
             b.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
-            b.setStyleSheet(
+            estilo(b, lambda: 
                 f"QPushButton {{ background: {self.btn_bg}; color: {self.accent};"
                 f" border: 1px solid rgba(128,128,128,0.22); border-radius: 12px;"
                 f" font-size: 15px; font-weight: 400; }}"
@@ -239,17 +228,17 @@ class Calculator(QMainWindow):
             b.setMinimumHeight(46)
             b.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
             if action in ("÷", "×", "−", "+", "="):
-                b.setStyleSheet(
+                estilo(b, lambda: 
                     f"QPushButton {{ background: {self.accent}; color: white; border: none; border-radius: 13px;"
                     f" font-size: 20px; font-weight: 400; }}"
                     f"QPushButton:pressed {{ background: {self.btn_hover}; color: {self.fg}; }}")
             elif action in ("C", "back", "percent", "negate"):
-                b.setStyleSheet(
+                estilo(b, lambda: 
                     f"QPushButton {{ background: {self.btn_bg}; color: {self.accent}; border: 1px solid rgba(128,128,128,0.22);"
                     f" border-radius: 13px; font-size: 18px; font-weight: 400; }}"
                     f"QPushButton:hover {{ background: {self.btn_hover}; }}")
             else:
-                b.setStyleSheet(
+                estilo(b, lambda: 
                     f"QPushButton {{ background: {self.num_bg}; color: {self.fg}; border: 1px solid rgba(128,128,128,0.18);"
                     f" border-radius: 13px; font-size: 19px; font-weight: 400; }}"
                     f"QPushButton:hover {{ background: {self.btn_hover}; }}")
@@ -259,7 +248,7 @@ class Calculator(QMainWindow):
         # ------------------------- barra inferior: modos + asa de tamaño
         bar = QHBoxLayout()
         bar.setSpacing(8)
-        btn_style = (
+        btn_style = lambda: (
             f"QPushButton {{ background: {self.num_bg}; color: {self.fg};"
             f" border: 1px solid rgba(128,128,128,0.28); border-radius: 11px;"
             f" padding: 7px 12px; font-size: 13px; font-weight: 400; }}"
@@ -271,7 +260,7 @@ class Calculator(QMainWindow):
         self.btn_sci.setMinimumHeight(34)
         self.btn_sci.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.btn_sci.setToolTip("Mostrar u ocultar las funciones científicas (Ctrl+E)")
-        self.btn_sci.setStyleSheet(btn_style)
+        estilo(self.btn_sci, btn_style)
         self.btn_sci.toggled.connect(self.set_scientific)
         bar.addWidget(self.btn_sci, 1)
         self.btn_hist = QPushButton("Historial")
@@ -280,7 +269,7 @@ class Calculator(QMainWindow):
         self.btn_hist.setMinimumHeight(34)
         self.btn_hist.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.btn_hist.setToolTip("Mostrar u ocultar el historial de operaciones (Ctrl+H)")
-        self.btn_hist.setStyleSheet(btn_style)
+        estilo(self.btn_hist, btn_style)
         self.btn_hist.toggled.connect(self.set_history)
         bar.addWidget(self.btn_hist, 1)
         self.grip = QSizeGrip(self)
@@ -291,16 +280,16 @@ class Calculator(QMainWindow):
         # ------------------------- panel de historial (oculto por defecto)
         self.hist_panel = QFrame()
         self.hist_panel.setFixedWidth(205)
-        self.hist_panel.setStyleSheet(
+        estilo(self.hist_panel, lambda: 
             f"QFrame {{ background: {self.card}; border: 1px solid rgba(128,128,128,0.22); border-radius: 14px; }}")
         hl = QVBoxLayout(self.hist_panel)
         hl.setContentsMargins(10, 10, 10, 10)
         hl.setSpacing(8)
         title = QLabel("Historial")
-        title.setStyleSheet(f"color: {self.fg}; font-size: 13pt; border: none;")
+        estilo(title, lambda: f"color: {self.fg}; font-size: 13pt; border: none;")
         hl.addWidget(title)
         self.hist_list = QListWidget()
-        self.hist_list.setStyleSheet(
+        estilo(self.hist_list, lambda: 
             f"QListWidget {{ background: transparent; border: none; outline: none; color: {self.fg}; }}"
             f"QListWidget::item {{ padding: 6px 4px; border-radius: 7px; }}"
             f"QListWidget::item:hover {{ background: {self.btn_hover}; }}"
@@ -313,7 +302,7 @@ class Calculator(QMainWindow):
         self.btn_hist_clear = QPushButton("Limpiar historial")
         self.btn_hist_clear.setFocusPolicy(Qt.NoFocus)
         self.btn_hist_clear.setMinimumHeight(28)
-        self.btn_hist_clear.setStyleSheet(
+        estilo(self.btn_hist_clear, lambda: 
             f"QPushButton {{ background: {self.btn_bg}; color: {self.accent};"
             f" border: 1px solid rgba(128,128,128,0.22); border-radius: 9px;"
             f" padding: 4px 10px; font-size: 12px; font-weight: 400; }}"
@@ -323,7 +312,7 @@ class Calculator(QMainWindow):
         self.hist_panel.setVisible(False)
         body.addWidget(self.hist_panel)
 
-        central.setStyleSheet(f"background: {self.bg};")
+        estilo(central, lambda: f"background: {self.bg};")
         self.setFocusPolicy(Qt.StrongFocus)
         for key, action in (
             ("Escape", "clear"), ("Backspace", "back"),
@@ -356,6 +345,21 @@ class Calculator(QMainWindow):
                 pass
 
     # ------------------------------------------------------------ historial
+    def _colores(self):
+        """Colores del modo actual (se vuelven a calcular al pasar de claro a oscuro)."""
+        theme = load_theme()
+        accent = theme.get("accent", "#007aff")
+        dark = theme.get("mode") == "dark"
+        self.dark = dark
+        self.bg = "#1f1f23" if dark else "#f5f6f8"
+        self.card = "#2a2a30" if dark else "#ffffff"
+        self.fg = "#f5f5f7" if dark else "#1d1d1f"
+        self.dim = "#9a9aa0" if dark else "#6e6e73"
+        self.btn_bg = "#33333a" if dark else "#ffffff"
+        self.btn_hover = "#3d3d46" if dark else "#eef3fb"
+        self.num_bg = "#3a3a42" if dark else "#f1f3f7"
+        self.accent = accent
+
     def _load_history(self):
         try:
             data = json.loads(self.settings.value("history", "[]") or "[]")
@@ -672,6 +676,7 @@ def main():
     aplicar_estilo_dialogos(app)
     app.setApplicationName("titan-calculator")
     app.setDesktopFileName("titan-calculator")
+    seguir_modo(lambda oscuro: w._colores())
     if not instancia_unica("titan-calculator"):
         return 0
     w = Calculator()

@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (
     QSizePolicy, QMenu,
 )
 
-from titan_common import accent, init_app, is_dark, theme_icon, instancia_unica
+from titan_common import accent, init_app, is_dark, theme_icon, instancia_unica, seguir_modo
 
 ENV = dict(os.environ, LC_ALL="C", LANG="C")
 
@@ -224,6 +224,7 @@ class BluetoothWindow(QWidget):
         self._info_timer.setInterval(5000)
         self._info_timer.timeout.connect(lambda: self.set_info(""))
         self._apply_theme()
+        seguir_modo(lambda oscuro: self._al_cambiar_modo())
         self._build_ui()
         geo = self.settings.value("geometry")
         if geo:
@@ -314,6 +315,9 @@ class BluetoothWindow(QWidget):
         btn.setCursor(Qt.PointingHandCursor)
         if icon_name:
             btn.setIcon(tinted_icon(icon_name, self.colors["fg"], "bluetooth", 32))
+            if not hasattr(self, "_icon_btns"):
+                self._icon_btns = []
+            self._icon_btns.append((btn, icon_name))
             btn.setIconSize(QSize(15, 15))
         return btn
 
@@ -505,7 +509,19 @@ class BluetoothWindow(QWidget):
 
         self.run_bg(work, done, failed)
 
+    def _al_cambiar_modo(self):
+        """Claro/oscuro en vivo: colores, iconos de los botones y lista de dispositivos."""
+        self._apply_theme()
+        c = self.colors
+        self.info_label.setStyleSheet(f"color: {c['dim']}; font-size: 9pt;")
+        self.detail_meta.setStyleSheet(f"color: {c['fg']}; font-size: 9.5pt;")
+        for btn, icon_name in getattr(self, "_icon_btns", []):
+            btn.setIcon(tinted_icon(icon_name, c["fg"], "bluetooth", 32))
+        if getattr(self, "_last_snap", None) is not None:
+            self._apply_snapshot(self._last_snap)
+
     def _apply_snapshot(self, snap):
+        self._last_snap = snap
         adapter = snap.get("adapter") or {}
         available = bool(adapter.get("available"))
         powered = bool(adapter.get("powered"))

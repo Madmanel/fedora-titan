@@ -89,6 +89,7 @@ def init_app(app, name, icon_name):
     f = QFont("Adwaita Sans", 10)
     app.setFont(f)
     aplicar_estilo_dialogos(app)
+    seguir_modo()
     return app
 
 
@@ -300,7 +301,8 @@ def instancia_unica(app_id, args=None, al_recibir=None):
     import json
     from PySide6.QtCore import QCoreApplication
     from PySide6.QtNetwork import QLocalServer, QLocalSocket
-    nombre = f"titan-{app_id}-{os.getuid()}"
+    sesion = os.environ.get("WAYLAND_DISPLAY") or os.environ.get("DISPLAY", "").replace(":", "x") or "0"
+    nombre = f"titan-{app_id}-{os.getuid()}-{sesion}"   # una por sesión gráfica
     datos = json.dumps({"args": list(args or []), "cwd": os.getcwd()}).encode() + b"\n"
 
     sock = QLocalSocket()
@@ -346,3 +348,149 @@ def instancia_unica(app_id, args=None, al_recibir=None):
     server.newConnection.connect(nueva_conexion)
     QCoreApplication.instance()._titan_instancia = server   # que no lo recoja el GC
     return True
+
+
+# ---------------------------------------------------------------- cambio de modo en vivo
+# Al pasar a claro u oscuro (o cambiar el color de acento) desde el Centro de control o los
+# ajustes rápidos, las apps abiertas se repintan al momento: cada app pasa una función que
+# vuelve a calcular sus colores y hojas de estilo.
+
+def refrescar_estilo_dialogos(app=None):
+    """Vuelve a aplicar paleta, iconos y estilo de los diálogos tras un cambio de modo."""
+    app = app or QApplication.instance()
+    if app is None:
+        return
+    setup_icon_theme()
+    hoja = app.styleSheet() or ""
+    i = hoja.find("/* TITAN_DIALOGOS */")
+    if i >= 0:
+        hoja = hoja[:i].rstrip()
+    app.setStyleSheet(hoja)
+    aplicar_estilo_dialogos(app)
+
+
+def _icono_de_nuevo(ic):
+    """El mismo icono del tema, resuelto otra vez con el tema de iconos actual (o None)."""
+    try:
+        n = ic.name() if ic is not None and not ic.isNull() else ""
+    except Exception:
+        n = ""
+    return QIcon.fromTheme(n) if n and QIcon.hasThemeIcon(n) else None
+
+
+def refrescar_iconos():
+    """Tras cambiar de tema de iconos (Titan ↔ Titan-Dark), vuelve a pedir cada icono por su nombre."""
+    from PySide6.QtWidgets import (QAbstractButton, QListWidget, QTabBar, QTreeWidget,
+                                   QTreeWidgetItemIterator, QWidget)
+    hechas = set()
+    for w in QApplication.allWidgets():
+        for a in w.actions():
+            if id(a) not in hechas:
+                hechas.add(id(a))
+                n = _icono_de_nuevo(a.icon())
+                if n is not None:
+                    a.setIcon(n)
+        if isinstance(w, QAbstractButton):
+            n = _icono_de_nuevo(w.icon())
+            if n is not None:
+                w.setIcon(n)
+        elif isinstance(w, QListWidget):
+            for i in range(w.count()):
+                n = _icono_de_nuevo(w.item(i).icon())
+                if n is not None:
+                    w.item(i).setIcon(n)
+        elif isinstance(w, QTreeWidget):
+            it = QTreeWidgetItemIterator(w)
+            while it.value():
+                item = it.value()
+                for col in range(w.columnCount()):
+                    n = _icono_de_nuevo(item.icon(col))
+                    if n is not None:
+                        item.setIcon(col, n)
+                it += 1
+        elif isinstance(w, QTabBar):
+            for i in range(w.count()):
+                n = _icono_de_nuevo(w.tabIcon(i))
+                if n is not None:
+                    w.setTabIcon(i, n)
+
+
+_AVISOS_MODO = []
+_ESTILOS = []      # (widget, función que devuelve su hoja de estilo)
+
+
+def estilo(widget, hoja):
+    """Pone al widget la hoja que devuelve hoja() y la vuelve a generar en cada cambio de modo
+    (para hojas que usan los colores del modo actual)."""
+    widget.setStyleSheet(hoja())
+    _ESTILOS.append((widget, hoja))
+
+
+def vivo(fn):
+    """Ejecuta fn() ahora y otra vez en cada cambio de modo (iconos teñidos, fondos pintados…)."""
+    fn()
+    seguir_modo(lambda oscuro: fn())
+
+
+def reaplicar_estilos():
+    try:
+        from shiboken6 import isValid
+    except Exception:
+        isValid = lambda w: True  # noqa: E731
+    vivos = []
+    for w, hoja in _ESTILOS:
+        if not isValid(w):
+            continue
+        try:
+            w.setStyleSheet(hoja())
+            vivos.append((w, hoja))
+        except Exception as e:
+            print(f"cambio de modo (estilo): {e}", file=sys.stderr)
+    _ESTILOS[:] = vivos
+
+
+def seguir_modo(al_cambiar=None):
+    """Llama a al_cambiar(oscuro) cuando cambian el modo o el acento en theme.json. Se puede llamar
+    varias veces (cada app añade su función); la vigilancia se prepara una sola vez (init_app ya la
+    activa, así la paleta, los iconos y los diálogos cambian en todas las apps)."""
+    from PySide6.QtCore import QFileSystemWatcher, QTimer, QCoreApplication
+    if al_cambiar is not None and al_cambiar not in _AVISOS_MODO:
+        _AVISOS_MODO.append(al_cambiar)
+    app = QCoreApplication.instance()
+    if app is None or getattr(app, "_titan_seguir_modo", None):
+        return
+    estado = {"clave": (is_dark(), str(load_theme().get("accent", "")))}
+    vig = QFileSystemWatcher(app)
+    carpeta = os.path.dirname(THEME_JSON)
+
+    def vigilar():
+        if os.path.isdir(carpeta) and carpeta not in vig.directories():
+            vig.addPath(carpeta)
+        if os.path.isfile(THEME_JSON) and THEME_JSON not in vig.files():
+            vig.addPath(THEME_JSON)   # se reemplaza al guardar: hay que volver a añadirlo
+
+    espera = QTimer(app)
+    espera.setSingleShot(True)
+    espera.setInterval(250)           # modo.py escribe varios archivos seguidos
+
+    def comprobar():
+        vigilar()
+        clave = (is_dark(), str(load_theme().get("accent", "")))
+        if clave == estado["clave"]:
+            return
+        estado["clave"] = clave
+        refrescar_estilo_dialogos()
+        for fn in list(_AVISOS_MODO):
+            try:
+                fn(clave[0])
+            except Exception as e:
+                print(f"cambio de modo: {e}", file=sys.stderr)
+        reaplicar_estilos()
+        refrescar_iconos()
+        for w in QApplication.allWidgets():   # repintar con los colores recalculados
+            w.update()
+    espera.timeout.connect(comprobar)
+    vig.directoryChanged.connect(lambda *_: espera.start())
+    vig.fileChanged.connect(lambda *_: espera.start())
+    vigilar()
+    app._titan_seguir_modo = (vig, espera)

@@ -16,7 +16,7 @@ from PySide6.QtWidgets import (
     QSlider, QPushButton, QComboBox, QFrame, QLabel, QTabWidget, QScrollArea,
 )
 
-from titan_common import HOME, accent, init_app, is_dark, theme_icon, instancia_unica
+from titan_common import HOME, accent, init_app, is_dark, theme_icon, instancia_unica, seguir_modo, estilo
 
 
 def run(cmd):
@@ -186,46 +186,8 @@ class VolumeWindow(QMainWindow):
 
     # ------------------------------------------------------------ interfaz
     def _build_ui(self):
-        dark = self.dark
-        bg = "#171922" if dark else "#f3f5fa"
-        card = "#222633" if dark else "#ffffff"
-        fg = "#f2f5fb" if dark else "#1d1d1f"
-        dim = "#9aa5b8" if dark else "#6d7582"
-        line = "#343a4a" if dark else "#dce2ec"
-        btn_bg = "#2c303d" if dark else "#ffffff"
-        hover = "#373c4b" if dark else "#eef3fb"
-        acc = self.accent.name()
-        self._fg, self._dim = fg, dim
-
-        self.setStyleSheet(
-            f"QMainWindow {{ background: {bg}; color: {fg}; }}"
-            f"QWidget {{ color: {fg}; }}"
-            f"QTabWidget::pane {{ border: none; background: transparent; top: -1px; }}"
-            f"QTabBar::tab {{ background: transparent; color: {dim}; padding: 8px 16px; border: none;"
-            f" font-size: 11pt; }}"
-            f"QTabBar::tab:selected {{ color: {fg}; border-bottom: 2px solid {acc}; }}"
-            f"QTabBar::tab:hover:!selected {{ color: {fg}; }}"
-            f"QFrame#card {{ background: {card}; border: 1px solid {line}; border-radius: 13px; }}"
-            f"QLabel#cardTitle {{ color: {dim}; font-size: 9pt; }}"
-            f"QComboBox {{ background: {btn_bg}; color: {fg}; border: 1px solid {line};"
-            f" border-radius: 9px; padding: 6px 10px; min-height: 20px; }}"
-            f"QComboBox:focus {{ border-color: {acc}; }}"
-            f"QComboBox QAbstractItemView {{ background: {card}; color: {fg};"
-            f" border: 1px solid {line}; selection-background-color: {acc}; selection-color: white; }}"
-            f"QPushButton {{ background: {btn_bg}; color: {fg}; border: 1px solid {line};"
-            f" border-radius: 10px; padding: 7px 12px; }}"
-            f"QPushButton:hover {{ border-color: {acc}; background: {hover}; }}"
-            f"QPushButton#mute {{ font-size: 15pt; padding: 4px 10px; }}"
-            f"QPushButton#small {{ font-size: 9pt; padding: 5px 10px; }}"
-            f"QSlider::groove:horizontal {{ height: 8px; background: {line}; border-radius: 4px; }}"
-            f"QSlider::sub-page:horizontal {{ background: {acc}; border-radius: 4px; }}"
-            f"QSlider::handle:horizontal {{ width: 18px; margin: -6px 0; border-radius: 9px;"
-            f" background: #ffffff; border: 2px solid {acc}; }}"
-            f"QScrollArea {{ background: transparent; border: none; }}"
-            f"QScrollBar:vertical {{ background: transparent; width: 9px; margin: 2px; }}"
-            f"QScrollBar::handle:vertical {{ background: {dim}; border-radius: 4px; min-height: 28px; }}"
-            f"QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0; }}"
-            f"QLabel#status {{ color: {dim}; font-size: 9pt; }}")
+        self._tema()
+        seguir_modo(lambda oscuro: self._tema())
 
         central = QWidget()
         self.setCentralWidget(central)
@@ -345,7 +307,7 @@ class VolumeWindow(QMainWindow):
         self.cmb_prof_dev.currentIndexChanged.connect(self.prof_device_changed)
         cp.addWidget(self.cmb_prof_dev)
         lblp = QLabel("Perfil de sonido")
-        lblp.setStyleSheet(f"color: {self._dim}; font-size: 9pt;")
+        estilo(lblp, lambda: f"color: {self._dim}; font-size: 9pt;")
         cp.addWidget(lblp)
         self.cmb_profile = QComboBox()
         self.cmb_profile.currentIndexChanged.connect(self.profile_changed)
@@ -366,6 +328,51 @@ class VolumeWindow(QMainWindow):
         self.lbl_status = QLabel("")
         self.lbl_status.setObjectName("status")
         root.addWidget(self.lbl_status)
+
+    def _tema(self):
+        """Colores y hoja de estilo del modo actual (también al pasar de claro a oscuro)."""
+        self.dark = dark = is_dark()
+        self.accent = accent()
+        self._streams_key = None     # que la lista de aplicaciones se rehaga con los colores nuevos
+        bg = "#171922" if dark else "#f3f5fa"
+        card = "#222633" if dark else "#ffffff"
+        fg = "#f2f5fb" if dark else "#1d1d1f"
+        dim = "#9aa5b8" if dark else "#6d7582"
+        line = "#343a4a" if dark else "#dce2ec"
+        btn_bg = "#2c303d" if dark else "#ffffff"
+        hover = "#373c4b" if dark else "#eef3fb"
+        acc = self.accent.name()
+        self._fg, self._dim = fg, dim
+
+        self.setStyleSheet(
+            f"QMainWindow {{ background: {bg}; color: {fg}; }}"
+            f"QWidget {{ color: {fg}; }}"
+            f"QTabWidget::pane {{ border: none; background: transparent; top: -1px; }}"
+            f"QTabBar::tab {{ background: transparent; color: {dim}; padding: 8px 16px; border: none;"
+            f" font-size: 11pt; }}"
+            f"QTabBar::tab:selected {{ color: {fg}; border-bottom: 2px solid {acc}; }}"
+            f"QTabBar::tab:hover:!selected {{ color: {fg}; }}"
+            f"QFrame#card {{ background: {card}; border: 1px solid {line}; border-radius: 13px; }}"
+            f"QLabel#cardTitle {{ color: {dim}; font-size: 9pt; }}"
+            f"QComboBox {{ background: {btn_bg}; color: {fg}; border: 1px solid {line};"
+            f" border-radius: 9px; padding: 6px 10px; min-height: 20px; }}"
+            f"QComboBox:focus {{ border-color: {acc}; }}"
+            f"QComboBox QAbstractItemView {{ background: {card}; color: {fg};"
+            f" border: 1px solid {line}; selection-background-color: {acc}; selection-color: white; }}"
+            f"QPushButton {{ background: {btn_bg}; color: {fg}; border: 1px solid {line};"
+            f" border-radius: 10px; padding: 7px 12px; }}"
+            f"QPushButton:hover {{ border-color: {acc}; background: {hover}; }}"
+            f"QPushButton#mute {{ font-size: 15pt; padding: 4px 10px; }}"
+            f"QPushButton#small {{ font-size: 9pt; padding: 5px 10px; }}"
+            f"QSlider::groove:horizontal {{ height: 8px; background: {line}; border-radius: 4px; }}"
+            f"QSlider::sub-page:horizontal {{ background: {acc}; border-radius: 4px; }}"
+            f"QSlider::handle:horizontal {{ width: 18px; margin: -6px 0; border-radius: 9px;"
+            f" background: #ffffff; border: 2px solid {acc}; }}"
+            f"QScrollArea {{ background: transparent; border: none; }}"
+            f"QScrollBar:vertical {{ background: transparent; width: 9px; margin: 2px; }}"
+            f"QScrollBar::handle:vertical {{ background: {dim}; border-radius: 4px; min-height: 28px; }}"
+            f"QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0; }}"
+            f"QLabel#status {{ color: {dim}; font-size: 9pt; }}")
 
     def _card(self, title):
         frame = QFrame()
