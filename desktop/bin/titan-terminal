@@ -17,12 +17,12 @@ from PySide6.QtCore import Qt, QSize, QPointF, QRect, QRectF, QSocketNotifier, Q
 from PySide6.QtGui import (QAction, QColor, QDesktopServices, QFont, QFontMetricsF, QIcon, QKeySequence,
                            QPainter, QPen, QPixmap, QShortcut)
 from PySide6.QtWidgets import (
-    QApplication, QMainWindow, QWidget, QTabWidget, QTabBar, QToolBar, QVBoxLayout, QHBoxLayout,
+    QApplication, QMainWindow, QWidget, QToolBar, QVBoxLayout, QHBoxLayout,
     QScrollBar, QLineEdit, QLabel, QPushButton, QToolButton, QMenu, QDialog, QFormLayout,
     QDialogButtonBox, QFontComboBox, QSpinBox, QSlider, QComboBox, QMessageBox,
 )
 
-from titan_common import HOME, init_app, theme_icon, instancia_unica
+from titan_common import HOME, init_app, theme_icon, instancia_unica, BarraPestanas, Pestanas
 
 SCHEMES = {
     "Oscuro": {"bg": "#1b1c22", "fg": "#e6e8ef", "cursor": "#4da3ff",
@@ -1134,71 +1134,28 @@ class TerminalView(QWidget):
             self.master_fd = None
 
 
-class TabBar(QTabBar):
-    """Pestañas con un botón «+» justo después de la última pestaña."""
+class TabBar(BarraPestanas):
+    """Pestañas estilo Chrome con los botones de buscar y menú a la derecha."""
 
-    add_clicked = Signal()
-
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self.setMinimumHeight(42)
-        self.btn_add = QToolButton(self)
-        self.btn_add.setObjectName("tabAdd")
-        self.btn_add.setToolTip("Nueva pestaña (Ctrl+Shift+T)")
-        self.btn_add.setIconSize(QSize(16, 16))
-        self.btn_add.setFixedSize(30, 30)
-        self.btn_add.setFocusPolicy(Qt.NoFocus)
-        self.btn_add.setCursor(Qt.PointingHandCursor)
-        self.btn_add.clicked.connect(self.add_clicked)
-
-        self.btn_search = QToolButton(self)
-        self.btn_search.setObjectName("tabAction")
+    def __init__(self, parent=None, colores=None):
+        super().__init__(parent, colores, con_nueva=True)
+        botones = QWidget(self)
+        fila = QHBoxLayout(botones)
+        fila.setContentsMargins(0, 0, 0, 0)
+        fila.setSpacing(2)
+        self.btn_search = QToolButton(botones)
         self.btn_search.setToolTip("Buscar en la terminal (Ctrl+Shift+F)")
-        self.btn_search.setIconSize(QSize(16, 16))
-        self.btn_search.setFixedSize(32, 30)
-        self.btn_search.setFocusPolicy(Qt.NoFocus)
-        self.btn_search.setCursor(Qt.PointingHandCursor)
-
-        self.btn_menu = QToolButton(self)
-        self.btn_menu.setObjectName("tabAction")
+        self.btn_menu = QToolButton(botones)
         self.btn_menu.setToolTip("Menú del terminal")
-        self.btn_menu.setIconSize(QSize(16, 16))
-        self.btn_menu.setFixedSize(32, 30)
-        self.btn_menu.setFocusPolicy(Qt.NoFocus)
-        self.btn_menu.setCursor(Qt.PointingHandCursor)
         self.btn_menu.setPopupMode(QToolButton.InstantPopup)
-
-        self.setDrawBase(False)
-        self.setExpanding(False)
-        self._reposition()
-
-    def _reposition(self):
-        h = self.height()
-        mw, mh = 32, 30
-        menu_x = max(4, self.width() - mw - 8)
-        self.btn_menu.move(menu_x, max(0, (h - mh) // 2))
-        sw = 32
-        self.btn_search.move(max(4, menu_x - sw - 2), max(0, (h - mh) // 2))
-        n = self.count()
-        x = self.tabRect(n - 1).right() + 5 if n > 0 else 5
-        limit = self.btn_search.x() - self.btn_add.width() - 4
-        x = max(4, min(x, max(4, limit)))
-        y = max(0, (h - self.btn_add.height()) // 2)
-        self.btn_add.move(x, y)
-        for b in (self.btn_add, self.btn_search, self.btn_menu):
-            b.raise_()
-
-    def resizeEvent(self, event):
-        super().resizeEvent(event)
-        self._reposition()
-
-    def tabLayoutChange(self):
-        super().tabLayoutChange()
-        self._reposition()
-
-    def showEvent(self, event):
-        super().showEvent(event)
-        self._reposition()
+        for b in (self.btn_search, self.btn_menu):
+            b.setObjectName("tabAction")
+            b.setIconSize(QSize(16, 16))
+            b.setFixedSize(32, 30)
+            b.setFocusPolicy(Qt.NoFocus)
+            b.setCursor(Qt.PointingHandCursor)
+            fila.addWidget(b)
+        self.poner_derecha(botones)
 
 
 class TerminalWindow(QMainWindow):
@@ -1256,18 +1213,13 @@ class TerminalWindow(QMainWindow):
         self.search_bar.setVisible(False)
         root.addWidget(self.search_bar)
 
-        self.tabs = QTabWidget()
-        self.tab_bar = TabBar(self.tabs)
-        self.tabs.setTabBar(self.tab_bar)
+        self.tab_bar = TabBar(colores=lambda: [self._chrome_colors()[k] for k in ("bg", "fg", "dim")])
+        self.tabs = Pestanas(barra=self.tab_bar)
         self.tabs.setTabsClosable(True)
         self.tabs.setMovable(True)
-        self.tabs.setDocumentMode(True)
-        # setDocumentMode vuelve a activar la línea base de la barra (la raya clara de arriba)
-        self.tab_bar.setDrawBase(False)
         self.tabs.tabCloseRequested.connect(self.close_tab)
         self.tabs.currentChanged.connect(self._tab_changed)
-        self.tab_bar.add_clicked.connect(lambda: self.add_tab(self.current_cwd()))
-        self.btn_new_tab = self.tab_bar.btn_add
+        self.tab_bar.nueva_pestana.connect(lambda: self.add_tab(self.current_cwd()))
         root.addWidget(self.tabs, 1)
         self.setCentralWidget(central)
         self.zoom_toast = QLabel(central)
@@ -1384,17 +1336,6 @@ class TerminalWindow(QMainWindow):
             f"QToolButton#tabAction::menu-indicator {{ image: none; width: 0; }}"
             f"QTabWidget::pane {{ border: none; background: {c['bg']}; }}"
             f"QWidget#termPage {{ background: {c['bg']}; }}"
-            f"QTabBar {{ background: {c['tab']}; border-bottom: 1px solid {c['line']}; }}"
-            f"QTabBar::tab {{ background: transparent; color: {c['dim']}; padding: 6px 4px 6px 14px;"
-            f" margin: 6px 2px 6px 2px; border: 1px solid transparent; border-radius: 8px;"
-            f" min-width: 110px; max-width: 260px; }}"
-            f"QTabBar::tab:first {{ margin-left: 8px; }}"
-            f"QTabBar::tab:selected {{ background: {c['sel']}; color: {c['fg']}; border: 1px solid {c['line']}; }}"
-            f"QTabBar::tab:hover:!selected {{ background: {c['hover']}; color: {c['fg']}; }}"
-            f"QToolButton#tabClose {{ background: transparent; border: none; padding: 0; border-radius: 5px; }}"
-            f"QToolButton#tabClose:hover {{ background: {c['hover']}; }}"
-            f"QToolButton#tabAdd {{ background: transparent; border: none; padding: 0; border-radius: 8px; }}"
-            f"QToolButton#tabAdd:hover {{ background: {c['hover']}; }}"
             f"QLineEdit {{ background: {c['input']}; color: {c['fg']}; border: 1px solid {c['line']};"
             f" border-radius: 8px; padding: 5px 8px; selection-background-color: #4da3ff; }}"
             f"QLineEdit:focus {{ border-color: #4da3ff; }}"
@@ -1422,13 +1363,6 @@ class TerminalWindow(QMainWindow):
         if hasattr(self, "tab_bar"):
             self.tab_bar.btn_search.setIcon(drawn_icon("search", color))
             self.tab_bar.btn_menu.setIcon(drawn_icon("menu", color))
-            self.tab_bar.btn_add.setIcon(drawn_icon("plus", color))
-            close_ic = drawn_icon("close", self._chrome_colors()["dim"])
-            for i in range(self.tabs.count()):
-                b = self.tabs.tabBar().tabButton(i, QTabBar.RightSide)
-                if b is not None:
-                    b.setIcon(close_ic)
-            self.tab_bar._reposition()
 
     def _apply_fonts(self):
         TERM_CONFIG["font_family"] = self.cfg["font_family"]
@@ -1472,15 +1406,6 @@ class TerminalWindow(QMainWindow):
         view.set_scrollbar(bar)
         view.context_callback = lambda v, gp: self.show_context_menu(v, gp)
         idx = self.tabs.addTab(page, "Terminal")
-        close_btn = QToolButton()
-        close_btn.setObjectName("tabClose")
-        close_btn.setIcon(drawn_icon("close", self._chrome_colors()["dim"]))
-        close_btn.setIconSize(QSize(12, 12))
-        close_btn.setToolTip("Cerrar pestaña")
-        close_btn.setFixedSize(22, 22)
-        close_btn.setFocusPolicy(Qt.NoFocus)
-        close_btn.clicked.connect(lambda _=False, pg=page: self.close_tab(self.tabs.indexOf(pg)))
-        self.tabs.tabBar().setTabButton(idx, QTabBar.RightSide, close_btn)
         self.tabs.setCurrentIndex(idx)
         view.title_callback = lambda title, v=view: self.tab_title_changed(v, title)
         view.finished_callback = lambda v=view: self.view_finished(v)

@@ -13,10 +13,10 @@ from PySide6.QtCore import Qt, QTimer, QSize, QSettings
 from PySide6.QtGui import QColor, QIcon
 from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QLabel,
-    QSlider, QPushButton, QComboBox, QFrame, QLabel, QTabWidget, QScrollArea,
+    QSlider, QPushButton, QComboBox, QFrame, QLabel, QScrollArea,
 )
 
-from titan_common import HOME, accent, init_app, is_dark, theme_icon, instancia_unica, seguir_modo, estilo
+from titan_common import HOME, accent, init_app, is_dark, theme_icon, instancia_unica, seguir_modo, estilo, Pestanas
 
 
 def run(cmd):
@@ -192,11 +192,11 @@ class VolumeWindow(QMainWindow):
         central = QWidget()
         self.setCentralWidget(central)
         root = QVBoxLayout(central)
-        root.setContentsMargins(16, 12, 16, 10)
+        root.setContentsMargins(0, 0, 0, 10)
         root.setSpacing(8)
 
-        self.tabs = QTabWidget()
-        self.tabs.setDocumentMode(True)
+        self.tabs = Pestanas(colores=lambda: (self._bg, self._fg, self._dim),
+                             margen=(14, 2, 14, 0))
         root.addWidget(self.tabs, 1)
 
         # ---------------- Salida
@@ -327,6 +327,7 @@ class VolumeWindow(QMainWindow):
 
         self.lbl_status = QLabel("")
         self.lbl_status.setObjectName("status")
+        self.lbl_status.setContentsMargins(16, 0, 16, 0)
         root.addWidget(self.lbl_status)
 
     def _tema(self):
@@ -342,16 +343,12 @@ class VolumeWindow(QMainWindow):
         btn_bg = "#2c303d" if dark else "#ffffff"
         hover = "#373c4b" if dark else "#eef3fb"
         acc = self.accent.name()
-        self._fg, self._dim = fg, dim
+        self._bg, self._fg, self._dim = bg, fg, dim
 
         self.setStyleSheet(
             f"QMainWindow {{ background: {bg}; color: {fg}; }}"
             f"QWidget {{ color: {fg}; }}"
-            f"QTabWidget::pane {{ border: none; background: transparent; top: -1px; }}"
-            f"QTabBar::tab {{ background: transparent; color: {dim}; padding: 8px 16px; border: none;"
-            f" font-size: 11pt; }}"
-            f"QTabBar::tab:selected {{ color: {fg}; border-bottom: 2px solid {acc}; }}"
-            f"QTabBar::tab:hover:!selected {{ color: {fg}; }}"
+            f"QTabWidget::pane {{ border: none; background: transparent; }}"
             f"QFrame#card {{ background: {card}; border: 1px solid {line}; border-radius: 13px; }}"
             f"QLabel#cardTitle {{ color: {dim}; font-size: 9pt; }}"
             f"QComboBox {{ background: {btn_bg}; color: {fg}; border: 1px solid {line};"

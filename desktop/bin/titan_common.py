@@ -6,9 +6,11 @@ import subprocess
 
 import os
 
-from PySide6.QtCore import QLibraryInfo, QLocale, QSize, Qt, QTranslator
-from PySide6.QtGui import QColor, QFont, QIcon, QPalette
-from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox, QProxyStyle, QStyle
+from PySide6.QtCore import (QEvent, QLibraryInfo, QLocale, QPointF, QRect, QRectF, QSize, Qt,
+                            QTranslator, Signal)
+from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPainterPath, QPalette, QPen
+from PySide6.QtWidgets import (QApplication, QFileDialog, QMessageBox, QProxyStyle, QStackedWidget,
+                               QStyle, QTabBar, QTabWidget, QToolTip)
 
 
 class TitanDialogStyle(QProxyStyle):
@@ -380,7 +382,7 @@ def _icono_de_nuevo(ic):
 
 def refrescar_iconos():
     """Tras cambiar de tema de iconos (Titan ↔ Titan-Dark), vuelve a pedir cada icono por su nombre."""
-    from PySide6.QtWidgets import (QAbstractButton, QListWidget, QTabBar, QTreeWidget,
+    from PySide6.QtWidgets import (QAbstractButton, QListWidget, QTreeWidget,
                                    QTreeWidgetItemIterator, QWidget)
     hechas = set()
     for w in QApplication.allWidgets():
@@ -494,3 +496,466 @@ def seguir_modo(al_cambiar=None):
     vig.fileChanged.connect(lambda *_: espera.start())
     vigilar()
     app._titan_seguir_modo = (vig, espera)
+
+
+# ---------------------------------------------------------------- pestañas
+# Las pestañas de todas las apps tienen la forma y la altura de las de Chrome: esquinas de
+# arriba redondeadas, curva hacia fuera abajo y la activa del mismo color que el contenido.
+# Se dibujan aquí (no con QSS, que no sabe hacer esas curvas); las apps solo dan sus colores.
+# Las medidas son las de Chromium (chrome/browser/ui/tabs/tab_style.cc y layout_constants.cc).
+
+def mezclar(a, b, t):
+    """Color entre a (t=0) y b (t=1)."""
+    a, b = QColor(a), QColor(b)
+    return QColor(*(round(x + (y - x) * t) for x, y in
+                    zip((a.red(), a.green(), a.blue()), (b.red(), b.green(), b.blue()))))
+
+
+def color_tira(fondo):
+    """Fondo de la tira de pestañas: el de la app teñido con el acento."""
+    oscuro = QColor(fondo).lightness() < 128
+    return mezclar(mezclar(fondo, "#ffffff", 0.07) if oscuro else fondo, accent(),
+                   0.16 if oscuro else 0.18)
+
+
+class BarraPestanas(QTabBar):
+    """Tira de pestañas estilo Chrome.
+
+    colores: función que devuelve (fondo del contenido, texto, texto tenue) del modo actual; se
+    consulta al pintar, así el cambio de claro a oscuro y de acento es inmediato. Sin ella se usan
+    los colores comunes de Titan.
+    Con setTabsClosable(True) llevan «x», miden todas lo mismo y se estrechan al llenarse la tira,
+    como en Chrome (no hay flechas de desplazamiento); si no, se ajustan al texto. set_fija(i)
+    quita la «x» a una sola. con_nueva=True añade el botón «+» (señal nueva_pestana).
+    poner_izquierda(w) y poner_derecha(w) colocan un widget de la app (nombre, buscador…) en los
+    extremos de la tira, sobre su mismo fondo."""
+
+    nueva_pestana = Signal()
+
+    ALTO, AIRE = 41, 6                 # tira completa y hueco sobre las pestañas (pestaña: 35)
+    RADIO, CURVA = 10, 12              # esquinas de arriba y curva hacia fuera de abajo
+    ANCHO, ANCHO_MIN = 232, 20         # pestañas que se cierran
+    HUECO = 6                          # entre pestañas (dentro va el separador de 2x16)
+    MARGEN = 10                        # a la izquierda de la primera
+    BOTON = 28                         # «+»
+
+    def __init__(self, parent=None, colores=None, con_nueva=False):
+        super().__init__(parent)
+        self._colores = colores
+        self._con_nueva = con_nueva
+        self._cerrables = self._movibles = False
+        self._sobre = None             # (parte, índice) bajo el ratón: "pestana", "x" o "nueva"
+        self._pulsada = None           # «x» o «+» pulsados, a la espera de soltar
+        self._arrastre = None          # {"i": índice, "x": origen, "dx": desplazamiento}
+        self._foco = False
+        self._fijas = []               # por índice: True si esa pestaña no lleva «x»
+        self._izquierda = self._derecha = None
+        self.sin_activa = False        # True: ninguna marcada (secciones de una app)
+        super().setDocumentMode(True)
+        self.setDrawBase(False)
+        self.setExpanding(False)
+        self.setMouseTracking(True)
+        self.setUsesScrollButtons(False)
+        self.tabMoved.connect(lambda a, b: self._fijas.insert(b, self._fijas.pop(a)))
+
+    # -- opciones (las de QTabBar pondrían sus propios botones y dibujo al arrastrar)
+    def setTabsClosable(self, si):
+        self._cerrables = bool(si)
+        self._recolocar()
+
+    def tabsClosable(self):
+        return self._cerrables
+
+    def setMovable(self, si):
+        self._movibles = bool(si)
+
+    def isMovable(self):
+        return self._movibles
+
+    def set_fija(self, i, si=True):
+        """Deja la pestaña i sin «x» y con el ancho de su texto (secciones junto a documentos)."""
+        self._fijas[i] = bool(si)
+        self._recolocar()
+
+    def _se_cierra(self, i):
+        return self._cerrables and not (i < len(self._fijas) and self._fijas[i])
+
+    def poner_izquierda(self, w):
+        self._izquierda = w
+        self._poner_extremo(w)
+
+    def poner_derecha(self, w):
+        self._derecha = w
+        self._poner_extremo(w)
+
+    def _poner_extremo(self, w):
+        w.setParent(self)
+        w.installEventFilter(self)     # si cambia de tamaño, se recolocan las pestañas
+        w.show()
+        self._recolocar()
+
+    def eventFilter(self, w, e):
+        if e.type() in (QEvent.LayoutRequest, QEvent.ShowToParent, QEvent.HideToParent):
+            self._recolocar()
+        return super().eventFilter(w, e)
+
+    def _ancho_extremo(self, w):
+        if w is None or w.isHidden():
+            return 0
+        return max(w.minimumWidth(), min(w.sizeHint().width(), w.maximumWidth())) + 8
+
+    def _margen(self):
+        return self.MARGEN + self._ancho_extremo(self._izquierda)
+
+    def _colocar_extremos(self):
+        for w, izq in ((self._izquierda, True), (self._derecha, False)):
+            if w is None:
+                continue
+            ancho = self._ancho_extremo(w) - 8
+            alto = max(w.minimumHeight(), min(w.sizeHint().height(), w.maximumHeight(), self.ALTO - 4))
+            w.setGeometry(8 if izq else self.width() - ancho - 8, (self.ALTO - alto) // 2, ancho, alto)
+            w.raise_()
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self._colocar_extremos()
+
+    def set_sin_activa(self, si):
+        self.sin_activa = bool(si)
+        self.update()
+
+    def _recolocar(self):
+        self.setIconSize(self.iconSize())      # obliga a QTabBar a volver a medir
+        self.updateGeometry()
+        self._colocar_extremos()
+        self.update()
+
+    # -- medidas
+    def _ancho_texto(self, i):
+        ancho = self.fontMetrics().horizontalAdvance(self.tabText(i).replace("&", "")) + 32
+        if not self.tabIcon(i).isNull():
+            ancho += 24
+        return max(72, ancho)
+
+    def _disponible(self):
+        libre = self.width() - self._margen() - self.CURVA - self._ancho_extremo(self._derecha)
+        return libre - (self.BOTON + 4 if self._con_nueva else 0)
+
+    def _anchos(self):
+        """Ancho de cada pestaña, con su hueco. Primero encogen las que se cierran."""
+        n = self.count()
+        cierran = [self._se_cierra(i) for i in range(n)]
+        anchos = [(self.ANCHO if cierran[i] else self._ancho_texto(i)) + self.HUECO for i in range(n)]
+        libre = self._disponible()
+        if sum(anchos) > libre and any(cierran):
+            resto = libre - sum(a for a, c in zip(anchos, cierran) if not c)
+            cada = max(48, resto // sum(cierran))
+            anchos = [cada if c else a for a, c in zip(anchos, cierran)]
+        total = sum(anchos)
+        if total > libre:
+            anchos = [max(self.ANCHO_MIN, a * libre // total) for a in anchos]
+        return anchos
+
+    def tabSizeHint(self, i):
+        return QSize(int(self._anchos()[i]) + (self._margen() if i == 0 else 0), self.ALTO)
+
+    def minimumTabSizeHint(self, i):
+        return self.tabSizeHint(i)
+
+    def sizeHint(self):
+        ancho = sum((self.ANCHO if self._se_cierra(i) else self._ancho_texto(i)) + self.HUECO
+                    for i in range(self.count()))
+        ancho += self._margen() + self.CURVA + self._ancho_extremo(self._derecha)
+        return QSize(ancho + (self.BOTON + 4 if self._con_nueva else 0), self.ALTO)
+
+    def minimumSizeHint(self):
+        return QSize(80, self.ALTO)
+
+    def cuerpo(self, i):
+        """Rectángulo visible de la pestaña, sin la curva de abajo."""
+        r = QRectF(self.tabRect(i))
+        izq = self.HUECO / 2 + (self._margen() if i == 0 else 0)
+        r = r.adjusted(izq, 0, -self.HUECO / 2, 0)
+        r.setTop(self.AIRE)
+        r.setBottom(self.ALTO)
+        if self._arrastre and self._arrastre["i"] == i:
+            r.translate(self._arrastre["dx"], 0)
+        return r
+
+    def _rect_x(self, i):
+        """Zona de la «x», o None si no cabe (como en Chrome, la activa la conserva)."""
+        c = self.cuerpo(i)
+        if not self._se_cierra(i) or (c.width() < 72 and i != self.currentIndex()):
+            return None
+        lado = 18
+        margen = 7 if c.width() >= 72 else max(0, (c.width() - lado) / 2)
+        return QRectF(c.right() - lado - margen, self._centro() - lado / 2, lado, lado)
+
+    def _centro(self):
+        return self.ALTO / 2           # Chrome centra el contenido en la tira, no en la pestaña
+
+    def rect_nueva(self):
+        n = self.count()
+        x = self.cuerpo(n - 1).right() + self.CURVA if n else self._margen()
+        x = min(x, self.width() - self._ancho_extremo(self._derecha) - self.BOTON - 4)
+        return QRectF(x, self._centro() - self.BOTON / 2, self.BOTON, self.BOTON)
+
+    # -- ratón
+    def _parte(self, pos):
+        pos = QPointF(pos)
+        if self._con_nueva and self.rect_nueva().contains(pos):
+            return "nueva", -1
+        i = self.tabAt(pos.toPoint())
+        if i < 0 or not self.cuerpo(i).contains(pos):
+            return None
+        x = self._rect_x(i)
+        return ("x" if x is not None and x.contains(pos) else "pestana"), i
+
+    def _poner_sobre(self, parte):
+        if parte != self._sobre:
+            self._sobre = parte
+            self.update()
+
+    def mousePressEvent(self, e):
+        parte = self._parte(e.position())
+        if e.button() == Qt.LeftButton and parte and parte[0] in ("x", "nueva"):
+            self._pulsada = parte
+            return
+        if e.button() == Qt.MiddleButton and parte and parte[1] >= 0 and self._se_cierra(parte[1]):
+            self._pulsada = ("x", parte[1])
+            return
+        if parte is None:              # tabRect(0) incluye el margen y el widget de la izquierda
+            return
+        super().mousePressEvent(e)
+        if e.button() == Qt.LeftButton and self._movibles:
+            self._arrastre = {"i": parte[1], "x": e.position().x(), "dx": 0, "ya": False}
+
+    def mouseDoubleClickEvent(self, e):
+        parte = self._parte(e.position())
+        if parte and parte[0] in ("x", "nueva"):      # cerrar varias seguidas no es doble clic
+            self.mousePressEvent(e)
+        elif parte is None:
+            self.tabBarDoubleClicked.emit(-1)
+        else:
+            super().mouseDoubleClickEvent(e)
+
+    def wheelEvent(self, e):
+        e.ignore()                     # QTabBar cambia de pestaña con la rueda; Chrome no
+
+    def mouseMoveEvent(self, e):
+        a = self._arrastre
+        if a and e.buttons() & Qt.LeftButton:
+            dx = e.position().x() - a["x"]
+            if not a["ya"] and abs(dx) < QApplication.startDragDistance():
+                return
+            a["ya"] = True
+            self._arrastrar(e.position().x())
+            return
+        self._poner_sobre(self._parte(e.position()))
+        super().mouseMoveEvent(e)
+
+    def _arrastrar(self, x):
+        a = self._arrastre
+        while True:
+            i = a["i"]
+            a["dx"] = 0
+            fijo = self.cuerpo(i)
+            dx = x - a["x"]
+            otro = None
+            if dx > 0 and i < self.count() - 1 and fijo.right() + dx > self.cuerpo(i + 1).center().x():
+                otro = i + 1
+            elif dx < 0 and i > 0 and fijo.left() + dx < self.cuerpo(i - 1).center().x():
+                otro = i - 1
+            if otro is None:
+                break
+            a["i"] = otro
+            self.moveTab(i, otro)
+            a["x"] += self.cuerpo(otro).left() - fijo.left()
+        primera, ultima = self.cuerpo(0).left(), self.cuerpo(self.count() - 1).right()
+        a["dx"] = max(primera - fijo.left(), min(dx, ultima - fijo.right()))
+        self.update()
+
+    def mouseReleaseEvent(self, e):
+        pulsada, self._pulsada = self._pulsada, None
+        self._arrastre = None
+        self.update()
+        if pulsada:
+            parte = self._parte(e.position())
+            if parte and pulsada[0] == "nueva" and parte[0] == "nueva":
+                self.nueva_pestana.emit()
+            elif parte and pulsada[0] == "x" and parte[1] == pulsada[1] and (
+                    parte[0] == "x" or e.button() == Qt.MiddleButton):
+                self.tabCloseRequested.emit(pulsada[1])
+            return
+        super().mouseReleaseEvent(e)
+
+    def leaveEvent(self, e):
+        self._poner_sobre(None)
+        super().leaveEvent(e)
+
+    def event(self, e):
+        if e.type() == QEvent.ToolTip:
+            parte = self._parte(e.pos())
+            texto = ""
+            if parte:
+                texto = {"x": "Cerrar pestaña", "nueva": "Nueva pestaña"}.get(parte[0]) or (
+                    self.tabToolTip(parte[1]) or (self.tabText(parte[1]) if self._cerrables else ""))
+            QToolTip.showText(e.globalPos(), texto, self)
+            return True
+        return super().event(e)
+
+    def focusInEvent(self, e):
+        self._foco = e.reason() in (Qt.TabFocusReason, Qt.BacktabFocusReason, Qt.ShortcutFocusReason)
+        super().focusInEvent(e)
+
+    def focusOutEvent(self, e):
+        self._foco = False
+        super().focusOutEvent(e)
+
+    def tabInserted(self, i):
+        super().tabInserted(i)
+        self._fijas.insert(i, False)
+        self._sobre = self._arrastre = None
+
+    def tabRemoved(self, i):
+        super().tabRemoved(i)
+        del self._fijas[i]
+        self._sobre = self._arrastre = None
+        self._recolocar()              # las demás se ensanchan
+
+    # -- dibujo
+    def paleta(self):
+        """Colores de la tira según el modo, el acento y el fondo de la app."""
+        if self._colores:
+            fondo, texto, tenue = (QColor(c) for c in self._colores())
+        else:
+            c = _colores_dialogos()
+            fondo, texto, tenue = QColor(c["bg"]), QColor(c["text"]), QColor(c["dim"])
+        oscuro = fondo.lightness() < 128
+        tira = color_tira(fondo)
+        return {"activa": fondo, "texto": texto, "tenue": mezclar(tenue, texto, 0.35), "tira": tira,
+                "sobre": mezclar(tira, fondo if not oscuro else "#ffffff", 0.5 if not oscuro else 0.10),
+                "separador": mezclar(tira, texto, 0.25), "circulo": mezclar(fondo, texto, 0.14)}
+
+    @classmethod
+    def forma(cls, c):
+        """Contorno de la pestaña activa: c es el cuerpo; la curva de abajo sale por los lados."""
+        r = min(cls.RADIO, c.width() / 2)
+        k = cls.CURVA
+        p = QPainterPath(QPointF(c.left() - k, c.bottom()))
+        p.arcTo(QRectF(c.left() - 2 * k, c.bottom() - 2 * k, 2 * k, 2 * k), 270, 90)
+        p.arcTo(QRectF(c.left(), c.top(), 2 * r, 2 * r), 180, -90)
+        p.arcTo(QRectF(c.right() - 2 * r, c.top(), 2 * r, 2 * r), 90, -90)
+        p.arcTo(QRectF(c.right(), c.bottom() - 2 * k, 2 * k, 2 * k), 180, 90)
+        p.closeSubpath()
+        return p
+
+    def paintEvent(self, _e):
+        col = self.paleta()
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.fillRect(self.rect(), col["tira"])
+        actual = -1 if self.sin_activa else self.currentIndex()
+        sobre = self._sobre[1] if self._sobre and not self._arrastre else -1
+        n = self.count()
+        p.setPen(Qt.NoPen)
+        # Separadores: no se ven junto a la activa ni junto a la que tiene el ratón encima
+        p.setBrush(col["separador"])
+        for i in range(n):
+            juntas = (i, i + 1)
+            if actual in juntas or (sobre >= 0 and sobre in juntas) or (i == n - 1 and not self._con_nueva):
+                continue
+            x = self.tabRect(i).right() + 1
+            p.drawRoundedRect(QRectF(x - 1, self._centro() - 8, 2, 16), 1, 1)
+        for i in range(n):
+            if i != actual:
+                if i == sobre and self.isTabEnabled(i):
+                    p.setPen(Qt.NoPen)
+                    p.setBrush(col["sobre"])
+                    p.drawRoundedRect(self.cuerpo(i).adjusted(0, 0, 0, -self.AIRE), self.RADIO, self.RADIO)
+                self._pintar_contenido(p, i, col, False)
+        if 0 <= actual < n:            # la última, por encima de las vecinas
+            c = self.cuerpo(actual)
+            p.setPen(Qt.NoPen)
+            p.setBrush(col["activa"])
+            p.drawPath(self.forma(c))
+            if self._foco and self.hasFocus():
+                p.setBrush(Qt.NoBrush)
+                p.setPen(QPen(accent(), 2))
+                p.drawRoundedRect(c.adjusted(4, 4, -4, -5), self.RADIO - 3, self.RADIO - 3)
+            self._pintar_contenido(p, actual, col, True)
+        if self._con_nueva:
+            r = self.rect_nueva()
+            if self._sobre and self._sobre[0] == "nueva":
+                p.setPen(Qt.NoPen)
+                p.setBrush(col["sobre"])
+                p.drawEllipse(r)
+            p.setPen(QPen(col["tenue"], 1.6, Qt.SolidLine, Qt.RoundCap))
+            m = r.center()
+            p.drawLine(QPointF(m.x() - 5, m.y()), QPointF(m.x() + 5, m.y()))
+            p.drawLine(QPointF(m.x(), m.y() - 5), QPointF(m.x(), m.y() + 5))
+        p.end()
+
+    def _pintar_contenido(self, p, i, col, activa):
+        c = self.cuerpo(i)
+        y = self._centro()
+        x = self._rect_x(i)
+        zona = c.adjusted(12, 0, -12, 0)
+        if x is not None:
+            zona.setRight(x.left() - 4)
+            encima = self._sobre == ("x", i)
+            if encima:
+                p.setPen(Qt.NoPen)
+                p.setBrush(col["circulo"])
+                p.drawEllipse(x)
+            p.setPen(QPen(col["texto"] if encima or activa else col["tenue"], 1.4,
+                          Qt.SolidLine, Qt.RoundCap))
+            m, d = x.center(), 3.6
+            p.drawLine(QPointF(m.x() - d, m.y() - d), QPointF(m.x() + d, m.y() + d))
+            p.drawLine(QPointF(m.x() - d, m.y() + d), QPointF(m.x() + d, m.y() - d))
+        if zona.width() < 8:
+            return
+        icono = self.tabIcon(i)
+        if not icono.isNull():
+            icono.paint(p, QRect(int(zona.left()), round(y - 8), 16, 16))
+            zona.setLeft(zona.left() + 24)
+        color = QColor(col["texto"] if activa else col["tenue"])
+        if not self.isTabEnabled(i):
+            color.setAlphaF(0.45)
+        p.setPen(color)
+        p.setFont(self.font())
+        texto = self.fontMetrics().elidedText(self.tabText(i).replace("&", ""), Qt.ElideRight,
+                                              int(zona.width()) + 1)
+        zona = QRectF(zona.left(), y - 12, zona.width() + 1, 24)
+        lado = Qt.AlignLeft if self._se_cierra(i) else Qt.AlignHCenter
+        p.drawText(zona, lado | Qt.AlignVCenter | Qt.TextSingleLine, texto)
+
+
+class Pestanas(QTabWidget):
+    """QTabWidget con la tira de pestañas estilo Chrome. Debe ir de lado a lado de la ventana
+    (sin márgenes) y su contenido llevar el mismo fondo que devuelve colores(). margen: (izquierda,
+    arriba, derecha, abajo) de las páginas, para que la tira llegue a los bordes y ellas no."""
+
+    def __init__(self, parent=None, colores=None, con_nueva=False, barra=None, margen=None):
+        super().__init__(parent)
+        if margen:
+            self.findChild(QStackedWidget).setContentsMargins(*margen)
+        self.setTabBar(barra or BarraPestanas(self, colores, con_nueva))
+        self.setDocumentMode(True)
+        self.tabBar().setDrawBase(False)       # setDocumentMode vuelve a activar esa línea
+
+    def setTabsClosable(self, si):
+        barra = self.tabBar()
+        if bool(si) != barra.tabsClosable():
+            barra.setTabsClosable(si)
+            (barra.tabCloseRequested.connect if si else barra.tabCloseRequested.disconnect)(
+                self.tabCloseRequested)
+
+    def tabsClosable(self):
+        return self.tabBar().tabsClosable()
+
+    def setMovable(self, si):
+        self.tabBar().setMovable(si)
+
+    def isMovable(self):
+        return self.tabBar().isMovable()

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Optional
 
-from PySide6.QtCore import QEvent, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, Qt, QTimer, Signal
 from PySide6.QtGui import QAction, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -15,12 +15,13 @@ from PySide6.QtWidgets import (
     QMainWindow,
     QMenu,
     QMessageBox,
-    QPushButton,
     QSizePolicy,
     QStackedWidget,
     QVBoxLayout,
     QWidget,
 )
+
+from titan_common import BarraPestanas
 
 from . import APP_DESKTOP_ID, APP_NAME, APP_SUMMARY, APP_VERSION, icons
 from .context import AppContext
@@ -33,7 +34,7 @@ from .pages.installed import InstalledPage
 from .pages.search import SearchPage
 from .pages.system_packages import SystemPackagesPage
 from .pages.updates import UpdatesPage
-from .widgets import ElidedLabel, TaskBar, Toast, icon_button, make_button, make_label, set_prop
+from .widgets import ElidedLabel, TaskBar, Toast, icon_button, make_button, make_label
 
 
 # ---------------------------------------------------------------------------
@@ -84,11 +85,11 @@ class HeaderBar(QFrame):
         super().__init__(parent)
         self.ctx = ctx
         self.setObjectName("HeaderBar")
-        self.setFixedHeight(52)
+        self.setFixedHeight(46)
         theme = ctx.theme
 
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(10, 6, 10, 6)
+        layout.setContentsMargins(10, 0, 10, 0)
         layout.setSpacing(2)
 
         self.back_btn = icon_button("back", theme.text, tooltip="Atrás (Alt+Izquierda)",
@@ -102,26 +103,23 @@ class HeaderBar(QFrame):
         layout.addSpacing(3)
 
         # Secciones principales, siempre a la vista
-        self.tabs: dict[str, QPushButton] = {}
+        # (pestañas estilo Chrome, comunes a todas las apps; la cabecera es la tira)
+        self.tabs = BarraPestanas(self, colores=lambda: (theme.bg, theme.text, theme.muted))
+        self.tabs.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+        self.sections: list[str] = []
+        self._signals = []
         for key, text, icon_name, tip, signal in (
             ("home", "Explorar", "home", "Ir al inicio", self.home_clicked),
             ("installed", "Instaladas", "package", "Aplicaciones instaladas", self.installed_clicked),
             ("updates", "Actualizaciones", "updates", "Ver actualizaciones disponibles (F5)", self.updates_clicked),
         ):
-            tab = QPushButton(text)
-            tab.setObjectName("NavTab")
-            tab.setCheckable(True)
-            tab.setCursor(Qt.CursorShape.PointingHandCursor)
-            tab.setFocusPolicy(Qt.FocusPolicy.TabFocus)
-            tab.setToolTip(tip)
-            tab.setIcon(icons.icon(icon_name, theme.muted, 16, checked_color=theme.accent_text))
-            tab.setIconSize(QSize(16, 16))
-            tab.clicked.connect(lambda checked=False, s=signal: s.emit())
-            layout.addWidget(tab)
-            layout.addSpacing(2)
-            self.tabs[key] = tab
-
-        layout.addStretch(1)
+            i = self.tabs.addTab(icons.icon(icon_name, theme.muted, 16), text)
+            self.tabs.setTabToolTip(i, tip)
+            self.sections.append(key)
+            self._signals.append(signal)
+        self.tabs.currentChanged.connect(self._section_changed)
+        self.tabs.tabBarClicked.connect(self._section_clicked)
+        layout.addWidget(self.tabs, 1, Qt.AlignmentFlag.AlignBottom)
         self.search = SearchEntry(ctx, self)
         self.search.textEdited.connect(self.search_changed)
         self.search.returnPressed.connect(self.search_submitted)
@@ -161,14 +159,26 @@ class HeaderBar(QFrame):
     def set_state(self, can_back: bool, can_forward: bool, section: str) -> None:
         self.back_btn.setEnabled(can_back)
         self.forward_btn.setEnabled(can_forward)
-        for key, tab in self.tabs.items():
-            tab.setChecked(key == section)
+        activa = section in self.sections
+        self.tabs.set_sin_activa(not activa)
+        if activa:
+            self.tabs.blockSignals(True)
+            self.tabs.setCurrentIndex(self.sections.index(section))
+            self.tabs.blockSignals(False)
+
+    def _section_changed(self, i: int) -> None:
+        if i >= 0:
+            self._signals[i].emit()
+
+    def _section_clicked(self, i: int) -> None:
+        # Pulsar la que ya era la actual (desde una ficha o una búsqueda) también lleva a ella
+        if i >= 0 and i == self.tabs.currentIndex():
+            self._signals[i].emit()
 
     def set_updates(self, count: int, checking: bool, has_tasks: bool) -> None:
-        tab = self.tabs["updates"]
-        set_prop(tab, "hasUpdates", "true" if count else "false")
-        tab.setText(f"Actualizaciones ({count})" if count else "Actualizaciones")
-        tab.setToolTip("Buscando actualizaciones…" if checking else "Ver actualizaciones disponibles (F5)")
+        i = self.sections.index("updates")
+        self.tabs.setTabText(i, f"Actualizaciones ({count})" if count else "Actualizaciones")
+        self.tabs.setTabToolTip(i, "Buscando actualizaciones…" if checking else "Ver actualizaciones disponibles (F5)")
 
 
 # ---------------------------------------------------------------------------
