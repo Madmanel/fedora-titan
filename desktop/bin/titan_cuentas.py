@@ -349,7 +349,7 @@ def alta_imap(nombre, correo, imap_host, imap_user, imap_pass, smtp_host, smtp_u
             raise ErrorCuentas(f"La cuenta {correo} ya está añadida")
     b = lambda v: "true" if v else "false"  # noqa: E731
     det = {
-        "MailEnabled": "true", "EmailAddress": correo, "Name": nombre,
+        "Enabled": "true", "EmailAddress": correo, "Name": nombre,
         "ImapHost": imap_host, "ImapUserName": imap_user,
         "ImapUseSsl": b(imap_seguridad == "ssl"), "ImapUseTls": b(imap_seguridad == "tls"),
         "ImapAcceptSslErrors": b(aceptar_ssl),
