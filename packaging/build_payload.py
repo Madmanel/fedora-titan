@@ -161,6 +161,9 @@ copy_file(os.path.join(SRC, "polkit", "org.titan.instalador.rules"),
           "usr/share/polkit-1/rules.d/org.titan.instalador.rules", 0o644)
 copy_file(os.path.join(SRC, "desktop-entries", "titan-instalador.desktop"),
           "usr/share/titan/instalador/titan-instalador.desktop", 0o644)
+# Cortafuegos: mirar no pide contraseña, cambiar sí
+copy_file(os.path.join(SRC, "polkit", "org.titan.cortafuegos.rules"),
+          "usr/share/polkit-1/rules.d/org.titan.cortafuegos.rules", 0o644)
 print("apps copiadas")
 
 # 2. Parches de titan-control
