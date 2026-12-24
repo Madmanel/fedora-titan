@@ -13,7 +13,7 @@ import sys
 import time
 
 import titan_hardware as th
-from titan_instalador import ENTORNO, Fallo, Instalador, decir, ejecutar
+from titan_paquetes import ENTORNO, Fallo, Instalador, decir, ejecutar
 
 REGISTRO = "/var/log/titan-hardware.log"
 ORDENES = ("nvidia", "libre", "broadcom", "clave", "firmware")

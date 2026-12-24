@@ -137,7 +137,7 @@ copy_file(os.path.join(SRC, "bin", "titan-welcome-helper"), "usr/libexec/titan-w
 copy_file(os.path.join(SRC, "polkit", "org.titan.welcome.policy"),
           "usr/share/polkit-1/actions/org.titan.welcome.policy", 0o644)
 # Lo común a los ayudantes que instalan paquetes
-copy_file(os.path.join(SRC, "bin", "titan_instalador.py"), f"{PY_SITE}/titan_instalador.py", 0o644)
+copy_file(os.path.join(SRC, "bin", "titan_paquetes.py"), f"{PY_SITE}/titan_paquetes.py", 0o644)
 # Página «Hardware» del Centro de control: drivers y firmware
 for _m in ("titan_hardware.py", "titan_hardware_ui.py"):
     copy_file(os.path.join(SRC, "bin", _m), f"{PY_SITE}/{_m}", 0o644)

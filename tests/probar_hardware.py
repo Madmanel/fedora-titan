@@ -224,8 +224,8 @@ def probar_ayudante():
 
     ayu = cargar("titan-hardware-helper")
     dichos, hechas = [], []
-    import titan_instalador
-    ayu.decir = titan_instalador.decir = lambda **k: dichos.append(k)
+    import titan_paquetes
+    ayu.decir = titan_paquetes.decir = lambda **k: dichos.append(k)
 
     class Falso(ayu.Hardware):
         """Apunta lo que haría; «respuestas» dice cómo acaba cada orden."""

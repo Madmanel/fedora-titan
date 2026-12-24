@@ -6,7 +6,7 @@ import glob
 import os
 import sys
 
-from titan_instalador import Fallo, Instalador, ejecutar
+from titan_paquetes import Fallo, Instalador, ejecutar
 
 REGISTRO = "/var/log/titan-primeros-pasos.log"
 REPOS = ("/etc/yum.repos.d/*.repo", "/usr/share/dnf5/repos.d/*.repo")
