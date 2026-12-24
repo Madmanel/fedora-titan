@@ -11,7 +11,7 @@ from rutas import LOCALES, REPO, TRABAJO
 
 ORIGEN = os.path.join(os.path.dirname(REPO), "ConnorAi")
 COPIA = os.path.join(TRABAJO, "connorai")
-PUBLICACION = "15"
+PUBLICACION = "16"
 if not os.path.isdir(ORIGEN):
     raise SystemExit(f"No está {ORIGEN}")
 shutil.rmtree(COPIA, ignore_errors=True)

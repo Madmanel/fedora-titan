@@ -9,7 +9,7 @@ import proyectos as P
 import termia as T
 from pestanas_suite import BarraFichas
 from PySide6.QtCore import QSize, Qt, Signal
-from PySide6.QtGui import QIcon
+from PySide6.QtGui import QColor, QIcon
 from PySide6.QtWidgets import (QComboBox, QDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton, QScrollArea, QSizePolicy, QVBoxLayout,
                                QWidget)
 from proyectos_ui import Fila
@@ -21,10 +21,19 @@ PESTANAS = (("Inicio", "Desde aquí abres chats y proyectos. Cada uno tiene su p
             ("Ajustes", "La letra, las carpetas que puede usar la IA y las copias de seguridad."))
 
 
+def color_proyecto(acento: str, oscuro: bool) -> QColor:
+    """Distinto del de los chats, pero sale del mismo acento: azul para los chats da morado para los proyectos."""
+    tono = QColor(acento).hslHueF()
+    otro = (tono + 0.19) % 1 if tono >= 0 else 0.78
+    if 0.11 < otro < 0.52:      # amarillos y verdes se leen mal sobre claro: se gira hacia el otro lado
+        otro = (tono - 0.19) % 1
+    return QColor.fromHslF(otro, 0.65, 0.76 if oscuro else 0.34)
+
+
 class BarraInicio(BarraFichas):
     """Inicio y lo que está abierto, a la izquierda; las demás secciones, a la derecha.
 
-    El nombre de los chats y los proyectos va en el color de acento, y los proyectos llevan una carpeta."""
+    El nombre de los chats va en el color de acento; el de los proyectos, en otro y con una carpeta."""
 
     def __init__(self, colores) -> None:
         super().__init__(colores, con_nueva=False)
@@ -66,6 +75,8 @@ class BarraInicio(BarraFichas):
     def _pintar_contenido(self, p, i, col, activa):
         if i < len(self.fichas) and self.fichas[i].tipo != "fija":
             color = mezclar(self._c["accent"], self._c["text"], 0.25)
+            if self.fichas[i].tipo == "proyecto":
+                color = color_proyecto(self._c["accent"], QColor(self._c["bg"]).lightness() < 128)
             col = {**col, "texto": color, "tenue": color}
         super()._pintar_contenido(p, i, col, activa)
 
