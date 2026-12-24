@@ -19,7 +19,7 @@ espera(lambda: v.modelo.filas, "lista"); a, b = v.cuentas
 d = J.Ajustes(v); d.show()
 for k, *_ in d.PAGINAS: d.b[k].click(); espera(lambda: True, ""); assert d.pila.currentWidget() is d.zonas[k]
 def pulsa(texto, n=0): [x for x in d.pila.currentWidget().findChildren(QPushButton) if x.text() == texto][n].click()
-d.ir("general"); si = [w for w in d.pila.currentWidget().findChildren(J.Interruptor)]; assert len(si) == 5
+d.ir("general"); si = [w for w in d.pila.currentWidget().findChildren(J.Interruptor)]; assert len(si) == 6
 alto = v.lista.visualRect(v.modelo.index(2)).height(); si[2].click(); espera(lambda: v.lista.visualRect(v.modelo.index(2)).height() < alto, "compacta"); assert M.leer_ajustes()["general"]["compacta"]
 n = len(v.modelo.filas); si[1].click(); espera(lambda: all(len(c.mensajes) == 1 for c in v.modelo.filas) and len(v.modelo.filas) > n, "sin conversaciones"); si[1].click(); espera(lambda: len(v.modelo.filas) == n, "conversaciones")
 # cuenta: nombre, firma y color

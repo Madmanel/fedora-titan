@@ -3,9 +3,11 @@
 No guarda contraseñas: las pide al servicio de cuentas cada vez que se conecta.
 """
 import base64
+import collections
 import datetime
 import email
 import email.policy
+import hashlib
 import html
 import imaplib
 import json
@@ -33,6 +35,8 @@ PEDIR = "UID FLAGS INTERNALDATE BODYSTRUCTURE BODY.PEEK[]<0.6000>"
 CARPETAS = [("recibidos", "Recibidos"), ("destacados", "Destacados"), ("enviados", "Enviados"),
             ("borradores", "Borradores"), ("archivo", "Archivados"), ("spam", "Spam"), ("papelera", "Papelera")]
 TOPE_ADJUNTOS = 25 * 1024 * 1024   # lo que admiten Gmail y la mayoría de proveedores
+# Gmail reparte solo la bandeja de entrada; estas dos se enseñan aparte
+CATEGORIAS = [("promociones", "Promociones", "promotions"), ("social", "Social", "social")]
 USO = {"\\sent": "enviados", "\\drafts": "borradores", "\\junk": "spam", "\\trash": "papelera",
        "\\archive": "archivo", "\\all": "todo", "\\flagged": "destacados"}
 
@@ -41,9 +45,10 @@ AJUSTES = os.path.expanduser("~/.config/titan-mail/ajustes.json")
 SALIDA = os.path.expanduser("~/.local/share/titan-mail/salida")
 
 
+CACHE = os.path.expanduser("~/.cache/titan-mail/listas")
 REGLAS_VISTO = os.path.expanduser("~/.local/state/titan-mail/reglas.json")
 GENERAL = {"avisos": True, "cada": 5, "conversaciones": True, "compacta": False, "vista_previa": True,
-           "leido_al_abrir": True, "tras_mover": "lista", "defecto": "", "deshacer": 8}
+           "leido_al_abrir": True, "separar": True, "imagenes": False, "imagenes_de": [], "tras_mover": "lista", "defecto": "", "deshacer": 8}
 # Lo que puede mirar una regla: clave -> (texto, criterio de búsqueda IMAP)
 CAMPOS = {"de": ("El remitente", "FROM"), "para": ("El destinatario", "TO"), "asunto": ("El asunto", "SUBJECT")}
 
@@ -228,7 +233,7 @@ def _etiquetas_gmail(attrs):
 
 class Mensaje:
     __slots__ = ("cuenta", "carpeta", "uid", "de", "de_correo", "para", "asunto", "fecha", "resumen",
-                 "leido", "destacado", "adjuntos", "id", "hilo", "etiquetas")
+                 "leido", "destacado", "adjuntos", "id", "hilo", "raiz", "etiquetas")
 
 
 class Cuenta:
@@ -240,6 +245,9 @@ class Cuenta:
         self.carpetas = {}
         self.abierta, self.gmail, self.puede, self.propias = None, False, [], []
         self.etiquetas = frozenset()   # las que se sabe que existen en esta cuenta
+        self.vistos = {}   # carpeta -> (validez, {uid: Mensaje}): lo ya bajado no se vuelve a pedir
+        self.leidos = collections.OrderedDict()   # últimos mensajes abiertos
+        self.leer_cache()
 
     # --- conexión ---
     def _clave(self, cual):
@@ -306,6 +314,7 @@ class Cuenta:
         self.gmail = "X-GM-EXT-1" in self.puede and "todo" in self.carpetas
         if self.gmail:
             self.carpetas["archivo"] = self.carpetas["todo"]
+            self.carpetas.update({k: "INBOX" for k, *_ in CATEGORIAS})
             self.etiquetas = frozenset(n for _, n in self.propias)   # en Gmail, cada carpeta es una etiqueta
 
     def _real(self, clave):
@@ -459,8 +468,19 @@ class Cuenta:
 
     def sin_leer(self):
         con = self.conectar()
+        if self._separa():
+            con = self._abrir("recibidos")
+            d = con.uid("SEARCH", "UNSEEN", "UNDELETED", "X-GM-RAW", self._sin_categorias())[1]
+            return len((d[0] or b"").split())
         d = con.status('"INBOX"', "(UNSEEN)")[1][0].decode()
         return int(re.search(r"UNSEEN (\d+)", d)[1])
+
+    def _separa(self):
+        return self.gmail and leer_ajustes()["general"]["separar"]
+
+    @staticmethod
+    def _sin_categorias():
+        return '"' + " ".join("-category:" + g for _, _, g in CATEGORIAS) + '"'
 
     def buscar(self, texto, limite=POR_PAGINA):
         """Busca en todo el correo (recibido, enviado y archivado), no solo en la carpeta abierta."""
@@ -486,7 +506,12 @@ class Cuenta:
         return self._listar(carpeta, buscar, limite, filtro, [])
 
     def _listar(self, carpeta, buscar, limite, filtro, ademas):
-        con = self._abrir(carpeta)
+        categoria = next((g for k, _, g in CATEGORIAS if k == carpeta), None)
+        if categoria:
+            self.conectar()
+            if not self._separa():
+                return [], 0
+        con = self._abrir("recibidos" if categoria else carpeta)
         if con is None:
             return [], 0
         crit = ["UNDELETED"] + ademas + (["FLAGGED"] if carpeta == "destacados" else [])
@@ -494,19 +519,90 @@ class Cuenta:
             crit.append("UNSEEN")
         elif filtro == "adjuntos":
             crit += ["HEADER", "Content-Type", "multipart/mixed"]
+        if categoria:
+            crit += ["X-GM-RAW", f'"category:{categoria}"']
+        elif carpeta == "recibidos" and self._separa():
+            crit += ["X-GM-RAW", self._sin_categorias()]
         if self.gmail and carpeta == "archivo":
             crit += ["X-GM-RAW", '"-in:inbox -in:sent -in:drafts"']
         if buscar:
             con.literal = buscar.encode()
-            d = con.uid("SEARCH", "CHARSET", "UTF-8", *crit, "TEXT")[1]
+            # en Gmail, su propio buscador: es inmediato y entiende «from:», «has:attachment»…
+            d = con.uid("SEARCH", "CHARSET", "UTF-8", *crit, "X-GM-RAW" if self.gmail else "TEXT")[1]
         else:
             d = con.uid("SEARCH", *crit)[1]
         uids = (d[0] or b"").split()
         total, uids = len(uids), uids[-limite:]
         if not uids:
             return [], 0
-        d = con.uid("FETCH", b",".join(uids).decode(), f"({'X-GM-LABELS ' if self.gmail else ''}{PEDIR})")[1]
-        return [self._cabecera(carpeta, x) for x in self._juntar(d)][::-1], total
+        uids = [u.decode() for u in uids]
+        validez, antes = self.vistos.get(carpeta) or (None, {})
+        if validez != self.validez_abierta:
+            antes = {}
+        extra = "X-GM-THRID X-GM-LABELS " if self.gmail else ""
+        # De lo ya bajado solo puede haber cambiado si está leído, destacado o etiquetado
+        ya, faltan = [u for u in uids if u in antes], [u for u in uids if u not in antes]
+        ahora = {}
+        if ya:
+            for attrs in self._juntar_marcas(con.uid("FETCH", ",".join(ya), f"(UID FLAGS {extra.strip()})".replace(" )", ")"))[1]):
+                uid = re.search(rb"\bUID (\d+)", attrs)
+                if uid and uid[1].decode() in antes:
+                    m = ahora[uid[1].decode()] = antes[uid[1].decode()]
+                    self._marcas(m, attrs)
+        if faltan:
+            for x in self._juntar(con.uid("FETCH", ",".join(faltan), f"({extra}{PEDIR})")[1]):
+                m = self._cabecera(carpeta, x)
+                ahora[m.uid] = m
+        guarda = dict(list({**antes, **ahora}.items())[-500:]) if buscar or filtro else ahora
+        self.vistos[carpeta] = (self.validez_abierta, guarda)
+        if carpeta == "recibidos" and not buscar and not filtro and faltan:
+            self.guardar_cache()
+        return [ahora[u] for u in reversed(uids) if u in ahora], total
+
+    @staticmethod
+    def _juntar_marcas(datos):
+        """Una entrada por mensaje de una respuesta FETCH sin contenido; las etiquetas raras llegan como texto suelto."""
+        res, sigue = [], False
+        for p in datos:
+            if isinstance(p, tuple):
+                trozo = re.sub(rb"\{\d+\}$", b"", p[0]) + b'"' + p[1].replace(b"\\", b"\\\\").replace(b'"', b'\\"') + b'"'
+            else:
+                trozo = p or b""
+            if sigue:
+                res[-1] += trozo
+            elif trozo:
+                res.append(trozo)
+            sigue = isinstance(p, tuple)
+        return res
+
+    # --- lo último visto, para enseñarlo nada más abrir ---
+    def _ruta_cache(self):
+        return os.path.join(CACHE, hashlib.sha256(self.correo.lower().encode()).hexdigest()[:24] + ".json")
+
+    def guardar_cache(self):
+        validez, ms = self.vistos["recibidos"]
+        datos = [{k: getattr(m, k) for k in Mensaje.__slots__ if k not in ("cuenta", "fecha")} | {"fecha": m.fecha.isoformat()}
+                 for m in list(ms.values())[:POR_PAGINA]]
+        try:
+            _escribir(self._ruta_cache(), json.dumps({"validez": validez, "mensajes": datos}, ensure_ascii=False).encode())
+        except OSError:
+            pass
+
+    def leer_cache(self):
+        try:
+            with open(self._ruta_cache(), encoding="utf-8") as f:
+                d = json.load(f)
+            ms = {}
+            for x in d["mensajes"]:
+                m = Mensaje()
+                for k in Mensaje.__slots__:
+                    setattr(m, k, self if k == "cuenta" else x[k])
+                m.fecha = datetime.datetime.fromisoformat(m.fecha)
+                m.para = [tuple(p) for p in m.para]
+                ms[m.uid] = m
+            self.vistos["recibidos"] = (d["validez"], ms)
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
 
     @staticmethod
     def _juntar(datos):
@@ -525,13 +621,9 @@ class Cuenta:
                 res[-1][0] += b" " + p
         return res
 
-    def _cabecera(self, carpeta, par):
-        attrs, crudo = par
-        e = email.message_from_bytes(crudo, policy=email.policy.default)
-        m = Mensaje()
-        m.cuenta, m.carpeta = self, carpeta
+    def _marcas(self, m, attrs):
+        """Leído, destacado y etiquetas. Devuelve los atributos sin las etiquetas, que podrían confundir."""
         m.etiquetas, attrs = _etiquetas_gmail(attrs)
-        m.uid = re.search(rb"UID (\d+)", attrs)[1].decode()
         marcas = re.search(rb"FLAGS \(([^)]*)\)", attrs)[1]
         if not self.gmail:
             m.etiquetas = [n for n in map(_de_marca, marcas.decode("ascii", "replace").split()) if n]
@@ -539,6 +631,15 @@ class Cuenta:
         m.etiquetas.sort(key=str.lower)
         marcas = marcas.lower()
         m.leido, m.destacado = b"\\seen" in marcas, b"\\flagged" in marcas
+        return attrs
+
+    def _cabecera(self, carpeta, par):
+        attrs, crudo = par
+        e = email.message_from_bytes(crudo, policy=email.policy.default)
+        m = Mensaje()
+        m.cuenta, m.carpeta = self, carpeta
+        attrs = self._marcas(m, attrs)
+        m.uid = re.search(rb"\bUID (\d+)", attrs)[1].decode()
         m.adjuntos = b'"attachment"' in attrs.lower()
         de = getaddresses([str(e.get("From", ""))]) or [("", "")]
         m.de, m.de_correo = de[0][0] or de[0][1], de[0][1].lower()
@@ -550,11 +651,17 @@ class Cuenta:
             m.fecha = datetime.datetime.fromtimestamp(time.mktime(imaplib.Internaldate2tuple(attrs))).astimezone()
         m.id = str(e.get("Message-ID", "")).strip()
         refs = str(e.get("References", "") or e.get("In-Reply-To", "")).split()
-        m.hilo = refs[0] if refs else m.id or m.uid
+        m.raiz = refs[0] if refs else m.id or m.uid
+        hilo = re.search(rb"X-GM-THRID (\d+)", attrs)   # en Gmail, las conversaciones son las suyas
+        m.hilo = "gmail:" + hilo[1].decode() if hilo else m.raiz
         m.resumen = resumen(e)
         return m
 
     def leer(self, m, original=False):
+        clave = (self._real(m.carpeta) or "INBOX", m.uid)
+        if not original and clave in self.leidos:
+            self.leidos.move_to_end(clave)
+            return self.leidos[clave]
         con = self._abrir(m.carpeta)
         d = con.uid("FETCH", m.uid, "(BODY.PEEK[])")[1]
         crudo = next((x[1] for x in d if isinstance(x, tuple)), None)
@@ -562,25 +669,45 @@ class Cuenta:
             raise ErrorCorreo("Ese mensaje ya no está en el servidor")
         if original:
             return crudo
-        return Contenido(email.message_from_bytes(crudo, policy=email.policy.default))
+        k = Contenido(email.message_from_bytes(crudo, policy=email.policy.default))
+        if len(crudo) < 1000000:   # los pesados no se guardan: la memoria es lo primero
+            self.leidos[clave] = k
+            if len(self.leidos) > 12:
+                self.leidos.popitem(last=False)
+        return k
 
     # --- cambios ---
     def marcar(self, m, marca, si):
         self._abrir(m.carpeta).uid("STORE", m.uid, "+FLAGS" if si else "-FLAGS", f"({marca})")
 
     def mover(self, m, destino):
+        """Devuelve lo que necesita devolver_a_su_sitio, o None si el servidor no lo dice."""
         con = self._abrir(m.carpeta)
+        origen = self.abierta
         if self.gmail and destino == "archivo" and m.carpeta == "todo":
             con.uid("STORE", m.uid, "-X-GM-LABELS", "(\\Inbox)")
-            return
+            return None, m.uid, None
         real = self._real(destino)
         if not real:
             raise ErrorCorreo(f"{self.correo} no tiene carpeta para eso")
         if "MOVE" not in self.puede:
             raise ErrorCorreo("El servidor no permite mover mensajes")
+        con.response("COPYUID")   # olvida el del movimiento anterior
         r, d = con.uid("MOVE", m.uid, f'"{real}"')
         if r != "OK":
             raise ErrorCorreo(str(d))
+        nuevo = re.fullmatch(rb"\d+ \d+ (\d+)", con.response("COPYUID")[1][0] or b"")
+        return (real, nuevo[1].decode(), origen) if nuevo else None
+
+    def devolver_a_su_sitio(self, movido):
+        donde, uid, origen = movido
+        con = self._abrir("todo" if donde is None else "=" + donde)
+        if donde is None:
+            r, d = con.uid("STORE", uid, "+X-GM-LABELS", "(\\Inbox)")
+        else:
+            r, d = con.uid("MOVE", uid, f'"{origen}"')
+        if r != "OK":
+            raise ErrorCorreo(f"No se pudo deshacer: {d[0].decode(errors='replace')}")
 
     # --- envío y borradores ---
     def componer(self, para, asunto, texto, responde=None, cc="", adjuntos=(), con_formato=None, cco=""):
@@ -595,7 +722,7 @@ class Cuenta:
         msg["Message-ID"] = make_msgid(domain=self.correo.rpartition("@")[2])
         if responde:
             msg["In-Reply-To"] = responde.id
-            msg["References"] = " ".join(dict.fromkeys([responde.hilo, responde.id]))
+            msg["References"] = " ".join(dict.fromkeys([responde.raiz, responde.id]))
         msg.set_content(texto)
         if con_formato:
             msg.add_alternative(con_formato, subtype="html")
@@ -689,12 +816,38 @@ def resumen(e):
 
 
 class Contenido:
+    @classmethod
+    def _partes(cls, e, alternativa=False):
+        """(parte, si es otra versión del mismo texto) de cada trozo del mensaje, sin entrar en los mensajes adjuntos."""
+        if e.is_multipart() and e.get_content_type() != "message/rfc822":
+            for p in e.get_payload():
+                yield from cls._partes(p, e.get_content_type() == "multipart/alternative")
+        else:
+            yield e, alternativa
+
     def __init__(self, e):
         h, t = e.get_body(("html",)), e.get_body(("plain",))
         self.html = _texto(h) if h else None
         self.texto = _texto(t) if t else quitar_html(self.html or "")
-        self.adjuntos = [(a.get_filename() or "adjunto", a.get_payload(decode=True) or b"")
-                         for a in e.iter_attachments()]
+        self.adjuntos, self.incrustadas = [], {}   # incrustadas: las imágenes que van dentro del texto
+        for a, alternativa in self._partes(e):
+            cid, tipo = str(a.get("Content-ID", "")).strip(" <>"), a.get_content_type()
+            if a is h or a is t or alternativa and a.get_content_maintype() == "text" and tipo != "text/calendar":
+                continue
+            if tipo == "message/rfc822":
+                dentro = a.get_payload(0) if a.is_multipart() else None
+                self.adjuntos.append((a.get_filename() or "mensaje.eml", dentro.as_bytes() if dentro else b""))
+                continue
+            datos = a.get_payload(decode=True) or b""
+            nombre = a.get_filename() or ("invitación.ics" if tipo == "text/calendar" else
+                                          "adjunto" + (mimetypes.guess_extension(tipo) or ""))
+            if cid and self.html and a.get_content_maintype() == "image" and "cid:" + cid in html.unescape(self.html):
+                self.incrustadas[cid] = (nombre, datos)
+            else:
+                self.adjuntos.append((nombre, datos))
+        self.imagenes = {}   # las de internet ya bajadas
+        baja = re.findall(r"<\s*((?:https?|mailto):[^>\s]+)\s*>", str(e.get("List-Unsubscribe", "")))
+        self.baja = next((x for x in baja if x.startswith("https:")), baja[0] if baja else "")
         self.cc = getaddresses([str(e.get("Cc", ""))]) if e.get("Cc") else []
         self.cco = getaddresses([str(e.get("Bcc", ""))]) if e.get("Bcc") else []
         self.remotas = bool(self.html and re.search(r"(?i)<img[^>]+src=[\"']?https?:", self.html))

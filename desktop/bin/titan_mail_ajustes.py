@@ -321,6 +321,9 @@ class Ajustes(QDialog):
         self.fila(t, "Lista compacta", "Caben más mensajes", si("compacta"))
         self.fila(t, "Enseñar el principio del texto", "", si("vista_previa"))
         self.fila(t, "Marcar como leído al abrir", "", si("leido_al_abrir"))
+        self.fila(t, "Mostrar las imágenes de internet", "Quien te escribe puede saber que has abierto el mensaje", si("imagenes"))
+        if any(c.gmail for c in self.v.cuentas):
+            self.fila(t, "Separar promociones y redes sociales", "Como las reparte Gmail", si("separar"))
         self.fila(t, "Después de archivar o eliminar", "", lista("tras_mover", [("lista", "Volver a la lista"),
                                                                              ("siguiente", "Abrir el siguiente")]))
         t = self.tarjeta(l, "Escribir")
