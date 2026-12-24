@@ -31,6 +31,8 @@ de Wayfire, sin negritas, Adwaita Sans, datos en `~/.local/share/<app>`) y const
 - `connorai_sobria.py` (lo aplica `16_connorai.py`): la conversación en una columna centrada, sin marco ni colores de más,
   y una sola caja de escritura con el proveedor y el modelo dentro.
 - PdfParade y Taskora ya vienen compiladas: solo se adapta su lanzador. PdfParade toma el modo al abrirse.
+- `connorai_sesiones.py` (lo aplica `16_connorai.py`): los avisos de Codex ya no cortan la respuesta, y los errores de
+  Claude, ChatGPT y Gemini dicen qué hacer (límite de uso, sesión caducada, modelo sin uso gratuito).
 - `16_connorai.py` hace el RPM de ConnorAi con una copia adaptada; `Proyectos/ConnorAi` no se toca.
 
 ## Reconstruir
