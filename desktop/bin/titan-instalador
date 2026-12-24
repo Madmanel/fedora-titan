@@ -24,7 +24,7 @@ from titan_common import HOME, accent, init_app, instancia_unica, is_dark, segui
 AYUDANTE = ["pkexec", "/usr/libexec/titan-instalador-helper"]
 ANCHO, ALTO = 460, 330       # herramienta pequeña: ventana compacta, con el alto de cada paso
 GB = 10 ** 9
-SISTEMA = "Linux Titan"
+SISTEMA = "ComiOS"
 TECLADOS = [("Español", "es"), ("Español (Latinoamérica)", "latam"), ("Inglés (EE. UU.)", "us"),
             ("Inglés (Reino Unido)", "gb"), ("Francés", "fr"), ("Alemán", "de"), ("Portugués", "pt"), ("Italiano", "it")]
 REGIONES = {"Africa": "África", "America": "América", "Antarctica": "Antártida", "Arctic": "Ártico", "Asia": "Asia",

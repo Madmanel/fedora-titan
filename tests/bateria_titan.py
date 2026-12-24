@@ -461,18 +461,18 @@ def test_system():
         ok("gsettings color-scheme sincronizado", esperado)
     else:
         fail("gsettings color-scheme", out.strip() or err.strip())
-    # GRUB oculto salvo pulsando tecla y entradas con nombre Fedora Titan
+    # GRUB oculto salvo pulsando tecla y entradas con el nombre de la distro (o el anterior)
     try:
         grub_def = open("/etc/default/grub", encoding="utf-8").read()
         rc, out, err = run(["sudo", "-n", "sh", "-c", "grep -h '^title' /boot/loader/entries/*.conf"], timeout=10)
         bls = [x.strip() for x in out.splitlines() if x.strip()]
         if (rc == 0 and "GRUB_TIMEOUT=0" in grub_def and "GRUB_TIMEOUT_STYLE=hidden" in grub_def
-                and bls and all("Fedora Titan" in x and "LXQt" not in x for x in bls)):
-            ok("GRUB discreto y entradas Fedora Titan", f"{len(bls)} entradas")
+                and bls and all(("ComiOS" in x or "Fedora Titan" in x) and "LXQt" not in x for x in bls)):
+            ok("GRUB discreto y entradas de ComiOS", f"{len(bls)} entradas")
         else:
-            fail("GRUB discreto y entradas Fedora Titan", f"timeout={'GRUB_TIMEOUT=0' in grub_def} hidden={'GRUB_TIMEOUT_STYLE=hidden' in grub_def}")
+            fail("GRUB discreto y entradas de ComiOS", f"timeout={'GRUB_TIMEOUT=0' in grub_def} hidden={'GRUB_TIMEOUT_STYLE=hidden' in grub_def}")
     except Exception as exc:
-        fail("GRUB discreto y entradas Fedora Titan", str(exc))
+        fail("GRUB discreto y entradas de ComiOS", str(exc))
     # Arranque sin logo Lenovo: Plymouth con tema Titan
     try:
         pconf = open("/etc/plymouth/plymouthd.conf", encoding="utf-8").read()

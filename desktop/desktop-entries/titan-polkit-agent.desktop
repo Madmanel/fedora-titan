@@ -2,7 +2,7 @@
 Type=Application
 Version=1.0
 Name=Autenticación requerida
-Comment=Diálogo de autenticación de Titan
+Comment=Diálogo de autenticación de ComiOS
 NoDisplay=true
 Exec=/home/manel/.local/share/qt-desktop/bin/titan-polkit-agent
 Icon=titan-polkit-agent
