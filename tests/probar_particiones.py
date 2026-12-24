@@ -305,6 +305,20 @@ def vecinas():
     assert suma(parte(dev, 2)["ruta"], "btrfs") == antes
 
 
+def huecos_en_la_lista():
+    """Borrar una de en medio deja un hueco en los números; el núcleo tiene que seguir viendo las últimas."""
+    dev = disco(400)
+    for i in range(7):
+        hacer(dev, {"op": "crear", "disco": dev, "inicio": MIB + i * 50 * MIB, "tamano": 50 * MIB, "fs": "ext4",
+                    "nombre": f"P{i + 1}", "ref": "n"})
+    hacer(dev, {"op": "borrar", "disco": dev, "parte": 3})
+    assert [p["num"] for p in ver(dev)["partes"]] == [1, 2, 4, 5, 6, 7]
+    # udev también relee la tabla cuando alguien la escribe, y a veces el núcleo se queda sin la última
+    sh("partx", "-d", "--nr", "7", dev)
+    motor().releer(dev)
+    assert [p["num"] for p in ver(dev)["partes"]] == [1, 2, 4, 5, 6, 7]
+
+
 def rechazos():
     dev = disco(1200)
     hacer(dev, {"op": "crear", "fs": "ext4", "nombre": "a", "inicio": MIB, "tamano": 400 * MIB, "ref": "a"},
@@ -349,7 +363,7 @@ def main():
     pruebas = [("crear, borrar, formatear, renombrar", crear_todos)]
     pruebas += [(f"redimensionar y mover {f}", tamanos(f)) for f in ("ext4", "btrfs", "xfs", "ntfs", "vfat", "swap", "exfat")]
     pruebas += [(f"copiar {f}", copiar(f)) for f in ("ext4", "btrfs", "xfs", "ntfs", "vfat", "exfat", "swap")]
-    pruebas += [("cortes de luz al mover", cortes), ("vecina montada", vecinas), ("rechazos", rechazos), ("MBR", mbr)]
+    pruebas += [("cortes de luz al mover", cortes), ("vecina montada", vecinas), ("huecos en la lista", huecos_en_la_lista), ("rechazos", rechazos), ("MBR", mbr)]
     filtro = sys.argv[1] if len(sys.argv) > 1 else ""
     mal = 0
     try:
