@@ -112,8 +112,10 @@ def main():
                                     for k, v in (("current", ahora), ("max", tope)) if v}}
     c = ts.conexion("sda", sata(30, 60), sys_de("sda"))
     assert (c["nombre"], c["limite"]) == ("SATA a 3 Gb/s", 300e6) and "SATA a 6 Gb/s" in c["aviso"], c
-    c = ts.conexion("sda", sata(60, 60), sys_de("sda", idVendor="1", speed="480"))
-    assert (c["nombre"], c["limite"]) == ("USB 2.0", 60e6) and c["aviso"], c
+    c = ts.conexion("sda", sata(60, 60), sys_de("sda", idVendor="1", speed="480", version=" 2.10"))
+    assert (c["nombre"], c["limite"]) == ("USB 2.0", 60e6) and "puerto USB 3" in c["aviso"], c
+    c = ts.conexion("sda", {}, sys_de("sda", idVendor="1", speed="480", version=" 2.00"))
+    assert "propio disco" in c["aviso"], c
     c = ts.conexion("sda", sata(30, 30), sys_de("sda", idVendor="1", speed="5000"))
     assert (c["nombre"], c["limite"], c["aviso"]) == ("SATA a 3 Gb/s", 300e6, ""), c
     c = ts.conexion("nvme0n1", {}, sys_de("nvme0n1", current_link_speed="8.0 GT/s PCIe", current_link_width="4",
