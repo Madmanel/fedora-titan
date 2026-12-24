@@ -271,6 +271,7 @@ QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
         for t in self._acciones:
             t.pintar(c["soft_t"])
         self.ic_pie.setPixmap(tenido("phone-symbolic", c["fg"]))
+        self.r_ic.setPixmap(tenido("phone-symbolic", c["soft_t"], 26))
         for b, n in ((self.b_antes, "media-skip-backward-symbolic"), (self.b_despues, "media-skip-forward-symbolic"),
                      (self.b_llamar, "call-start-symbolic")):
             b.setIcon(QIcon(tenido(n, c["fg"])))
@@ -359,9 +360,11 @@ QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
         f, l1 = self._tarjeta(True)
         l1.setContentsMargins(16, 16, 16, 16)
         l1.setSpacing(16)
-        ic = QLabel()
-        ic.setPixmap(theme_icon("titan-movil", "phone").pixmap(QSize(52, 52), self.devicePixelRatio()))
-        l1.addWidget(ic)
+        self.r_ic = QLabel()
+        self.r_ic.setObjectName("icAccion")
+        self.r_ic.setFixedSize(48, 48)
+        self.r_ic.setAlignment(Qt.AlignCenter)
+        l1.addWidget(self.r_ic)
         col = QVBoxLayout()
         col.setSpacing(2)
         self.r_nombre, self.r_estado = etiqueta("", "titulo"), etiqueta("", "dim")
