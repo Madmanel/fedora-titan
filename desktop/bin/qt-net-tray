@@ -12,11 +12,11 @@ from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import (
     QApplication, QSystemTrayIcon, QMenu, QWidget, QMainWindow, QVBoxLayout,
     QHBoxLayout, QGridLayout, QLabel, QListWidget, QListWidgetItem, QPushButton,
-    QLineEdit, QMessageBox, QCheckBox, QFrame, QComboBox, QTabWidget, QDialog,
+    QLineEdit, QMessageBox, QCheckBox, QFrame, QComboBox, QDialog,
     QProgressBar, QSizePolicy,
 )
 
-from titan_common import accent, init_app, is_dark, theme_icon
+from titan_common import accent, init_app, is_dark, theme_icon, seguir_modo, Pestanas
 
 APP_NAME = "qt-net-tray"
 SERVER_NAME = f"{APP_NAME}-{os.getuid()}"
@@ -601,11 +601,7 @@ class NetworkWindow(QWidget):
             f"QComboBox QAbstractItemView {{ background: {c['card']}; color: {c['fg']};"
             f" border: 1px solid {c['line']}; selection-background-color: {a}; selection-color: #ffffff;"
             f" outline: 0; }}"
-            f"QTabWidget::pane {{ border: none; background: transparent; top: -1px; }}"
-            f"QTabBar::tab {{ background: transparent; color: {c['dim']}; padding: 8px 14px;"
-            f" border: none; font-size: 10pt; }}"
-            f"QTabBar::tab:selected {{ color: {c['fg']}; border-bottom: 2px solid {a}; }}"
-            f"QTabBar::tab:hover:!selected {{ color: {c['fg']}; }}"
+            f"QTabWidget::pane {{ border: none; background: transparent; }}"
             f"QListWidget {{ background: {c['card']}; border: 1px solid {c['line']};"
             f" border-radius: 12px; padding: 4px; outline: 0; }}"
             f"QListWidget::item {{ border-radius: 8px; padding: 1px; color: {c['fg']}; }}"
@@ -642,9 +638,13 @@ class NetworkWindow(QWidget):
     # ------------------------------------------------------------ interfaz
     def _build_ui(self):
         c = self.colors
-        root = QVBoxLayout(self)
-        root.setContentsMargins(16, 14, 16, 12)
+        ventana = QVBoxLayout(self)
+        ventana.setContentsMargins(0, 0, 0, 12)
+        ventana.setSpacing(10)
+        root = QVBoxLayout()           # las pestañas van aparte, de lado a lado de la ventana
+        root.setContentsMargins(16, 14, 16, 0)
         root.setSpacing(10)
+        ventana.addLayout(root)
 
         header = QHBoxLayout()
         header.setContentsMargins(0, 0, 0, 0)
@@ -741,10 +741,10 @@ class NetworkWindow(QWidget):
         root.addWidget(self.info_label)
 
         # Pestañas
-        self.tabs = QTabWidget(self)
-        self.tabs.setDocumentMode(True)
+        self.tabs = Pestanas(self, colores=lambda: [self.colors[k] for k in ("bg", "fg", "dim")],
+                             margen=(16, 4, 16, 0))
         self.tabs.currentChanged.connect(self._on_tab_changed)
-        root.addWidget(self.tabs, 1)
+        ventana.addWidget(self.tabs, 1)
 
         # --- Wi-Fi
         tab_wifi = QWidget()
@@ -1360,6 +1360,8 @@ class NetTrayApp(QApplication):
         self.timer.timeout.connect(self.refresh_tray)
         self.timer.start()
 
+        seguir_modo(lambda _oscuro: self._rehacer_ventana())
+
         self.server = QLocalServer(self)
         QLocalServer.removeServer(SERVER_NAME)
         if self.server.listen(SERVER_NAME):
@@ -1391,6 +1393,21 @@ class NetTrayApp(QApplication):
         self.window.raise_()
         self.window.activateWindow()
         self.window.refresh_async(False)
+
+    def _rehacer_ventana(self):
+        """Claro/oscuro o acento cambiados: ventana nueva con los colores nuevos, en el mismo sitio."""
+        vieja = self.window
+        if vieja is None:
+            return
+        self.window = NetworkWindow(self)
+        self.window.setGeometry(vieja.geometry())
+        self.window.tabs.setCurrentIndex(vieja.tabs.currentIndex())
+        if vieja.isVisible():
+            self.window.show()
+        vieja.auto_timer.stop()
+        vieja.hide()
+        # Si hay una consulta a la red en marcha, se le da tiempo a acabar antes de borrarla
+        QTimer.singleShot(60000 if vieja._tasks else 0, vieja.deleteLater)
 
     def _proc_done(self, code, on_done=None):
         if code != 0 and self.proc is not None:

@@ -76,6 +76,8 @@ def aplicar_tema_dialogos_titan(app: QApplication) -> None:
     except Exception:
         pass
 
+from titan_common import seguir_modo
+
 from . import APP_DESKTOP_ID, APP_ID, APP_NAME, APP_VERSION, icons
 from .context import AppContext
 from .images import ImageLoader, clear_icon_cache
@@ -195,6 +197,8 @@ def main(argv: list[str] | None = None) -> int:
     QApplication.setAttribute(Qt.ApplicationAttribute.AA_DontShowIconsInMenus, False)
     app = QApplication(argv)
     aplicar_tema_dialogos_titan(app)
+    # Claro/oscuro y acento en vivo: la paleta nueva hace que ThemeWatcher rehaga la ventana
+    seguir_modo(lambda _oscuro: aplicar_tema_dialogos_titan(app))
     app.setApplicationDisplayName(APP_NAME)
     # Nombre de escritorio (para que Wayland asocie la ventana con titan-store.desktop)
     try:
