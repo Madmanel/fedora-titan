@@ -63,10 +63,10 @@ for slug, name, src, cats, desc, iconrel, env, kind, requires in APPS_META:
         lines += ['export PYTHONPATH="/usr/share/titan/suite/Sistema/Python/comun${PYTHONPATH:+:$PYTHONPATH}"']
         for var, _val in env.items():
             lines.append(f'export {var}="$DATA"')
-        lines.append(f'exec /usr/bin/python3 /usr/share/titan/suite/Sistema/Apps/{src}/app/main.py "$@"')
+        lines.append(f'exec /usr/bin/python3 -s /usr/share/titan/suite/Sistema/Apps/{src}/app/main.py "$@"')
     elif kind == "python":
         lines += ['export PYTHONPATH="/usr/share/titan/suite/Sistema/Apps/Python/app:/usr/share/titan/suite/Sistema/Python/comun${PYTHONPATH:+:$PYTHONPATH}"',
-                  'exec /usr/bin/python3 -m pythonkey "$@"']
+                  'exec /usr/bin/python3 -s -m pythonkey "$@"']
     elif kind == "medianas":
         # La sesión sigue en ~/.config/medianas-cliente (la misma de siempre). XDG_DATA_HOME aparte:
         # el programa se crea su propio lanzador ahí y saldría repetido en el menú.
