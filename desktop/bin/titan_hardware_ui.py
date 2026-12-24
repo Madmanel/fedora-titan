@@ -22,7 +22,8 @@ ICONOS = {"grafica": "jockey", "wifi": "network-wireless", "red": "network-wired
 ELLA = {"grafica": "tu gráfica", "wifi": "tu Wi-Fi", "red": "tu red por cable", "bluetooth": "tu Bluetooth",
         "sonido": "tu tarjeta de sonido", "disco": "tu disco"}
 BOTON = {"nvidia": "Instalar", "broadcom": "Instalar", "firmware": "Instalar", "clave": "Aprobar la clave"}
-PASOS_CLAVE = ("Al reiniciar saldrá una pantalla azul en inglés. Pulsa cualquier tecla y elige "
+# Sin «pulsa cualquier tecla»: el menú sale ya abierto en «Continue boot», e Intro ahí anula la petición
+PASOS_CLAVE = ("Al reiniciar saldrá una pantalla azul en inglés. Muévete con las flechas y elige con Intro "
                "<b>Enroll MOK</b>, <b>Continue</b> y <b>Yes</b>. Escribe este código y elige <b>Reboot</b>. "
                "Apúntalo o hazle una foto: solo sirve una vez.")
 

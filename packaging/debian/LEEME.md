@@ -80,7 +80,8 @@ La misma página que en Fedora. `titan_hardware.py` elige los nombres de paquete
 
 Comprobado con el núcleo 7.3.9, en un disco de máquina virtual y con los aparatos fingidos: instalar NVIDIA (unos 4
 minutos), Broadcom y un firmware, arrancar después, pedir la clave, volver al libre, y deshacerlo si no compila.
-**Sin probar con una gráfica o una Wi-Fi de verdad**, ni la pantalla azul de la clave, ni actualizar firmware de placa.
+También la pantalla azul de Secure Boot, hasta que el driver firmado carga. **Sin probar con una gráfica o una Wi-Fi de
+verdad**, ni actualizar firmware de placa.
 
 ### Instalador e ISO
 
