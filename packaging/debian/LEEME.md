@@ -14,7 +14,7 @@ Dentro de un Debian 14, con `TRABAJO` como carpeta de trabajo:
 2. `TITAN_BUILD_DIR=TRABAJO packaging/build_wayfire_plugins.sh`. Es el mismo guion que en Fedora: elige el código
    según la versión de Wayfire instalada.
 3. `desktop/src/remoto/compilar.sh TRABAJO/motores`
-4. `packaging/debian/construir_deb.sh 1.3-39 TRABAJO`
+4. `packaging/debian/construir_deb.sh 1.3-42 TRABAJO`
 5. `sudo apt install ./libwf-config1_*.deb ./libwf-utils0t64_*.deb ./wayfire_*.deb ./titan-desktop_*.deb`
 
 Todo lo demás sale de Debian 14: Quickshell 0.3.2, PySide6 6.11, FreeRDP 3.34, wlroots 0.20 y Adwaita Sans.
@@ -60,9 +60,27 @@ repositorio de prueba**: desde la nube no se llega a dl.google.com.
 
 ### Cortafuegos
 
-Debian pide la contraseña hasta para leer el estado; `cortafuegos.rules` lo permite, como en Fedora. Además, desde
-firewalld 2.5 `firewall-cmd --state` pide permiso de administrador en cualquier distribución: las apps usan
+Debian pide la contraseña hasta para leer el estado; lo permite la misma regla que en Fedora
+(`desktop/polkit/org.titan.cortafuegos.rules`). Además, desde firewalld 2.5 `firewall-cmd --state` pide permiso de administrador en cualquier distribución: las apps usan
 `--get-default-zone` para saber si está encendido.
+
+### Hardware
+
+La misma página que en Fedora. `titan_hardware.py` elige los nombres de paquetes (`FIRMWARE_DEBIAN`) y el ayudante usa
+`HardwareDebian`, que instala con el motor apt de la Tienda, sin paquetes recomendados.
+
+- NVIDIA: el driver 550 de Debian, con `nvidia-kernel-dkms`. Vale de la serie GTX 900 (y GTX 750) a la RTX 40; a las
+  RTX 50 no se les ofrece, porque son posteriores. **Debian lo trae con `modeset` apagado y bloquea el libre**: sin
+  `/etc/modprobe.d/titan-nvidia.conf`, que pone el ayudante, el escritorio no arrancaría.
+- Broadcom: `broadcom-sta-dkms`. Al quitarlo hay que purgarlo, porque su configuración bloquea los drivers libres.
+- Al volver al driver libre se nombran también los paquetes de `NVIDIA_RESTOS`: apt los conserva aunque nadie los use.
+- dkms crea la clave de Secure Boot y firma los drivers (`/var/lib/dkms/mok.pub`); la página pide aprobarla.
+- Si faltan secciones de Debian (`non-free`…), se añaden en `/etc/apt/sources.list.d/titan-drivers.sources`.
+- `postinst` hace lo mismo que el `%post` del RPM: fwupd solo se despierta al buscar.
+
+Comprobado con el núcleo 7.3.9, en un disco de máquina virtual y con los aparatos fingidos: instalar NVIDIA (unos 4
+minutos), Broadcom y un firmware, arrancar después, pedir la clave, volver al libre, y deshacerlo si no compila.
+**Sin probar con una gráfica o una Wi-Fi de verdad**, ni la pantalla azul de la clave, ni actualizar firmware de placa.
 
 ### Instalador e ISO
 
