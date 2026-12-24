@@ -66,4 +66,8 @@ install -m 644 plymouth/linux-titan.{plymouth,script} "$B/linux-titan/"
 for j in a:0.34 b:0.46 c:0.62 d:0.92; do
     for p in anillo saturno titan letras; do png anim/$p "$B/linux-titan/$p-${j%:*}.png" -z "${j#*:}"; done
 done
+# Menú de arranque: el que lo use copia la carpeta entera a /boot/grub*/themes
+mkdir -p "$S/grub/themes/linux-titan"
+install -m 644 grub/theme.txt "$S/grub/themes/linux-titan/"
+lienzo 270x220 '#0f0f13' logo-vertical-oscuro 270 "$S/grub/themes/linux-titan/logo.png"
 for p in campo punto; do rsvg-convert plymouth/$p.svg -o "$B/linux-titan/$p.png"; done

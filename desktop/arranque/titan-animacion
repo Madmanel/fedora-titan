@@ -1,0 +1,134 @@
+#!/usr/bin/python3 -IS
+"""Paso de la animación de arranque a la pantalla de entrada o al escritorio, sin pantallas negras en medio.
+  titan-animacion soltar   (plymouth-quit.service) la animación se queda quieta en pantalla y deja libre la gráfica
+  titan-animacion acabar   (titan-animacion.service) la cierra cuando ya ha dibujado otro
+Si se cerrara antes, la pantalla se quedaría en negro hasta que dibujara el siguiente. Si la pantalla de entrada no
+arranca, se cierra como siempre y se ve la consola.
+Mensajes del arranque: Esc durante la animación, o quitar «quiet», «rhgb» y «splash» en el menú (tecla e)."""
+import array
+import fcntl
+import os
+import signal
+import struct
+import subprocess
+import sys
+import time
+
+GETRESOURCES, GETCRTC, DROP_MASTER = 0xC04064A0, 0xC06864A1, 0x641F      # <drm/drm.h>
+KDGETMODE, KD_GRAPHICS, VT_SETMODE, VT_PROCESS = 0x4B3B, 1, 0x5602, 1           # <linux/kd.h>, <linux/vt.h>
+ESPERA = 90          # segundos: lo que se da a la pantalla de entrada para abrir la gráfica
+ESPERA_DIBUJO = 60   # y para dibujar
+
+
+def plymouth(*orden):
+    return subprocess.run(["plymouth", *orden], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
+
+
+def permitir_cambio():
+    """La animación parada deja su consola en modo gráfico, y el núcleo no permite pasar de ahí a otra: Xorg se quedaría
+    esperando para siempre. Ponerla a cargo de este proceso, que termina enseguida, la deja libre sin borrar la imagen:
+    al no encontrar a quién preguntar, el núcleo hace el cambio."""
+    fd = os.open("/dev/tty0", os.O_RDWR | os.O_NOCTTY | os.O_CLOEXEC)
+    try:
+        modo = bytearray(4)
+        fcntl.ioctl(fd, KDGETMODE, modo)
+        if struct.unpack("=i", modo)[0] == KD_GRAPHICS:
+            fcntl.ioctl(fd, VT_SETMODE, struct.pack("=bbhhh", VT_PROCESS, 0, signal.SIGUSR1, signal.SIGUSR1, 0))
+    finally:
+        os.close(fd)
+
+
+def pantalla_entrada():
+    """El número de su proceso si está en marcha (-1 si está a punto de arrancar) y 0 si no: en el modo de rescate o de texto."""
+    r = subprocess.run(["systemctl", "show", "-p", "ActiveState", "-p", "Job", "-p", "MainPID", "display-manager.service"],
+                       capture_output=True, text=True).stdout
+    d = dict(x.split("=", 1) for x in r.splitlines() if "=" in x)
+    if d.get("ActiveState") in ("active", "activating", "reloading") or d.get("Job", "0") not in ("", "0"):
+        return int(d.get("MainPID", "0")) or -1
+    return 0
+
+
+def tarjeta(desde):
+    """La gráfica que ha abierto quien va a dibujar, o logind por encargo suyo. Solo se miran los procesos posteriores a
+    la pantalla de entrada: repasarlos todos sin parar le quitaría procesador justo cuando arranca."""
+    for pid in filter(str.isdigit, os.listdir("/proc")):
+        try:
+            with open(f"/proc/{pid}/comm", encoding="utf-8", errors="replace") as fh:
+                if int(pid) < desde and fh.read().strip() != "systemd-logind":
+                    continue
+            for fd in os.listdir(f"/proc/{pid}/fd"):
+                ruta = os.readlink(f"/proc/{pid}/fd/{fd}")
+                if ruta.startswith("/dev/dri/card"):
+                    return ruta
+        except OSError:
+            pass
+    return None
+
+
+def imagenes(fd):
+    """Lo que enseña cada salida de la gráfica: el número de su imagen, o 0 si está apagada."""
+    res = bytearray(64)
+    fcntl.ioctl(fd, GETRESOURCES, res)
+    n = struct.unpack_from("=I", res, 36)[0]
+    ids = array.array("I", [0] * n)
+    res = bytearray(64)
+    struct.pack_into("=Q", res, 8, ids.buffer_info()[0])
+    struct.pack_into("=I", res, 36, n)
+    fcntl.ioctl(fd, GETRESOURCES, res)
+    out = []
+    for i in ids:
+        crtc = bytearray(104)
+        struct.pack_into("=I", crtc, 12, i)
+        fcntl.ioctl(fd, GETCRTC, crtc)
+        out.append(struct.unpack_from("=I", crtc, 16)[0])
+    return out
+
+
+def esperar_dibujo(ruta):
+    fd = os.open(ruta, os.O_RDWR | os.O_CLOEXEC)
+    try:
+        try:                       # por si al abrirla nos ha tocado mandar en ella: solo se mira
+            fcntl.ioctl(fd, DROP_MASTER)
+        except OSError:
+            pass
+        antes, fin = imagenes(fd), time.monotonic() + ESPERA_DIBUJO
+        while time.monotonic() < fin:
+            ahora = imagenes(fd)
+            if any(ahora) and ahora != antes:
+                return
+            time.sleep(0.1)
+    finally:
+        os.close(fd)
+
+
+def acabar():
+    fin = time.monotonic() + ESPERA
+    while time.monotonic() < fin and (entrada := pantalla_entrada()):
+        for _ in range(8):         # cada 2 segundos se comprueba que la pantalla de entrada sigue en marcha
+            ruta = tarjeta(entrada) if entrada > 0 else None
+            if ruta:
+                try:
+                    esperar_dibujo(ruta)
+                except OSError:    # sin forma de saberlo: un margen
+                    time.sleep(5)
+                plymouth("quit", "--retain-splash")
+                return
+            time.sleep(0.25)
+    plymouth("quit")
+
+
+def soltar():
+    # si no la suelta, la pantalla de entrada no podría dibujar: entonces se cierra
+    if pantalla_entrada() and plymouth("deactivate"):
+        try:
+            permitir_cambio()
+            return
+        except OSError:
+            pass
+    plymouth("quit")
+
+
+if sys.argv[1:] == ["soltar"]:
+    soltar()
+elif sys.argv[1:] == ["acabar"] and plymouth("--ping"):
+    acabar()

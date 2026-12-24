@@ -11,6 +11,7 @@ import Quickshell.Wayland
 PanelWindow {
     id: win
     property var target            // el Launcher (un Sheet): usa su «peek» mientras se arrastra
+    property bool listo: true      // falso mientras carga el escritorio
     signal activated()             // abrir el menú (clic o arrastre suficiente)
     readonly property real distance: 200   // px de arrastre para que el menú asome del todo
     readonly property var active: ToplevelManager.activeToplevel
@@ -19,7 +20,7 @@ PanelWindow {
     implicitHeight: 20
     color: "transparent"
     exclusionMode: ExclusionMode.Ignore
-    visible: !(Theme.barVisible && !Theme.panelBottom) && !(active && active.fullscreen)
+    visible: listo && !(Theme.barVisible && !Theme.panelBottom) && !(active && active.fullscreen)
     WlrLayershell.namespace: "titan-top-edge"
     WlrLayershell.layer: WlrLayer.Top
     WlrLayershell.keyboardFocus: WlrKeyboardFocus.None

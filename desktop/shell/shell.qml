@@ -7,6 +7,10 @@ import Quickshell.Wayland
 
 ShellRoot {
     id: root
+    // El escritorio aparece entero cuando el fondo está cargado. El archivo avisa a titan-wayfire-session
+    property bool listo: false
+    onListoChanged: Quickshell.execDetached(["touch", Quickshell.env("XDG_RUNTIME_DIR") + "/titan-escritorio"])
+    Timer { interval: 30000; running: !root.listo; onTriggered: root.listo = true }   // por si acaso
     Variants {   // fondo de escritorio
         model: Quickshell.screens
         PanelWindow {
@@ -14,10 +18,17 @@ ShellRoot {
             screen: modelData
             anchors { top: true; bottom: true; left: true; right: true }
             exclusionMode: ExclusionMode.Ignore
-            color: "#dfe6f2"
+            color: "#0f0f13"   // el de la animación de arranque: el fondo aparece suavemente sobre él
             WlrLayershell.namespace: "qt-shell-wallpaper"
             WlrLayershell.layer: WlrLayer.Background
-            Fondo { anchors.fill: parent; source: Theme.wallpaperUrl }
+            Fondo {
+                anchors.fill: parent
+                source: Theme.loaded ? Theme.wallpaperUrl : ""
+                onListoChanged: if (listo) root.listo = true
+                onStatusChanged: if (status === Image.Error) root.listo = true   // sin fondo, pero con escritorio
+                opacity: root.listo ? 1 : 0
+                Behavior on opacity { NumberAnimation { duration: 350; easing.type: Easing.OutCubic } }
+            }
         }
     }
     Variants {
@@ -43,10 +54,11 @@ ShellRoot {
             required property var modelData
             screen: modelData
             target: launcher
+            listo: root.listo
             onActivated: root.openLauncherFromCorner(modelData)
         }
     }
-    TitanConky { id: titanConky; onBellClicked: root.only(notifMenu) }
+    TitanConky { id: titanConky; listo: root.listo; onBellClicked: root.only(notifMenu) }
     Launcher {
         id: launcher
         onQuickRequested: {
