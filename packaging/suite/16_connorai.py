@@ -11,7 +11,7 @@ from rutas import LOCALES, REPO, TRABAJO
 
 ORIGEN = os.path.join(os.path.dirname(REPO), "ConnorAi")
 COPIA = os.path.join(TRABAJO, "connorai")
-PUBLICACION = "7"
+PUBLICACION = "8"
 if not os.path.isdir(ORIGEN):
     raise SystemExit(f"No está {ORIGEN}")
 shutil.rmtree(COPIA, ignore_errors=True)
@@ -210,6 +210,9 @@ for png, lado in (("icono-512.png", 512), ("icono.png", 256), ("icono-64.png", 6
                     os.path.join(COPIA, "recursos", png), str(lado)], check=True)
 cambiar("packaging/rpm/connorai.spec", [("Requires:       xdg-utils\n", "Requires:       xdg-utils\nRequires:       titan-desktop >= 1.3-27\n", 1),
                                          ("Release:        1%{?dist}", f"Release:        {PUBLICACION}%{{?dist}}", 1)])
+# Siempre el Qt de Fedora: con -s, Python no mira lo instalado con pip en ~/.local. No afecta a lo que lanza ConnorAi
+cambiar("packaging/rpm/connorai-lanzador.sh", [('"$p" -c "import PySide6"', '"$p" -s -c "import PySide6"', 1),
+                                               ('"$PY" "$APP/connorai.py"', '"$PY" -s "$APP/connorai.py"', 2)])
 for f in os.listdir(LOCALES):
     if f.startswith("connorai-") and f.endswith(".rpm"):
         os.remove(os.path.join(LOCALES, f))
