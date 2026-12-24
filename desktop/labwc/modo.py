@@ -14,7 +14,10 @@ BASE = os.path.dirname(os.path.abspath(__file__))
 THEME = os.path.join(CONF, "qt-shell/theme.json")
 LXQT = os.path.join(CONF, "lxqt/lxqt.conf")
 GTK = [os.path.join(CONF, d, "settings.ini") for d in ("gtk-3.0", "gtk-4.0")]
-OVERRIDE = os.path.join(BASE, "config/themerc-override")
+# Colores de las barras en la sesión labwc de respaldo: copia de la configuración que prepara
+# qt-shell-labwc para cada sesión (la instalada en /usr es de solo lectura). En Wayfire no existe.
+LABWC_CONF = os.path.join(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"), "titan-labwc")
+OVERRIDE = os.path.join(LABWC_CONF, "themerc-override")
 IFACE = "org.gnome.desktop.interface"
 
 LIGHT_PALETTE = {
@@ -66,6 +69,8 @@ window.inactive.label.text.color: {get("title_text_inactive", "#8e8e93")}
 
 
 def apply_windows(theme, dark):
+    if not os.path.isdir(LABWC_CONF):
+        return
     write(OVERRIDE, DARK_WINDOWS if dark else light_windows(theme))
     if os.environ.get("LABWC_PID"):
         subprocess.run(["labwc", "--reconfigure"], check=False)

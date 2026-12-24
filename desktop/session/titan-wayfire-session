@@ -18,7 +18,7 @@ dbus-update-activation-environment --systemd WAYLAND_DISPLAY DISPLAY XDG_CURRENT
 # gráfica anterior, se para primero para que los portales no sigan con su entorno viejo.
 systemctl --user stop graphical-session.target >/dev/null 2>&1 || true
 systemctl --user start titan-session.target >/dev/null 2>&1 || true
-systemctl --user start xdg-desktop-portal.service xdg-desktop-portal-gtk.service xdg-desktop-portal-wlr.service >/dev/null 2>&1 || true
+# Los portales no se arrancan aquí: D-Bus los pone en marcha cuando una app los pide (~26 MB).
 
 # Shell de Titan (fondo, widget, lanzador, hot corner, notificaciones...)
 (sleep 0.4; "$HOME/.local/bin/qt-shell-labwc" panel >/dev/null 2>&1) &

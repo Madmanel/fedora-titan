@@ -142,9 +142,7 @@ def daemon():
     while True:
         cfg = load_config()
         if not cfg.get("enabled", True):
-            time.sleep(5)
-            next_run = 0.0
-            continue
+            return 0   # al activarlo, el Centro de control lo vuelve a arrancar
         now = time.time()
         if next_run == 0.0 or now >= next_run:
             next_wallpaper()

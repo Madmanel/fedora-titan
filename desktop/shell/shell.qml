@@ -1,3 +1,4 @@
+//@ pragma Env QT_NO_XDG_DESKTOP_PORTAL=1
 //@ pragma UseQApplication
 import QtQuick
 import Quickshell

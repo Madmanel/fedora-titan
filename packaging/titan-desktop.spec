@@ -34,6 +34,8 @@ Requires:       lxqt-qtplugin
 Requires:       xdg-desktop-portal-wlr
 Requires:       xdg-desktop-portal-gtk
 Requires:       libnotify
+# sysctl: titan-reserva.service
+Requires:       procps-ng
 Requires:       iproute
 Requires:       xdg-user-dirs
 Requires:       xdg-utils

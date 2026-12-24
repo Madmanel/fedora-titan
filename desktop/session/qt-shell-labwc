@@ -98,4 +98,9 @@ for c in /sys/class/drm/card[0-9]; do
     ls -d "$c/$(basename "$c")"-* >/dev/null 2>&1 && export WLR_DRM_DEVICES="/dev/dri/$(basename "$c")"
     break
 done
-exec labwc -C "$BASE/config" >"$LOG" 2>&1
+# modo.py cambia los colores de las barras: se trabaja sobre una copia, no sobre /usr
+CONF="${XDG_RUNTIME_DIR:?}/titan-labwc"
+rm -rf "$CONF"; cp -r "$BASE/config" "$CONF"
+trap 'rm -rf "$CONF"' EXIT
+/usr/bin/python3 "$BASE/modo.py" actual >/dev/null 2>&1 || true
+labwc -C "$CONF" >"$LOG" 2>&1

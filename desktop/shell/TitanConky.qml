@@ -134,7 +134,7 @@ PanelWindow {
 
     Process {
         id: statsProc
-        command: ["/usr/bin/python3", Quickshell.env("HOME") + "/.local/share/qt-desktop/bin/titan-stats"]
+        command: ["/usr/libexec/titan-stats"]
         running: true
         stdout: SplitParser {
             onRead: line => {

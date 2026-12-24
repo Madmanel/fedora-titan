@@ -5,6 +5,7 @@ import os
 import re
 import shutil
 import stat
+import subprocess
 import sys
 
 # Todo sale del repositorio (desktop/, lxstore/): nada del home de quien compila.
@@ -83,7 +84,7 @@ ensure_dir(P)
 # 1. Aplicaciones Python y Qt -> /usr/bin
 for name in ("titan-archive", "titan-calculator", "titan-control", "titan-files",
              "titan-monitor", "titan-notes", "titan-partitions", "titan-pdf",
-             "titan-screenshot", "titan-stats", "titan-terminal", "titan-volume", "titan-bluetooth", "titan-videos",
+             "titan-screenshot", "titan-terminal", "titan-volume", "titan-bluetooth", "titan-videos",
              "titan-mail", "titan-mail-check", "titan-app-remove", "titan-polkit-agent", "titan-gtk-theme", "qt-firewall", "qt-net-tray", "qt-webapp"):
     copy_file(os.path.join(SRC, "bin", name), f"usr/bin/{name}", 0o755)
 copy_file(os.path.join(SRC, "bin", "titan_common.py"), f"{PY_SITE}/titan_common.py", 0o644)
@@ -110,6 +111,11 @@ copy_file(os.path.join(SRC, "bin", "titan_particiones.py"), f"{PY_SITE}/titan_pa
 copy_file(os.path.join(SRC, "bin", "titan-partitions-helper"), "usr/libexec/titan-partitions-helper", 0o755)
 copy_file(os.path.join(SRC, "polkit", "org.titan.partitions.policy"),
           "usr/share/polkit-1/actions/org.titan.partitions.policy", 0o644)
+# Datos del widget, en C: siempre están en marcha y en Python gastaban unos 8 MB más
+ensure_dir(d("usr/libexec"))
+subprocess.run([os.environ.get("CC", "gcc"), "-O2", "-Wall", "-Wextra", "-D_FORTIFY_SOURCE=3",
+                "-fstack-protector-strong", "-fPIE", "-pie", "-Wl,-z,relro,-z,now", "-s",
+                "-o", d("usr/libexec/titan-stats"), os.path.join(SRC, "src/titan-stats.c")], check=True)
 print("apps copiadas")
 
 # 2. Parches de titan-control
@@ -168,10 +174,6 @@ replace(d(f"{SHELL_REL}/QuickSettings.qml"), [
      'root.run(["titan-volume"])'),
     ('root.run([Quickshell.env("HOME") + "/.local/share/qt-desktop/bin/titan-control"])',
      'root.run(["titan-control"])'),
-])
-replace(d(f"{SHELL_REL}/TitanConky.qml"), [
-    ('command: ["/usr/bin/python3", Quickshell.env("HOME") + "/.local/share/qt-desktop/bin/titan-stats"]',
-     'command: ["/usr/bin/python3", "/usr/bin/titan-stats"]'),
 ])
 replace(d(f"{SHELL_REL}/Theme.qml"), [
     ('pick("wallpaper", Quickshell.env("HOME") + "/.local/share/backgrounds/Cupertino-Light.png")',
@@ -421,7 +423,12 @@ for c in /sys/class/drm/card[0-9]; do
     ls -d "$c/$(basename "$c")"-* >/dev/null 2>&1 && export WLR_DRM_DEVICES="/dev/dri/$(basename "$c")"
     break
 done
-exec labwc -C "$BASE/config" >"$LOG" 2>&1
+# modo.py cambia los colores de las barras: se trabaja sobre una copia, no sobre /usr
+CONF="${XDG_RUNTIME_DIR:?}/titan-labwc"
+rm -rf "$CONF"; cp -r "$BASE/config" "$CONF"
+trap 'rm -rf "$CONF"' EXIT
+/usr/bin/python3 "$BASE/modo.py" actual >/dev/null 2>&1 || true
+labwc -C "$CONF" >"$LOG" 2>&1
 ''', 0o755)
 
 write("usr/bin/titan-wayfire-session", r'''#!/bin/sh
@@ -448,7 +455,7 @@ dbus-update-activation-environment --systemd WAYLAND_DISPLAY DISPLAY XDG_CURRENT
 # gráfica anterior, se para primero para que los portales no sigan con su entorno viejo.
 systemctl --user stop graphical-session.target >/dev/null 2>&1 || true
 systemctl --user start titan-session.target >/dev/null 2>&1 || true
-systemctl --user start xdg-desktop-portal.service xdg-desktop-portal-gtk.service xdg-desktop-portal-wlr.service >/dev/null 2>&1 || true
+# Los portales no se arrancan aquí: D-Bus los pone en marcha cuando una app los pide (~26 MB).
 
 # Titan solo tiene modo claro u oscuro, con iconos y colores fijos: se vuelven a poner
 # en cada inicio para que ningún ajuste antiguo o externo deje el escritorio a medias.
@@ -726,6 +733,25 @@ write("usr/lib/sysctl.d/40-titan.conf", """# Titan: valores del núcleo por defe
 # Para cambiarlos, no edites este archivo: crea /etc/sysctl.d/99-local.conf
 vm.swappiness = 10
 """)
+
+# Con páginas enormes, el núcleo aparta ~67 MB (min_free_kbytes) y deja de contar como libres unos
+# 200 MB. Hasta 8 GB de RAM se baja a 16 MB, el doble de su valor sin páginas enormes en 4 GB. En
+# equipos mayores no se toca: no compensa y ahí esa reserva es proporcionada.
+# Va antes de systemd-sysctl para que mande cualquier valor puesto en /etc/sysctl.d.
+write("usr/lib/systemd/system/titan-reserva.service", """[Unit]
+Description=Titan: reserva de memoria del núcleo en equipos de hasta 8 GB
+ConditionMemory=<=8G
+DefaultDependencies=no
+Before=systemd-sysctl.service sysinit.target shutdown.target
+Conflicts=shutdown.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/sysctl -q vm.min_free_kbytes=16384
+""")
+ensure_dir(d("usr/lib/systemd/system/sysinit.target.wants"))
+os.symlink("../titan-reserva.service", d("usr/lib/systemd/system/sysinit.target.wants/titan-reserva.service"))
 
 print("scripts de sesión escritos")
 print("PAYLOAD LISTO en", P)
