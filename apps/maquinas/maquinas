@@ -1,0 +1,1510 @@
+#!/usr/bin/python3
+"""Máquinas: crear y usar máquinas virtuales con muy pocos pasos.
+
+La primera pestaña enseña las máquinas; cada una que se abre tiene su pestaña. El motor (libvirt) está
+en maquinas_motor.py y la pantalla (SPICE) en maquinas_pantalla.py."""
+import datetime as dt
+import json
+import os
+import shutil
+import subprocess
+import sys
+import uuid
+
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+from PySide6.QtCore import QFile, QIODevice, QLocale, QPointF, QProcess, QRectF, QSize, Qt, QTimer, QUrl, Signal
+from PySide6.QtGui import QColor, QDesktopServices, QIcon, QImage, QKeySequence, QPainter, QPainterPath, QPixmap, QShortcut
+from PySide6.QtWidgets import (QApplication, QCheckBox, QDialog, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QInputDialog,
+                               QLabel, QLineEdit, QMainWindow, QMenu, QMessageBox, QProgressBar, QPushButton, QScrollArea,
+                               QSlider, QStackedWidget, QToolButton, QVBoxLayout, QWidget)
+
+import maquinas_motor as mt
+from titan_common import (BarraPestanas, _colores_dialogos, estilo, init_app, instancia_unica, is_dark, seguir_modo,
+                          theme_icon)
+
+APP = "maquinas"
+AQUI = os.path.dirname(os.path.realpath(__file__))
+LOGOS = {"linuxmint": "linux-mint", "alpinelinux": "alpine", "rhel": "rhel", "win": "windows", "msdos": "ms-dos"}
+
+
+# ------------------------------------------------------------------ colores y piezas
+
+def col():
+    """Los colores de Titan (titan_common) y los del Centro de control."""
+    c, osc = dict(_colores_dialogos()), is_dark()
+    c.update(campo="#1b1e28" if osc else "#ffffff", hover="#2c303d" if osc else "#e5ebf4", panel="#222633" if osc else "#f0f3f8",
+             sel_text="#8fc1ff" if osc else "#14305a", bien="#4ade80" if osc else "#1f9d55",
+             hueco="#1b1e28" if osc else "#e6ecf5")
+    return c
+
+
+def interruptor(si, activo=True):
+    """El interruptor del Centro de control (el QSS solo admite imágenes en archivo)."""
+    c = col()
+    fondo = c["accent"] if si else ("#3a4050" if is_dark() else "#d5dbe5")
+    clave = f"sw-{int(si)}{int(activo)}-{fondo[1:]}"
+    ruta = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "titan", "ui", clave + ".svg")
+    if not os.path.exists(ruta):
+        os.makedirs(os.path.dirname(ruta), exist_ok=True)
+        with open(ruta, "w", encoding="utf-8") as fh:
+            fh.write('<svg xmlns="http://www.w3.org/2000/svg" width="72" height="40" viewBox="0 0 36 20">'
+                     f'<rect x="0.5" y="0.5" width="35" height="19" rx="9.5" fill="{fondo}" opacity="{1 if activo else .45}"/>'
+                     f'<circle cx="{26 if si else 10}" cy="10" r="7.5" fill="#ffffff" opacity="{.9 if activo else .7}"/></svg>')
+    return ruta
+
+
+def hoja():
+    c = col()
+    return f"""
+QMainWindow, QDialog, QWidget#pagina {{ background: {c['bg']}; }}
+QWidget {{ color: {c['text']}; }}
+QLabel {{ background: transparent; }}
+QLabel#titulo {{ font-size: 17pt; font-weight: 600; }}
+QLabel#seccion {{ font-weight: 600; }}
+QLabel#dim {{ color: {c['dim']}; }}
+QLabel#aviso {{ background: {'#4b2a30' if is_dark() else '#fdecea'}; color: {'#ff7b86' if is_dark() else '#c62828'};
+  border-radius: 8px; padding: 9px 12px; }}
+QFrame#caja {{ background: {c['card']}; border: 1px solid {c['line']}; border-radius: 12px; }}
+QFrame#raya {{ background: {c['line']}; border: none; }}
+QFrame#pie {{ background: transparent; border: none; border-top: 1px solid {c['line']}; }}
+QScrollArea, QScrollArea > QWidget > QWidget#nada, QWidget#nada {{ background: transparent; border: none; }}
+QLineEdit {{ background: {c['campo']}; border: 1px solid {c['line']}; border-radius: 8px; padding: 5px 10px; min-height: 20px;
+  selection-background-color: {c['accent']}; selection-color: {c['on_accent']}; }}
+QLineEdit:focus {{ border: 1px solid {c['accent']}; }}
+QPushButton {{ background: {c['card']}; border: 1px solid {c['line']}; border-radius: 8px; padding: 6px 14px; }}
+QPushButton:hover {{ background: {c['hover']}; }}
+QPushButton:pressed {{ background: {c['sel']}; }}
+QPushButton:disabled {{ color: {c['dim']}; background: {c['panel']}; }}
+QPushButton#principal {{ background: {c['accent']}; color: {c['on_accent']}; border: 1px solid {c['accent']}; padding: 6px 18px; }}
+QPushButton#principal:hover {{ background: {c['accent_hover']}; }}
+QPushButton#principal:disabled {{ background: {c['panel']}; color: {c['dim']}; border-color: {c['line']}; }}
+QPushButton#peligro {{ color: {c['err']}; }}
+QPushButton#fila {{ background: transparent; border: none; border-radius: 9px; padding: 0; text-align: left; }}
+QPushButton#fila:hover, QPushButton#fila:focus {{ background: {c['hover']}; }}
+QToolButton {{ background: transparent; border: none; border-radius: 8px; padding: 5px; }}
+QToolButton:hover {{ background: {c['hover']}; }}
+QToolButton:pressed {{ background: {c['sel']}; }}
+QToolButton::menu-indicator {{ image: none; }}
+QCheckBox {{ spacing: 0; background: transparent; }}
+QCheckBox::indicator {{ width: 36px; height: 20px; image: url("{interruptor(False)}"); }}
+QCheckBox::indicator:checked {{ image: url("{interruptor(True)}"); }}
+QCheckBox::indicator:disabled {{ image: url("{interruptor(False, False)}"); }}
+QCheckBox::indicator:checked:disabled {{ image: url("{interruptor(True, False)}"); }}
+QSlider::groove:horizontal {{ height: 4px; background: {c['line']}; border-radius: 2px; }}
+QSlider::sub-page:horizontal {{ background: {c['accent']}; border-radius: 2px; }}
+QSlider::sub-page:horizontal:disabled {{ background: {c['dim']}; }}
+QSlider::handle:horizontal {{ width: 18px; height: 18px; margin: -7px 0; border-radius: 9px; background: #ffffff;
+  border: 1px solid {c['line']}; }}
+QSlider::handle:horizontal:hover {{ border: 1px solid {c['accent']}; }}
+QProgressBar {{ background: {c['line']}; border: none; border-radius: 2px; max-height: 4px; min-height: 4px; }}
+QProgressBar::chunk {{ background: {c['accent']}; border-radius: 2px; }}
+"""
+
+
+def num(v, dec=0):
+    t = QLocale(QLocale.Spanish).toString(float(v), "f", dec)
+    return t[:-2] if dec == 1 and t.endswith(",0") else t
+
+
+def memoria(mb):
+    return f"{num(mb / 1024, 1)} GB" if mb >= 1024 else f"{mb} MB"
+
+
+def peso(b):
+    return f"{num(b / 1e9, 1)} GB" if b >= 1e9 else f"{num(b / 1e6)} MB"
+
+
+def fecha(s):
+    d = dt.datetime.fromtimestamp(s)
+    dias = (dt.date.today() - d.date()).days
+    dia = "Hoy" if dias == 0 else "Ayer" if dias == 1 else f"{d.day}/{d.month}/{d.year}"
+    return f"{dia}, {d.hour}:{d.minute:02d}"
+
+
+def logo(distro="", familia="", os_id=""):
+    """Icono del sistema, de los del tema."""
+    if not distro and os_id:
+        distro = os_id.split("//")[-1].split("/")[1 if "/" in os_id.split("//")[-1] else 0]
+        familia = "winnt" if "microsoft" in os_id else familia
+    if familia == "winnt" or distro == "win":
+        distro = "windows"
+    n = "distributor-logo-" + LOGOS.get(distro, distro or "nada")
+    return theme_icon(n if distro and QIcon.hasThemeIcon(n) else "media-optical")
+
+
+def etiqueta(texto="", nombre="", ajustar=False):
+    e = QLabel(texto, objectName=nombre)
+    e.setTextFormat(Qt.PlainText)
+    e.setWordWrap(ajustar)
+    return e
+
+
+def icono(nombre, ayuda, fn=None, tam=18):
+    b = QToolButton(toolTip=ayuda, accessibleName=ayuda, icon=theme_icon(nombre))
+    b.setIconSize(QSize(tam, tam))
+    if fn:
+        b.clicked.connect(lambda *_: fn())
+    return b
+
+
+def boton(texto, fn, nombre=""):
+    b = QPushButton(texto, objectName=nombre)
+    b.setAutoDefault(nombre == "principal")
+    b.clicked.connect(lambda *_: fn())
+    return b
+
+
+def raya():
+    r = QFrame(objectName="raya")
+    r.setFixedHeight(1)
+    return r
+
+
+def caja(*filas, margen=(16, 4, 16, 4)):
+    """Tarjeta con filas separadas por una raya."""
+    f = QFrame(objectName="caja")
+    v = QVBoxLayout(f)
+    v.setContentsMargins(*margen)
+    v.setSpacing(0)
+    for i, x in enumerate(filas):
+        if i:
+            v.addWidget(raya())
+        v.addWidget(x) if isinstance(x, QWidget) else v.addLayout(x)
+    return f
+
+
+def fila(texto, control, detalle=""):
+    w = QWidget(objectName="nada")
+    h = QHBoxLayout(w)
+    h.setContentsMargins(0, 9, 0, 9)
+    h.setSpacing(16)
+    t = QVBoxLayout()
+    t.setSpacing(1)
+    t.addWidget(etiqueta(texto))
+    w.detalle = etiqueta(detalle, "dim", True)
+    w.detalle.setVisible(bool(detalle))
+    t.addWidget(w.detalle)
+    h.addLayout(t, 1)
+    h.addWidget(control)
+    return w
+
+
+class Deslizador(QWidget):
+    """Nombre, valor y deslizador. pasos: los valores posibles; texto(v): cómo se lee cada uno."""
+
+    def __init__(self, nombre, pasos, valor, texto, recomendado=None):
+        super().__init__(objectName="nada")
+        self.pasos, self.texto, self.rec = pasos, texto, recomendado
+        v = QVBoxLayout(self)
+        v.setContentsMargins(0, 10, 0, 12)
+        v.setSpacing(8)
+        h = QHBoxLayout()
+        h.addWidget(etiqueta(nombre))
+        h.addStretch(1)
+        self.l = etiqueta("", "dim")
+        h.addWidget(self.l)
+        v.addLayout(h)
+        self.s = QSlider(Qt.Horizontal, accessibleName=nombre)
+        self.s.setRange(0, len(pasos) - 1)
+        self.s.setFixedHeight(20)
+        self.s.valueChanged.connect(self._pinta)
+        v.addWidget(self.s)
+        self.poner(valor)
+
+    def _pinta(self, *_):
+        x = self.pasos[self.s.value()]
+        self.l.setText(self.texto(x) + (" · recomendado" if x == self.rec else ""))
+
+    def poner(self, valor):
+        self.s.setValue(min(range(len(self.pasos)), key=lambda i: abs(self.pasos[i] - valor)))
+        self._pinta()
+
+    @property
+    def valor(self):
+        return self.pasos[self.s.value()]
+
+
+def pasos_ram():
+    total = mt.equipo()[0]
+    tope = max(1024, int(total * .8))
+    return [x for x in (512, 1024, 1536, 2048, 3072, 4096, 6144, 8192, 12288, 16384, 24576, 32768, 49152, 65536, 98304)
+            if x <= tope]
+
+
+def pasos_cpu():
+    return list(range(1, mt.equipo()[1] + 1))
+
+
+def pasos_disco(desde=10):
+    os.makedirs(mt.DATOS, exist_ok=True)
+    libre = shutil.disk_usage(mt.DATOS).total // mt.GIB
+    p = [x for x in (10, 15, 20, 25, 30, 40, 50, 64, 80, 100, 128, 150, 200, 250, 300, 400, 500, 750, 1000, 2000) if x <= max(64, libre)]
+    return sorted({desde, *(x for x in p if x >= desde)})
+
+
+def cpus(n):
+    return f"{n} procesador" + ("es" if n > 1 else "")
+
+
+def preguntar(padre, texto, si, detalle="", peligro=True, otro=""):
+    """True, False (cancelar) u "otro"."""
+    m = QMessageBox(padre)
+    m.setWindowTitle("Confirmar")
+    m.setText(texto)
+    m.setInformativeText(detalle)
+    b = m.addButton(si, QMessageBox.DestructiveRole if peligro else QMessageBox.AcceptRole)
+    o = m.addButton(otro, QMessageBox.ActionRole) if otro else None
+    n = m.addButton("Cancelar", QMessageBox.RejectRole)
+    m.setDefaultButton(n if peligro else b)
+    if not peligro:
+        b.setObjectName("principal")
+        b.style().unpolish(b)
+        b.style().polish(b)
+    for x in m.buttons():               # el ancho por defecto corta los textos largos
+        x.setMinimumWidth(x.fontMetrics().horizontalAdvance(x.text()) + 44)
+    m.exec()
+    return True if m.clickedButton() is b else "otro" if o and m.clickedButton() is o else False
+
+
+def decir_error(padre, texto, detalle=""):
+    m = QMessageBox(padre)
+    m.setWindowTitle("No se ha podido")
+    m.setText(texto)
+    m.setInformativeText(detalle)
+    m.addButton("Aceptar", QMessageBox.AcceptRole)
+    m.exec()
+
+
+# ------------------------------------------------------------------ tarjeta de una máquina
+
+class Tarjeta(QWidget):
+    """Una máquina: su última imagen, el nombre y el estado. Un clic la abre."""
+    ANCHO, ALTO, IMAGEN = 232, 208, 145
+    abrir = Signal(object)
+    menu = Signal(object, object)
+
+    def __init__(self, m):
+        super().__init__()
+        self.m = m
+        self.setFixedSize(self.ANCHO, self.ALTO)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setFocusPolicy(Qt.TabFocus)
+        self.setAttribute(Qt.WA_Hover)
+        self.mini, self.fecha = None, 0
+        self.b = icono("overflow-menu", "Más opciones", lambda: self.menu.emit(self.m, self.b.mapToGlobal(self.b.rect().bottomLeft())), 16)
+        self.b.setParent(self)
+        self.b.setCursor(Qt.ArrowCursor)
+        self.b.setGeometry(self.ANCHO - 38, self.IMAGEN + 17, 30, 30)
+        self.refrescar()
+
+    def refrescar(self):
+        self.setAccessibleName(f"{self.m.nombre}, {self.m.estado}")
+        self.setToolTip(self.m.nombre)
+        try:
+            f = os.path.getmtime(self.m.miniatura)
+        except OSError:
+            f, self.mini = 0, None
+        if f != self.fecha:
+            self.mini, self.fecha = QImage(self.m.miniatura) if f else None, f
+        self.update()
+
+    def paintEvent(self, _):
+        c, m = col(), self.m
+        p = QPainter(self)
+        p.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform)
+        r = QRectF(self.rect()).adjusted(.5, .5, -.5, -.5)
+        cam = QPainterPath()
+        cam.addRoundedRect(r, 12, 12)
+        p.fillPath(cam, QColor(c["card"]))
+        p.save()
+        p.setClipPath(cam)
+        z = QRectF(0, 0, self.width(), self.IMAGEN)
+        p.fillRect(z, QColor(c["hueco"]))
+        viva = m.encendida or m.guardada
+        if self.mini is not None and not self.mini.isNull() and viva:
+            k = max(z.width() / self.mini.width(), z.height() / self.mini.height())
+            w, h = z.width() / k, z.height() / k
+            p.setOpacity(1 if m.encendida and not m.pausada else .55)
+            p.drawImage(z, self.mini, QRectF((self.mini.width() - w) / 2, 0, w, h))
+            p.setOpacity(1)
+        else:
+            logo(os_id=m.os).paint(p, int(z.center().x() - 32), int(z.center().y() - 32), 64, 64)
+        if self.underMouse() and not m.ocupada and not self.b.underMouse():
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(0, 0, 0, 120))
+            o = z.center()
+            p.drawEllipse(o, 25, 25)
+            p.setBrush(QColor("#ffffff"))
+            t = QPainterPath(QPointF(o.x() - 7, o.y() - 11))
+            t.lineTo(o.x() + 12, o.y())
+            t.lineTo(o.x() - 7, o.y() + 11)
+            t.closeSubpath()
+            p.drawPath(t)
+        p.restore()
+        p.setPen(QColor(c["line"]))
+        p.drawLine(QPointF(0, self.IMAGEN + .5), QPointF(self.width(), self.IMAGEN + .5))
+        p.setPen(QColor(c["accent"] if self.hasFocus() else c["dim"] if self.underMouse() else c["line"]))
+        p.setBrush(Qt.NoBrush)
+        p.drawRoundedRect(r, 12, 12)
+        f = self.font()
+        p.setPen(QColor(c["text"]))
+        f.setWeight(f.Weight.DemiBold)
+        p.setFont(f)
+        ancho = self.width() - 60
+        p.drawText(QRectF(14, self.IMAGEN + 11, ancho, 20), Qt.AlignVCenter,
+                   p.fontMetrics().elidedText(m.nombre, Qt.ElideRight, ancho))
+        f.setWeight(f.Weight.Normal)
+        p.setFont(f)
+        x = 14
+        if m.encendida:
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(c["bien"] if not m.pausada else c["dim"]))
+            p.drawEllipse(QPointF(18, self.IMAGEN + 42.5), 3.5, 3.5)
+            x = 28
+        p.setPen(QColor(c["dim"]))
+        p.drawText(QRectF(x, self.IMAGEN + 32, ancho, 20), Qt.AlignVCenter, m.estado)
+
+    def mouseReleaseEvent(self, e):
+        if e.button() == Qt.LeftButton and self.rect().contains(e.position().toPoint()):
+            self.abrir.emit(self.m)
+
+    def contextMenuEvent(self, e):
+        self.menu.emit(self.m, e.globalPos())
+
+    def keyPressEvent(self, e):
+        if e.key() in (Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space):
+            self.abrir.emit(self.m)
+        elif e.key() == Qt.Key_Menu:
+            self.menu.emit(self.m, self.mapToGlobal(self.b.geometry().bottomLeft()))
+        else:
+            super().keyPressEvent(e)
+
+
+class Rejilla(QWidget):
+    """Tarjetas en filas que se recolocan con el ancho de la ventana."""
+    HUECO = 18
+
+    def __init__(self):
+        super().__init__(objectName="nada")
+        self.tarjetas = []
+
+    def poner(self, tarjetas):
+        for t in self.tarjetas:
+            if t not in tarjetas:
+                t.deleteLater()
+        self.tarjetas = tarjetas
+        for t in tarjetas:
+            t.setParent(self)
+            t.show()
+        self.colocar()
+
+    def colocar(self):
+        w, h, g = Tarjeta.ANCHO, Tarjeta.ALTO, self.HUECO
+        n = max(1, (self.width() + g) // (w + g))
+        for i, t in enumerate(self.tarjetas):
+            t.move(i % n * (w + g), i // n * (h + g))
+        filas = -(-len(self.tarjetas) // n)
+        self.setMinimumHeight(filas * (h + g))
+
+    def resizeEvent(self, _):
+        self.colocar()
+
+
+# ------------------------------------------------------------------ máquina nueva
+
+class Fila(QPushButton):
+    """Un sistema para elegir: icono, nombre y detalle."""
+
+    def __init__(self, ic, nombre, detalle, fn=None):
+        super().__init__(objectName="fila")
+        self.setAccessibleName(nombre)
+        self.setFixedHeight(52)
+        h = QHBoxLayout(self)
+        h.setContentsMargins(10, 4, 12, 4)
+        h.setSpacing(12)
+        self.i = QLabel()
+        self.i.setPixmap(ic.pixmap(QSize(32, 32), self.devicePixelRatioF()))
+        t = QVBoxLayout()
+        t.setSpacing(0)
+        t.addStretch(1)
+        t.addWidget(etiqueta(nombre))
+        self.d = etiqueta(detalle, "dim")
+        t.addWidget(self.d)
+        t.addStretch(1)
+        h.addWidget(self.i)
+        h.addLayout(t, 1)
+        self.barra = QProgressBar(textVisible=False)
+        self.barra.setFixedWidth(120)
+        self.barra.hide()
+        h.addWidget(self.barra)
+        if fn:
+            self.clicked.connect(lambda *_: fn())
+
+
+class Red:
+    """Descargas de los sistemas del catálogo a la carpeta de descargas."""
+
+    def __init__(self, padre):
+        from PySide6.QtNetwork import QNetworkAccessManager
+        self.g = QNetworkAccessManager(padre)
+        self.enlaces, self.activas = {}, {}
+
+    def _pedir(self, url):
+        from PySide6.QtNetwork import QNetworkRequest
+        q = QNetworkRequest(QUrl(url))
+        q.setAttribute(QNetworkRequest.RedirectPolicyAttribute, QNetworkRequest.NoLessSafeRedirectPolicy)
+        q.setHeader(QNetworkRequest.UserAgentHeader, "Mozilla/5.0 (X11; Linux x86_64)")
+        return self.g.get(q)
+
+    def enlace(self, nombre, pasos, fin, desde=""):
+        """fin(dirección de la última versión, o "")"""
+        if nombre in self.enlaces:
+            return fin(self.enlaces[nombre])
+        (pagina, exp), resto = pasos[0], pasos[1:]
+        pagina = pagina or desde
+        if not exp:
+            self.enlaces[nombre] = pagina
+            return fin(pagina)
+        r = self._pedir(pagina)
+
+        def listo():
+            u = "" if r.error() else mt.mas_nuevo(pagina, bytes(r.readAll()).decode("utf-8", "replace"), exp)
+            r.deleteLater()
+            if u and resto:
+                return self.enlace(nombre, resto, fin, u)
+            if u:
+                self.enlaces[nombre] = u
+            fin(u)
+        r.finished.connect(listo)
+
+    def bajar(self, nombre, url, avance, fin):
+        """avance(recibido, total); fin(ruta, error)"""
+        carpeta = (mt.carpetas_iso() or [os.path.expanduser("~")])[0]
+        ruta = os.path.join(carpeta, os.path.basename(QUrl(url).path()))
+        if os.path.exists(ruta):
+            return fin(ruta, "")
+        f = QFile(ruta + ".parte")
+        if not f.open(QIODevice.WriteOnly):
+            return fin("", "No se puede escribir en la carpeta de descargas.")
+        r = self._pedir(url)
+        r.setReadBufferSize(8 << 20)
+        self.activas[nombre] = r
+
+        def leer():
+            if f.write(r.readAll()) < 0:
+                r.abort()
+
+        def listo():
+            leer()
+            f.close()
+            self.activas.pop(nombre, None)
+            total = int(r.rawHeader("Content-Length").data() or 0)
+            if r.error() or (total and f.size() != total):
+                f.remove()
+                fin("", "" if r.error() == r.NetworkError.OperationCanceledError else "La descarga se ha cortado. Vuelve a intentarlo.")
+            else:
+                f.rename(ruta)
+                fin(ruta, "")
+            r.deleteLater()
+        r.readyRead.connect(leer)
+        r.downloadProgress.connect(avance)
+        r.finished.connect(listo)
+
+    def cancelar(self, nombre):
+        if nombre in self.activas:
+            self.activas[nombre].abort()
+
+
+class Mirador(QProcess):
+    """Reconoce archivos en un proceso aparte. ficha(dict) por cada uno."""
+    ficha = Signal(dict)
+    fin = Signal()
+
+    def __init__(self, padre, *orden):
+        super().__init__(padre)
+        self.buf = b""
+        self.readyReadStandardOutput.connect(self._leer)
+        self.finished.connect(lambda *_: self.fin.emit())
+        self.start(sys.executable, ["-B", os.path.join(AQUI, "maquinas_motor.py"), *orden])
+
+    def _leer(self):
+        self.buf += bytes(self.readAllStandardOutput())
+        *l, self.buf = self.buf.split(b"\n")
+        for x in l:
+            self.ficha.emit(json.loads(x))
+
+
+class Nueva(QDialog):
+    """Elegir el sistema y, en la siguiente página, crearla con lo recomendado ya puesto."""
+
+    def __init__(self, ventana, archivo=""):
+        super().__init__(ventana)
+        self.v, self.d, self.hecha = ventana, None, None
+        self.setWindowTitle("Nueva máquina")
+        self.resize(560, 640)
+        self.pila = QStackedWidget()
+        v = QVBoxLayout(self)
+        v.setContentsMargins(0, 0, 0, 0)
+        v.addWidget(self.pila)
+        self._elegir()
+        self.p2 = None
+        if archivo:
+            self.mirar(archivo)
+
+    # -- página 1: de dónde sale el sistema
+    def _elegir(self):
+        w = QWidget(objectName="nada")
+        fuera = QVBoxLayout(w)
+        fuera.setContentsMargins(24, 20, 0, 0)
+        fuera.setSpacing(12)
+        arriba = QHBoxLayout()
+        arriba.setContentsMargins(0, 0, 24, 0)
+        arriba.addWidget(etiqueta("¿Qué sistema quieres usar?", "titulo"), 1)
+        arriba.addWidget(boton("Elegir un archivo…", self.abrir_archivo))
+        fuera.addLayout(arriba)
+        self.aviso = etiqueta("", "aviso", True)
+        self.aviso.hide()
+        a = QHBoxLayout()
+        a.setContentsMargins(0, 0, 24, 0)
+        a.addWidget(self.aviso)
+        fuera.addLayout(a)
+        area = QScrollArea(widgetResizable=True, frameShape=QFrame.NoFrame)
+        area.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        dentro = QWidget(objectName="nada")
+        self.lista = QVBoxLayout(dentro)
+        self.lista.setContentsMargins(0, 0, 24, 20)
+        self.lista.setSpacing(8)
+        self.lista.addWidget(etiqueta("En este equipo", "seccion"))
+        self.c_isos = caja(margen=(6, 6, 6, 6))
+        self.buscando = etiqueta("Buscando imágenes ISO…", "dim")
+        self.buscando.setContentsMargins(10, 8, 10, 8)
+        self.c_isos.layout().addWidget(self.buscando)
+        self.lista.addWidget(self.c_isos)
+        self.lista.addSpacing(10)
+        self.lista.addWidget(etiqueta("Descargar", "seccion"))
+        self.c_red = caja(margen=(6, 6, 6, 6))
+        for nombre, detalle, distro, pasos in mt.CATALOGO:
+            f = Fila(logo(distro), nombre, detalle)
+            f.clicked.connect(lambda _=0, f=f, n=nombre, p=pasos, d=detalle: self.descargar(f, n, p, d))
+            self.c_red.layout().addWidget(f)
+        self.c_red.layout().addWidget(Fila(logo("windows"), "Windows 11", "Se descarga de la página de Microsoft", self.windows))
+        self.lista.addWidget(self.c_red)
+        self.lista.addStretch(1)
+        area.setWidget(dentro)
+        fuera.addWidget(area, 1)
+        self.pila.addWidget(w)
+        self.hay = 0
+        m = Mirador(self, "isos")
+        m.ficha.connect(self._iso)
+        m.fin.connect(lambda: self.buscando.setText("No hay ninguna ISO en Descargas, Escritorio ni Documentos.")
+                      if not self.hay else None)
+
+    def _iso(self, d):
+        if d["error"]:
+            return
+        self.hay += 1
+        self.buscando.hide()
+        archivo = os.path.basename(d["ruta"])
+        self.c_isos.layout().addWidget(Fila(logo(d["distro"], d["familia"]), d["nombre"],
+                                            self.fontMetrics().elidedText(archivo, Qt.ElideMiddle, 330) + " · " + peso(d["peso"]),
+                                            lambda: self.ajustar(d)))
+
+    def error(self, t):
+        self.aviso.setText(t)
+        self.aviso.setVisible(bool(t))
+
+    def abrir_archivo(self):
+        carpeta = (mt.carpetas_iso() or [os.path.expanduser("~")])[0]
+        r, _ = QFileDialog.getOpenFileName(self, "Elegir un archivo", carpeta,
+                                           "Imágenes ISO y discos (*.iso *.qcow2 *.vdi *.vmdk *.vhdx *.vhd *.img *.raw);;Todos los archivos (*)")
+        if r:
+            self.mirar(r)
+
+    def mirar(self, ruta):
+        self.error("")
+        m = Mirador(self, "mirar", ruta)
+        m.ficha.connect(lambda d: self.error(d["error"]) if d["error"] else self.ajustar(d))
+
+    def windows(self):
+        QDesktopServices.openUrl(QUrl("https://www.microsoft.com/es-es/software-download/windows11"))
+        self.error("")
+        self.buscando.setText("Cuando termine la descarga de Windows, vuelve a abrir esta ventana: aparecerá aquí.")
+        self.buscando.setWordWrap(True)
+        self.buscando.show()
+
+    def descargar(self, f, nombre, pasos, detalle):
+        red = self.v.red()
+        if nombre in red.activas:
+            return red.cancelar(nombre)
+        self.error("")
+        f.d.setText("Buscando la última versión…")
+
+        def enlace(u):
+            if not u:
+                f.d.setText(detalle)
+                return self.error(f"No se ha podido consultar la descarga de {nombre}. ¿Hay conexión a internet?")
+            red.bajar(nombre, u, avance, fin)
+
+        def avance(n, total):
+            if total > 0 and self.isVisible():
+                f.barra.setRange(0, 1000)
+                f.barra.setValue(n * 1000 // total)
+                f.barra.show()
+                f.d.setText(f"{peso(n)} de {peso(total)} · pulsa para cancelar")
+
+        def fin(ruta, err):
+            f.barra.hide()
+            f.d.setText(detalle)
+            if ruta:
+                self.mirar(ruta)
+            elif err:
+                self.error(err)
+        red.enlace(nombre, pasos, enlace)
+
+    # -- página 2: nombre, memoria y disco
+    def ajustar(self, d):
+        self.d = d
+        self.error("")
+        if self.p2:
+            self.pila.removeWidget(self.p2)
+            self.p2.deleteLater()
+        w = self.p2 = QWidget(objectName="nada")
+        fuera = QVBoxLayout(w)
+        fuera.setContentsMargins(0, 0, 0, 0)
+        fuera.setSpacing(0)
+        v = QVBoxLayout()
+        v.setContentsMargins(24, 22, 24, 20)
+        v.setSpacing(14)
+        fuera.addLayout(v, 1)
+        h = QHBoxLayout()
+        h.setSpacing(14)
+        i = QLabel()
+        i.setPixmap(logo(d["distro"], d["familia"]).pixmap(QSize(56, 56), self.devicePixelRatioF()))
+        h.addWidget(i)
+        self.nombre = QLineEdit(self.v.motor.nombre_libre(d["nombre"]), accessibleName="Nombre", maxLength=60)
+        self.nombre.textChanged.connect(lambda t: self.b_crear.setEnabled(bool(t.strip())))
+        n = QVBoxLayout()
+        n.setSpacing(4)
+        n.addWidget(etiqueta("Nombre", "dim"))
+        n.addWidget(self.nombre)
+        h.addLayout(n, 1)
+        v.addLayout(h)
+        ram, disco, cp = mt.recomendado(d)
+        self.ram = Deslizador("Memoria", pasos_ram(), ram, memoria)
+        self.ram.rec = self.ram.valor
+        self.ram._pinta()
+        self.disco = Deslizador("Disco", pasos_disco(), disco, lambda x: f"hasta {x} GB")
+        self.disco.rec = self.disco.valor
+        self.disco._pinta()
+        self.cp = cp
+        self.efi, self.tresd = QCheckBox(accessibleName="Arranque UEFI"), QCheckBox(accessibleName="Aceleración 3D")
+        self.efi.setChecked(bool(d["sin_bios"]) or mt.es_windows_nuevo(d))
+        self.efi.setEnabled(not self.efi.isChecked())
+        self.tresd.setChecked("android" in d["os"])       # sin 3D, Android no enseña nada
+        filas = [self.ram] + ([self.disco] if d["iso"] else [])
+        v.addWidget(caja(*filas))
+        if d["iso"]:
+            v.addWidget(etiqueta("El disco empieza casi vacío y solo ocupa lo que se va usando.", "dim", True))
+        else:
+            v.addWidget(etiqueta("Se hace una copia del disco. El archivo original no se toca.", "dim", True))
+        filas = [fila("Arranque UEFI", self.efi, "El moderno. Si el sistema no arranca, prueba a cambiarlo")]
+        if d["familia"] != "winnt":
+            filas.append(fila("Aceleración 3D", self.tresd, "Usa la tarjeta gráfica: va más fluida, pero no se puede guardar en marcha"))
+        v.addWidget(caja(*filas))
+        self.aviso2 = etiqueta("", "aviso", True)
+        self.aviso2.hide()
+        v.addWidget(self.aviso2)
+        v.addStretch(1)
+        self.barra = QProgressBar(textVisible=False)
+        self.barra.hide()
+        v.addWidget(self.barra)
+        pie = QFrame(objectName="pie")
+        b = QHBoxLayout(pie)
+        b.setContentsMargins(24, 12, 24, 12)
+        self.b_atras = boton("Atrás", lambda: self.pila.setCurrentIndex(0))
+        b.addWidget(self.b_atras)
+        b.addStretch(1)
+        self.b_crear = boton("Crear", self.crear, "principal")
+        self.b_crear.setDefault(True)
+        b.addWidget(self.b_crear)
+        fuera.addWidget(pie)
+        self.pila.addWidget(w)
+        self.pila.setCurrentWidget(w)
+        self.b_crear.setFocus()
+
+    def crear(self):
+        d, nombre = self.d, self.v.motor.nombre_libre(self.nombre.text().strip())
+        disco = mt.nuevo_disco(nombre)
+        if d["iso"]:
+            orden = mt.orden_crear_disco(disco, self.disco.valor)
+        else:
+            orden = mt.orden_copiar_disco(d["ruta"], disco)
+            self.barra.setRange(0, 100)
+            self.barra.show()
+        self.b_crear.setEnabled(False)
+        self.b_atras.setEnabled(False)
+        p = self.copia = QProcess(self)
+
+        def avance():
+            t = bytes(p.readAllStandardOutput()).decode().rsplit("(", 1)[-1].split("/")[0]
+            try:
+                self.barra.setValue(int(float(t)))
+            except ValueError:
+                pass
+
+        def fin(cod, _estado):
+            self.copia = None
+            if cod:
+                return fallo(bytes(p.readAllStandardError()).decode().strip())
+            xml = mt.xml_maquina(nombre, uuid.uuid4(), d, self.ram.valor, self.cp, disco, d["ruta"] if d["iso"] else "",
+                                 self.efi.isChecked(), self.tresd.isChecked())
+            try:
+                self.hecha = self.v.motor.crear(xml)
+            except Exception as e:
+                return fallo(mt.limpiar_error(e))
+            self.accept()
+
+        def fallo(t):
+            if os.path.exists(disco):
+                os.remove(disco)
+            self.barra.hide()
+            self.b_crear.setEnabled(True)
+            self.b_atras.setEnabled(True)
+            self.aviso2.setText(f"No se ha podido crear la máquina. {t}")
+            self.aviso2.show()
+        p.readyReadStandardOutput.connect(avance)
+        p.finished.connect(fin)
+        p.start(orden[0], orden[1:])
+
+    def reject(self):
+        if getattr(self, "copia", None):
+            self.copia.kill()
+            return
+        super().reject()
+
+
+# ------------------------------------------------------------------ ajustes de una máquina
+
+class Ajustes(QDialog):
+    def __init__(self, ventana, m):
+        super().__init__(ventana)
+        self.v, self.m = ventana, m
+        self.setWindowTitle("Ajustes de la máquina")
+        self.resize(540, 680)
+        fuera = QVBoxLayout(self)
+        fuera.setContentsMargins(0, 0, 0, 0)
+        fuera.setSpacing(0)
+        area = QScrollArea(widgetResizable=True, frameShape=QFrame.NoFrame)
+        w = QWidget(objectName="nada")
+        v = QVBoxLayout(w)
+        v.setContentsMargins(24, 20, 24, 20)
+        v.setSpacing(12)
+        area.setWidget(w)
+        fuera.addWidget(area, 1)
+        parada = not m.encendida and not m.guardada
+        self.nombre = QLineEdit(m.nombre, accessibleName="Nombre", maxLength=60)
+        self.nombre.setMinimumWidth(270)
+        v.addWidget(caja(fila("Nombre", self.nombre)))
+        self.ram = Deslizador("Memoria", sorted({*pasos_ram(), m.ram}), m.ram, memoria)
+        self.cpus = Deslizador("Procesadores", sorted({*pasos_cpu(), m.cpus}), m.cpus, cpus)
+        filas = [self.ram, self.cpus]
+        self.gb = self._tamano_disco()
+        self.disco = None
+        if self.gb:
+            self.disco = Deslizador("Disco", pasos_disco(self.gb), self.gb,
+                                    lambda x: f"hasta {x} GB · ocupa {peso(self.ocupa)}")
+            filas.append(self.disco)
+        v.addWidget(caja(*filas))
+        self.tresd, self.red = QCheckBox(accessibleName="Aceleración 3D"), QCheckBox(accessibleName="Internet")
+        self.tresd.setChecked(m.tresd)
+        self.red.setChecked(m.red)
+        filas = [fila("Internet", self.red)]
+        if "microsoft" not in m.os and m.spice:
+            filas.insert(0, fila("Aceleración 3D", self.tresd, "Usa la tarjeta gráfica: va más fluida, pero no se puede guardar en marcha"))
+        v.addWidget(caja(*filas))
+        if not parada:
+            v.insertWidget(1, etiqueta("Para cambiar la memoria, los procesadores, el disco, el 3D o internet, apaga antes la máquina.", "dim", True))
+            for x in (self.ram, self.cpus, self.disco, self.tresd, self.red):
+                if x:
+                    x.setEnabled(False)
+        self.b_cd = boton("Elegir…", self.elegir_cd)
+        self.b_fuera = icono("media-eject", "Sacar el disco", lambda: self.cd(""))
+        c = QWidget(objectName="nada")
+        h = QHBoxLayout(c)
+        h.setContentsMargins(0, 0, 0, 0)
+        h.addWidget(self.b_fuera)
+        h.addWidget(self.b_cd)
+        self.f_cd = fila("Lector de CD", c, " ")
+        v.addWidget(caja(self.f_cd))
+        self._ver_cd()
+        h = QHBoxLayout()
+        h.addWidget(etiqueta("Instantáneas", "seccion"), 1)
+        self.b_inst = boton("Guardar una ahora", self.nueva_inst)
+        h.addWidget(self.b_inst)
+        v.addSpacing(4)
+        v.addLayout(h)
+        self.c_inst = QVBoxLayout()
+        v.addLayout(self.c_inst)
+        self._inst()
+        v.addStretch(1)
+        pie = QFrame(objectName="pie")
+        b = QHBoxLayout(pie)
+        b.setContentsMargins(24, 12, 24, 12)
+        b.addWidget(boton("Eliminar…", self.eliminar, "peligro"))
+        b.addStretch(1)
+        b.addWidget(boton("Cancelar", self.reject))
+        g = boton("Guardar", self.guardar, "principal")
+        g.setDefault(True)
+        b.addWidget(g)
+        fuera.addWidget(pie)
+        g.setFocus()
+
+    def _tamano_disco(self):
+        self.ocupa = 0
+        try:
+            r = json.loads(subprocess.run(["qemu-img", "info", "-U", "--output=json", self.m.disco], capture_output=True,
+                                          timeout=5).stdout)
+            self.ocupa = r["actual-size"]
+            return -(-r["virtual-size"] // mt.GIB)
+        except (OSError, ValueError, KeyError, subprocess.SubprocessError):
+            return 0
+
+    def _ver_cd(self):
+        r = self.m.iso
+        self.f_cd.detalle.setText(self.fontMetrics().elidedText(os.path.basename(r), Qt.ElideMiddle, 280) if r else "Vacío")
+        self.f_cd.detalle.show()
+        self.b_fuera.setVisible(bool(r))
+
+    def elegir_cd(self):
+        r, _ = QFileDialog.getOpenFileName(self, "Elegir una ISO", os.path.dirname(self.m.iso) or (mt.carpetas_iso() or [""])[0],
+                                           "Imágenes ISO (*.iso);;Todos los archivos (*)")
+        if r:
+            self.cd(r)
+
+    def cd(self, r):
+        try:
+            self.m.poner_iso(r)
+        except Exception as e:
+            decir_error(self, "No se ha podido cambiar el disco del lector.", mt.limpiar_error(e))
+        self._ver_cd()
+
+    def _inst(self):
+        def ver(lista):
+            while self.c_inst.count():
+                self.c_inst.takeAt(0).widget().deleteLater()
+            if not lista:
+                return self.c_inst.addWidget(etiqueta("Guarda cómo está la máquina ahora para poder volver a este punto si algo sale mal.", "dim", True))
+            filas = []
+            for s, nombre, cuando in lista:
+                w = QWidget(objectName="nada")
+                h = QHBoxLayout(w)
+                h.setContentsMargins(0, 0, 0, 0)
+                h.addWidget(boton("Volver a este punto", lambda s=s, n=nombre: self.volver(s, n)))
+                h.addWidget(icono("edit-delete", "Borrar la instantánea", lambda s=s, n=nombre: self.quitar(s, n)))
+                filas.append(fila(nombre, w, fecha(cuando)))
+            self.c_inst.addWidget(caja(*filas))
+        self.m.instantaneas(ver)
+
+    def _hecho(self, que):
+        def fin(e):
+            self.setEnabled(True)
+            if e:
+                decir_error(self, que, e)
+            self._inst()
+        self.setEnabled(False)
+        return fin
+
+    def nueva_inst(self):
+        if self.m.encendida and self.m.tresd:
+            return decir_error(self, "Con la aceleración 3D, la máquina tiene que estar apagada para guardar una instantánea.")
+        n, si = QInputDialog.getText(self, "Nueva instantánea", "Nombre:", text=f"Punto del {dt.date.today():%d/%m/%Y}")
+        if si and n.strip():
+            self.m.crear_instantanea(n.strip(), self._hecho("No se ha podido guardar la instantánea."))
+
+    def volver(self, s, n):
+        if preguntar(self, f"¿Volver a «{n}»?", "Volver", "Se perderá todo lo que hayas hecho en la máquina desde entonces."):
+            self.m.volver_a(s, self._hecho("No se ha podido volver a ese punto."))
+
+    def quitar(self, s, n):
+        if preguntar(self, f"¿Borrar la instantánea «{n}»?", "Borrar", "La máquina sigue como está ahora."):
+            self.m.borrar_instantanea(s, self._hecho("No se ha podido borrar la instantánea."))
+
+    def guardar(self):
+        m, k = self.m, {}
+        n = self.nombre.text().strip()
+        if n and n != m.nombre:
+            k["nombre"] = n
+        if not m.encendida and not m.guardada:
+            k.update({c: x for c, x, a in (("ram", self.ram.valor, m.ram), ("cpus", self.cpus.valor, m.cpus),
+                                          ("tresd", self.tresd.isChecked(), m.tresd), ("red", self.red.isChecked(), m.red)) if x != a})
+            if self.disco and self.disco.valor > self.gb:
+                r = subprocess.run(["qemu-img", "resize", "-q", m.disco, f"{self.disco.valor}G"], capture_output=True, text=True)
+                if r.returncode:
+                    return decir_error(self, "No se ha podido ampliar el disco.", r.stderr.strip())
+        try:
+            if k:
+                m.cambiar(**k)
+        except Exception as e:
+            return decir_error(self, "No se han podido guardar los cambios.", mt.limpiar_error(e))
+        self.accept()
+
+    def eliminar(self):
+        if self.v.eliminar(self.m, self):
+            self.reject()
+
+
+# ------------------------------------------------------------------ pestaña de una máquina abierta
+
+class Abierta(QWidget):
+    """La pantalla de una máquina, o lo que esté pasando con ella."""
+
+    def __init__(self, ventana, m):
+        super().__init__(objectName="pagina")
+        from maquinas_pantalla import Pantalla
+        self.v, self.m, self.pide = ventana, m, False
+        self.setAttribute(Qt.WA_StyledBackground)
+        self.p = Pantalla()
+        self.p.puntero_propio = "android" in m.os       # Android no enseña puntero con el ratón absoluto
+        self.p.lista.connect(self._hay_imagen)
+        self.p.cortada.connect(self._cortada)
+        self.p.fallo.connect(lambda t: self.v.avisar(t))
+        self.p.tecla_f11.connect(self.v.pantalla_completa)
+        self.p.envio.connect(self._envio)
+        self.pila = QStackedWidget(self)
+        h = QVBoxLayout(self)
+        h.setContentsMargins(0, 0, 0, 0)
+        h.addWidget(self.pila)
+        e = QWidget(objectName="nada")
+        c = QVBoxLayout(e)
+        c.setSpacing(14)
+        c.addStretch(1)
+        self.texto = etiqueta("", "titulo", True)
+        self.texto.setAlignment(Qt.AlignCenter)
+        self.detalle = etiqueta("", "dim", True)
+        self.detalle.setAlignment(Qt.AlignCenter)
+        self.b = boton("Encender", self.encender, "principal")
+        c.addWidget(self.texto)
+        c.addWidget(self.detalle)
+        c.addWidget(self.b, 0, Qt.AlignCenter)
+        c.addStretch(1)
+        self.pila.addWidget(e)
+        self.pila.addWidget(self.p)
+        self.t_mini = QTimer(self, interval=15000)
+        self.t_mini.timeout.connect(self.miniatura)
+
+    def estado(self, texto, detalle="", b=""):
+        self.texto.setText(texto)
+        self.detalle.setText(detalle)
+        self.detalle.setVisible(bool(detalle))
+        self.b.setText(b)
+        self.b.setVisible(bool(b))
+        self.pila.setCurrentIndex(0)
+
+    def encender(self):
+        falta = mt.falta_virtualizacion()
+        if falta and not self.m.encendida:
+            return self.estado("No se puede encender", falta)
+        self.pide = True
+        self.estado("Recuperando…" if self.m.guardada else "Reanudando…" if self.m.pausada else "Encendiendo…")
+
+        def fin(e):
+            self.pide = False
+            if e:
+                if self.m.guardada:
+                    return self.estado("No se ha podido recuperar", e, "Volver a intentarlo")
+                return self.estado("No se ha podido encender", e, "Volver a intentarlo")
+            if self.p.con:
+                return self.revisar()
+            self.conectar()
+        self.m.encender(fin)
+
+    def conectar(self):
+        if not self.m.spice:
+            return self.estado("Esta máquina usa otro tipo de pantalla", "Solo se pueden ver las que usan SPICE.")
+        self.p.conectar(self.m.abrir_pantalla)
+
+    def _hay_imagen(self):
+        self.pila.setCurrentIndex(1)
+        if self.isVisible():
+            self.p.setFocus()
+        self.t_mini.start()
+        QTimer.singleShot(4000, self.miniatura)
+
+    def _cortada(self):
+        self.t_mini.stop()
+        QTimer.singleShot(300, self.revisar)
+
+    def revisar(self):
+        """La máquina ha cambiado por su cuenta: apagada desde dentro, guardada, reanudada…"""
+        if self.pide:
+            return
+        if self.m.ocupada:
+            return self.estado(self.m.ocupada)
+        if self.m.encendida and self.p.con is None:
+            self.conectar()
+        elif not self.m.encendida:
+            self.p.desconectar()
+            self.estado("Guardada" if self.m.guardada else "Apagada", "", "Continuar" if self.m.guardada else "Encender")
+        elif self.m.pausada:
+            self.estado("En pausa", "", "Reanudar")
+        elif self.p.con and not self.p.tam.isEmpty():
+            self.pila.setCurrentIndex(1)
+            if self.isVisible():
+                self.p.setFocus()
+
+    def miniatura(self):
+        im = self.p.captura() if self.p.con else None
+        if im is not None and not im.isNull():
+            os.makedirs(mt.CACHE, mode=0o700, exist_ok=True)
+            im = im.scaled(QSize(640, 400), Qt.KeepAspectRatio, Qt.SmoothTransformation)
+            im.setDevicePixelRatio(1)
+            im.save(self.m.miniatura)
+            self.v.refrescar(self.m)
+
+    def _envio(self, t):
+        from maquinas_pantalla import oir
+        n = os.path.basename(t.get_filename() or "")
+        self.v.avisar(f"Copiando «{n}» en la máquina…", 0)
+
+        def fin(_t, err):
+            self.v.avisar(f"No se ha podido copiar «{n}»." if err else f"«{n}» está en la carpeta de descargas de la máquina.")
+        oir(t, "finished", fin)
+
+    def cerrar(self):
+        self.miniatura()
+        self.t_mini.stop()
+        self.p.desconectar()
+        self.p.porta.cerrar()
+
+
+# ------------------------------------------------------------------ ventana principal
+
+class Ventana(QMainWindow):
+    def __init__(self):
+        super().__init__()
+        self.setWindowTitle("Máquinas")
+        self.resize(1080, 720)
+        self.setMinimumSize(620, 440)
+        self.setAcceptDrops(True)
+        self.motor = mt.Motor()
+        self.motor.al_cambiar = self.cambiada
+        self.motor.al_listar = self.listar
+        self.abiertas, self.tarjetas, self._red, self.listo, self.pendiente = {}, {}, None, False, []
+        estilo(self, hoja)
+        c = QWidget()
+        v = QVBoxLayout(c)
+        v.setContentsMargins(0, 0, 0, 0)
+        v.setSpacing(0)
+        self.setCentralWidget(c)
+        self.barra = BarraPestanas()
+        self.barra.setTabsClosable(True)
+        self.barra.addTab("Todas")
+        self.barra.set_fija(0)
+        self.barra.currentChanged.connect(self._pestana)
+        self.barra.tabCloseRequested.connect(lambda i: self.cerrar_pestana(self.pila.widget(i)))
+        v.addWidget(self.barra)
+        self._acciones()
+        self.pila = QStackedWidget()
+        v.addWidget(self.pila, 1)
+        self.aviso = etiqueta("", "aviso_flota", True)
+        self.aviso.setParent(c)
+        self.aviso.setAlignment(Qt.AlignCenter)
+        self.aviso.hide()
+        estilo(self.aviso, lambda: "QLabel {{ background: {card}; border: 1px solid {line}; border-radius: 10px; padding: 9px 16px; }}".format(**col()))
+        self.t_aviso = QTimer(self, singleShot=True)
+        self.t_aviso.timeout.connect(self.aviso.hide)
+        self._inicio()
+        QShortcut(QKeySequence("Ctrl+N"), self, self.nueva)
+        QShortcut(QKeySequence("Ctrl+F"), self, self.buscar.setFocus)
+        self.estado("Buscando tus máquinas…")
+        QTimer.singleShot(0, lambda: self.motor.conectar(self._conectado))
+
+    def _acciones(self):
+        """A la derecha de las pestañas: en la primera, buscar y crear; en una máquina, sus botones."""
+        w = QWidget(objectName="nada")
+        h = QHBoxLayout(w)
+        h.setContentsMargins(0, 0, 0, 0)
+        h.setSpacing(4)
+        self.buscar = QLineEdit(placeholderText="Buscar", clearButtonEnabled=True, accessibleName="Buscar máquinas")
+        self.buscar.setFixedWidth(170)
+        self.buscar.textChanged.connect(lambda *_: self.listar())
+        self.b_nueva = boton("Nueva", self.nueva, "principal")
+        self.b_nueva.setFixedHeight(32)
+        h.addWidget(self.buscar)
+        h.addSpacing(4)
+        h.addWidget(self.b_nueva)
+        self.b_teclas = icono("input-keyboard-symbolic", "Enviar teclas")
+        self.b_teclas.clicked.connect(self.menu_teclas)
+        self.b_usb = icono("drive-removable-media-usb-symbolic", "Dispositivos USB")
+        self.b_usb.clicked.connect(self.menu_usb)
+        self.b_todo = icono("view-fullscreen-symbolic", "Pantalla completa (F11)", self.pantalla_completa)
+        self.b_mas = icono("system-shutdown-symbolic", "Apagar, guardar y ajustes")
+        self.b_mas.clicked.connect(lambda: self.menu(self.actual().m, self.b_mas.mapToGlobal(self.b_mas.rect().bottomLeft()), True))
+        self.de_maquina = (self.b_teclas, self.b_usb, self.b_todo, self.b_mas)
+        for b in self.de_maquina:
+            b.setFocusPolicy(Qt.NoFocus)
+            h.addWidget(b)
+            b.hide()
+        self.barra.poner_derecha(w)
+
+    def _inicio(self):
+        self.p_inicio = QStackedWidget()
+        area = QScrollArea(widgetResizable=True, frameShape=QFrame.NoFrame)
+        w = QWidget(objectName="nada")
+        v = QVBoxLayout(w)
+        v.setContentsMargins(24, 24, 24, 24)
+        self.rejilla = Rejilla()
+        v.addWidget(self.rejilla)
+        v.addStretch(1)
+        area.setWidget(w)
+        e = QWidget(objectName="nada")
+        c = QVBoxLayout(e)
+        c.setSpacing(12)
+        c.addStretch(1)
+        self.vacio, self.vacio2 = etiqueta("", "titulo"), etiqueta("", "dim", True)
+        for x in (self.vacio, self.vacio2):
+            x.setAlignment(Qt.AlignCenter)
+            c.addWidget(x)
+        self.vacio_b = boton("Nueva máquina", self.nueva, "principal")
+        c.addSpacing(4)
+        c.addWidget(self.vacio_b, 0, Qt.AlignCenter)
+        c.addStretch(1)
+        self.p_inicio.addWidget(e)
+        self.p_inicio.addWidget(area)
+        self.pila.addWidget(self.p_inicio)
+
+    def estado(self, t, detalle="", b=False):
+        self.vacio.setText(t)
+        self.vacio2.setText(detalle)
+        self.vacio2.setVisible(bool(detalle))
+        self.vacio_b.setVisible(b)
+        self.p_inicio.setCurrentIndex(0)
+
+    def _conectado(self, error):
+        self.listo = not error
+        self.b_nueva.setEnabled(self.listo)
+        if error:
+            return self.estado("No se puede usar la virtualización", error)
+        for a in self.pendiente:
+            self.recibir(a)
+        self.pendiente = []
+
+    def red(self):
+        if self._red is None:
+            self._red = Red(self)
+        return self._red
+
+    def avisar(self, t, ms=6000):
+        self.aviso.setText(t)
+        self.aviso.setFixedWidth(min(520, self.width() - 60))
+        self.aviso.adjustSize()
+        self.aviso.move((self.width() - self.aviso.width()) // 2, self.height() - self.aviso.height() - 24)
+        self.aviso.show()
+        self.aviso.raise_()
+        self.t_aviso.stop()
+        if ms:
+            self.t_aviso.start(ms)
+
+    # -- lista
+    def listar(self):
+        ms = sorted(self.motor.maquinas.values(), key=lambda m: m.nombre.casefold())
+        for uid in [u for u in self.tarjetas if u not in self.motor.maquinas]:
+            del self.tarjetas[uid]
+        for w in [a for u, a in self.abiertas.items() if u not in self.motor.maquinas]:
+            self.cerrar_pestana(w)
+        for m in ms:
+            if m.uid not in self.tarjetas:
+                t = self.tarjetas[m.uid] = Tarjeta(m)
+                t.abrir.connect(self.abrir)
+                t.menu.connect(self.menu)
+        q = self.buscar.text().strip().casefold()
+        ver = [m for m in ms if q in m.nombre.casefold()]
+        for u, t in self.tarjetas.items():
+            t.setVisible(any(m.uid == u for m in ver))
+        self.rejilla.tarjetas = [self.tarjetas[m.uid] for m in ver] + []
+        for t in self.rejilla.tarjetas:
+            if t.parent() is not self.rejilla:
+                t.setParent(self.rejilla)
+                t.show()
+        for t in self.rejilla.findChildren(Tarjeta):
+            if t not in self.tarjetas.values():
+                t.hide()
+                t.deleteLater()
+        self.rejilla.colocar()
+        if ver:
+            self.p_inicio.setCurrentIndex(1)
+        elif ms:
+            self.estado("Ninguna máquina con ese nombre")
+        else:
+            self.estado("Todavía no hay ninguna máquina", mt.falta_virtualizacion() or
+                        "Elige un sistema o arrastra aquí una imagen ISO.", True)
+
+    def refrescar(self, m):
+        if m.uid in self.tarjetas:
+            self.tarjetas[m.uid].refrescar()
+
+    def cambiada(self, m):
+        self.refrescar(m)
+        a = self.abiertas.get(m.uid)
+        if a:
+            self.barra.setTabText(self.pila.indexOf(a), m.nombre)
+            a.revisar()
+
+    # -- pestañas
+    def actual(self):
+        w = self.pila.currentWidget()
+        return w if isinstance(w, Abierta) else None
+
+    def _pestana(self, i):
+        if not hasattr(self, "pila") or i < 0:
+            return
+        antes = self.actual()
+        if antes:
+            antes.miniatura()
+        self.pila.setCurrentIndex(i)
+        a = self.actual()
+        for b in self.de_maquina:
+            b.setVisible(a is not None)
+        self.buscar.setVisible(a is None)
+        self.b_nueva.setVisible(a is None)
+        if a:
+            a.p.setFocus()
+        self.setWindowTitle(f"{a.m.nombre} — Máquinas" if a else "Máquinas")
+
+    def abrir(self, m):
+        a = self.abiertas.get(m.uid)
+        if a is None:
+            a = self.abiertas[m.uid] = Abierta(self, m)
+            self.pila.addWidget(a)
+            self.barra.addTab(m.nombre)
+            self.barra.setCurrentIndex(self.pila.indexOf(a))
+            a.encender()
+        else:
+            self.barra.setCurrentIndex(self.pila.indexOf(a))
+            if not m.encendida or m.pausada:
+                a.encender()
+
+    def cerrar_pestana(self, a):
+        """Deja de ver la máquina. Si está en marcha, sigue en marcha."""
+        if self.isFullScreen():
+            self.pantalla_completa()
+        i = self.pila.indexOf(a)
+        a.cerrar()
+        self.abiertas.pop(a.m.uid, None)
+        self.barra.removeTab(i)
+        self.pila.removeWidget(a)
+        a.deleteLater()
+        self._pestana(self.barra.currentIndex())
+        if a.m.encendida:
+            self.avisar(f"«{a.m.nombre}» sigue en marcha.")
+
+    def pantalla_completa(self):
+        if self.isFullScreen():
+            self.barra.show()
+            self.showMaximized() if self._max else self.showNormal()
+        elif self.actual():
+            self._max = self.isMaximized()
+            self.barra.hide()
+            self.showFullScreen()
+            QTimer.singleShot(400, lambda: self.isFullScreen() and self.avisar("Pulsa F11 para salir de la pantalla completa.", 3000))
+
+    # -- menús
+    def menu(self, m, pos, dentro=False):
+        n = QMenu(self)
+        n.setToolTipsVisible(True)
+
+        def accion(t, ic, fn, si=True, ayuda=""):
+            a = n.addAction(theme_icon(ic), t, fn)
+            a.setEnabled(si)
+            a.setToolTip(ayuda)
+        libre = not m.ocupada
+        if m.encendida:
+            if not dentro:
+                accion("Abrir", "document-open", lambda: self.abrir(m), libre)
+            accion("Apagar", "system-shutdown", lambda: self.apagar(m), libre and not m.pausada)
+            accion("Reiniciar", "system-reboot", lambda: self._hacer(m, m.reiniciar), libre and not m.pausada)
+            if m.tresd:
+                accion("Guardar y cerrar", "document-save", lambda: None, False, "Con aceleración 3D no se puede guardar en marcha")
+            else:
+                accion("Guardar y cerrar", "document-save", lambda: self.guardar(m), libre, "Al volver, sigue donde estaba")
+            accion("Reanudar" if m.pausada else "Pausar", "media-playback-start" if m.pausada else "media-playback-pause",
+                   (lambda: m.encender()) if m.pausada else lambda: self._hacer(m, m.pausar), libre)
+            accion("Forzar el apagado", "process-stop", lambda: self.cortar(m))
+        else:
+            accion("Continuar" if m.guardada else "Encender", "media-playback-start", lambda: self.abrir(m), libre)
+        n.addSeparator()
+        accion("Ajustes…", "configure", lambda: Ajustes(self, m).exec(), libre)
+        accion("Eliminar…", "edit-delete", lambda: self.eliminar(m), libre)
+        n.exec(pos)
+
+    def _hacer(self, m, fn):
+        try:
+            fn()
+        except Exception as e:
+            decir_error(self, f"No se ha podido hacer con «{m.nombre}».", mt.limpiar_error(e))
+
+    def apagar(self, m):
+        self._hacer(m, m.apagar)
+        self.avisar(f"Se ha pedido a «{m.nombre}» que se apague.")
+
+        def sigue():
+            if m.encendida and not m.pausada and not m.ocupada and m.uid in self.motor.maquinas:
+                self.avisar(f"«{m.nombre}» no se apaga. Puede que espere una respuesta; si no, usa «Forzar el apagado».", 9000)
+        QTimer.singleShot(25000, sigue)
+
+    def cortar(self, m):
+        if preguntar(self, f"¿Forzar el apagado de «{m.nombre}»?", "Apagar", "Es como desenchufarla: se pierde lo que no esté guardado."):
+            self._hacer(m, m.cortar)
+
+    def guardar(self, m, fin=None):
+        a = self.abiertas.get(m.uid)
+        if a:
+            a.miniatura()
+
+        def listo(e):
+            if e:
+                decir_error(self, f"No se ha podido guardar «{m.nombre}».", e)
+            elif fin is None and m.uid in self.abiertas:
+                self.cerrar_pestana(self.abiertas[m.uid])
+            if fin:
+                fin(e)
+        m.guardar(listo)
+
+    def eliminar(self, m, padre=None):
+        detalle = ("Su disco irá a la papelera." if m.disco_propio else f"Su disco se queda en {m.disco}." if m.disco else "")
+        if m.encendida:
+            detalle = "Está en marcha y se apagará de golpe. " + detalle
+        if not preguntar(padre or self, f"¿Eliminar «{m.nombre}»?", "Eliminar", detalle):
+            return False
+        try:
+            m.eliminar()
+        except Exception as e:
+            decir_error(padre or self, f"No se ha podido eliminar «{m.nombre}» del todo.", mt.limpiar_error(e))
+        return True
+
+    def menu_teclas(self):
+        from maquinas_pantalla import COMBINACIONES
+        n, a = QMenu(self), self.actual()
+        for x in COMBINACIONES:
+            if x is None:
+                n.addSeparator()
+            else:
+                n.addAction(x[0], lambda k=x[1]: a.p.enviar(k))
+        n.exec(self.b_teclas.mapToGlobal(self.b_teclas.rect().bottomLeft()))
+        a.p.setFocus()
+
+    def menu_usb(self):
+        n, a = QMenu(self), self.actual()
+        g, lista = a.p.con.usb() if a.p.con else (None, [])
+        for d, nombre, puesto in lista:
+            x = n.addAction(nombre)
+            x.setCheckable(True)
+            x.setChecked(puesto)
+            x.triggered.connect(lambda si, d=d, nombre=nombre: self._usb(g, d, nombre, si))
+        if not lista:
+            n.addAction("No hay ningún dispositivo USB conectado").setEnabled(False)
+        n.exec(self.b_usb.mapToGlobal(self.b_usb.rect().bottomLeft()))
+        a.p.setFocus()
+
+    def _usb(self, g, d, nombre, si):
+        def listo(g, res, *_):
+            try:
+                (g.connect_device_finish if si else g.disconnect_device_finish)(res)
+                self.avisar(f"«{nombre}» está ahora en la máquina." if si else f"«{nombre}» vuelve a estar en este equipo.")
+            except Exception as e:
+                self.avisar(f"No se ha podido pasar «{nombre}» a la máquina. {mt.limpiar_error(e)}")
+        if si:
+            g.connect_device_async(d, None, listo, None)
+        else:
+            g.disconnect_device_async(d, None, listo, None)
+
+    # -- crear
+    def nueva(self, archivo=""):
+        if not self.listo:
+            return
+        d = Nueva(self, archivo if isinstance(archivo, str) else "")
+        if d.exec() and d.hecha:
+            self.listar()
+            self.abrir(d.hecha)
+
+    def recibir(self, args, _cwd=None):
+        """Archivos con los que se abre la aplicación: una ISO o un disco para una máquina nueva."""
+        if not self.listo:
+            self.pendiente.append(args)
+            return
+        for r in args:
+            r = QUrl(r).toLocalFile() if r.startswith("file:") else os.path.join(_cwd or os.getcwd(), r)
+            if os.path.isfile(r):
+                QTimer.singleShot(0, lambda r=r: self.nueva(r))
+                return
+
+    def dragEnterEvent(self, e):
+        if self.actual() is None and any(u.toLocalFile().lower().endswith((".iso",) + mt.DISCOS) for u in e.mimeData().urls()):
+            e.acceptProposedAction()
+
+    def dropEvent(self, e):
+        self.recibir([u.toLocalFile() for u in e.mimeData().urls()][:1])
+
+    # -- cerrar
+    def closeEvent(self, e):
+        if getattr(self, "saliendo", False):
+            return e.accept()
+        if any(m.ocupada for m in self.motor.maquinas.values()):
+            self.avisar("Espera a que termine de guardar.")
+            return e.ignore()
+        vivas = [m for m in self.motor.maquinas.values() if m.encendida]
+        guardables = [m for m in vivas if not m.tresd]
+        if vivas:
+            una = len(vivas) == 1
+            t = f"«{vivas[0].nombre}» está en marcha." if una else f"Hay {len(vivas)} máquinas en marcha."
+            if guardables == vivas:
+                r = preguntar(self, t, "Guardar y cerrar", "Si la guardas, al volver sigue donde estaba y mientras tanto no gasta memoria."
+                              if una else "Si las guardas, al volver siguen donde estaban y mientras tanto no gastan memoria.",
+                              False, "Dejar en marcha")
+            else:
+                r = preguntar(self, t, "Dejar en marcha", "Con la aceleración 3D no se puede guardar. Si quieres liberar su memoria, "
+                              "apágala antes de cerrar.", False)
+                r = "otro" if r else False
+            if not r:
+                return e.ignore()
+            if r is True:
+                e.ignore()
+                return self._guardar_todas(vivas)
+        for a in list(self.abiertas.values()):
+            a.cerrar()
+        if self._red:
+            for n in list(self._red.activas):
+                self._red.cancelar(n)
+        self.saliendo = True
+        e.accept()
+
+    def _guardar_todas(self, ms):
+        quedan = set(ms)
+
+        def fin(m, e):
+            quedan.discard(m)
+            if e:
+                self.fallo_guardar = True
+            if not quedan and not getattr(self, "fallo_guardar", False):
+                self.close()
+            elif not quedan:
+                self.fallo_guardar = False
+        for m in ms:
+            self.guardar(m, lambda e, m=m: fin(m, e))
+
+
+def main():
+    app = QApplication(sys.argv[:1])
+    init_app(app, APP, APP)
+    v = None
+    if not instancia_unica(APP, sys.argv[1:], lambda a, c=None: v and v.recibir(a, c)):
+        return 0
+    v = Ventana()
+    v.show()
+    if sys.argv[1:]:
+        v.recibir(sys.argv[1:])
+    return app.exec()
+
+
+if __name__ == "__main__":
+    sys.exit(main())
