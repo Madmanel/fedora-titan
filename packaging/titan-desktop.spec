@@ -80,6 +80,9 @@ Requires:       libsecret
 Requires:       distribution-gpg-keys
 # USB de arranque (wimlib: instaladores de Windows con install.wim de más de 4 GB)
 Requires:       wimlib-utils
+# Hardware: nombres de los dispositivos y firmware del fabricante (fwupd se despierta solo al buscar)
+Requires:       hwdata
+Requires:       fwupd
 
 %description
 Escritorio Titan: shell Quickshell (panel, lanzador, widget nativo, notificaciones,
@@ -94,6 +97,9 @@ cp -a %{titan_build_dir}/payload/. %{buildroot}/
 %post
 gtk-update-icon-cache -q -t -f /usr/share/icons/hicolor 2>/dev/null || :
 update-desktop-database -q /usr/share/applications 2>/dev/null || :
+# fwupd se instala antes que este paquete: se le aplica aquí 80-titan-hardware.preset
+systemctl --no-reload preset fwupd-refresh.timer &>/dev/null || :
+systemctl stop fwupd-refresh.timer &>/dev/null || :
 
 %postun
 gtk-update-icon-cache -q -t -f /usr/share/icons/hicolor 2>/dev/null || :
