@@ -13,3 +13,6 @@ gnome-online-accounts, y ejecutarlo como root en un contenedor: `montar.sh` arra
     ./sesion.sh python3 probar_lectura.py       # correos con diseño, imágenes, citas, deshacer y rapidez
     ./sesion.sh python3 probar_llavero.py       # cerrar sesión y volver: el servicio de cuentas se recupera solo
     ./sesion.sh python3 capturas.py light /tmp   # capturas (light o dark)
+
+Las cuentas de prueba van sin cifrar. GOA 3.58 (Fedora 45) ya no comprueba esas cuentas y las marca como averiadas, pero
+da su contraseña igual, así que las pruebas no necesitan un servidor con TLS.

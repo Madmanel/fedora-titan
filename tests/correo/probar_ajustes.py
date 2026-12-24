@@ -18,6 +18,7 @@ espera(lambda: v.modelo.filas, "lista"); a, b = v.cuentas
 # páginas
 d = J.Ajustes(v); d.show()
 for k, *_ in d.PAGINAS: d.b[k].click(); espera(lambda: True, ""); assert d.pila.currentWidget() is d.zonas[k]
+from titan_cuentas_ui import DialogoAlta; x = DialogoAlta(J.colores_cuentas(v.col()), v); assert all(q.findData("ninguna") < 0 and q.count() == 2 for q in (x.i_imap_seg, x.i_smtp_seg)); x.deleteLater()
 def pulsa(texto, n=0): [x for x in d.pila.currentWidget().findChildren(QPushButton) if x.text() == texto][n].click()
 d.ir("general"); si = [w for w in d.pila.currentWidget().findChildren(J.Interruptor)]; assert len(si) == 6
 alto = v.lista.visualRect(v.modelo.index(2)).height(); si[2].click(); espera(lambda: v.lista.visualRect(v.modelo.index(2)).height() < alto, "compacta"); assert M.leer_ajustes()["general"]["compacta"]
