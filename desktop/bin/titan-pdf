@@ -263,7 +263,8 @@ class PdfWindow(QMainWindow):
         self.bg, self.bar, self.card = c["bg"], c["card"], c["card"]
         self.side_bg = "#222633" if dark else "#f0f3f8"      # el del panel del Centro de control
         self.fg, self.dim, self.hover, self.line = c["text"], c["dim"], c["hover"], c["line"]
-        self.sel, self.view_bg = c["sel"], c["bg"]
+        self.sel = c["sel"]
+        self.view_bg = c["bg"] if dark else "#e3e8ef"        # que se vea dónde acaba la página
         self.setStyleSheet(
             f"QMainWindow {{ background: {self.bg}; color: {self.fg}; }}"
             f"QToolBar {{ background: {self.bar}; border: none; border-bottom: 1px solid {self.line};"

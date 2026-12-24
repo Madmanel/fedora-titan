@@ -56,8 +56,9 @@ class NotesWindow(QMainWindow):
         act("edit-undo", "Deshacer", "Ctrl+Z", self.editor.undo)
         act("edit-redo", "Rehacer", "Ctrl+Y", self.editor.redo)
         tb.addSeparator()
-        act("zoom-out", "−", "Ctrl+-", lambda: self.zoom(-1))
-        act("zoom-in", "+", "Ctrl++", lambda: self.zoom(1))
+        for a in (act("zoom-out", "Letra más pequeña", "Ctrl+-", lambda: self.zoom(-1)),
+                  act("zoom-in", "Letra más grande", "Ctrl++", lambda: self.zoom(1))):
+            tb.widgetForAction(a).setToolButtonStyle(Qt.ToolButtonIconOnly)
         tb.addSeparator()
         self.act_wrap = QAction(QIcon.fromTheme("format-justify-fill"), "Ajustar líneas", self)
         self.act_wrap.setCheckable(True)

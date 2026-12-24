@@ -1509,19 +1509,19 @@ class FilesWindow(QMainWindow):
     # ------------------------------------------------------------------ tema y estilos
     def _init_colors(self):
         d = self.dark
-        self.bg = "#1e1e22" if d else "#ffffff"
-        self.header_bg = "#1e1e22" if d else "#ffffff"
-        self.side_bg = "#26262b" if d else "#f2f2f7"
-        self.fg = "#f3f3f6" if d else "#1d1d1f"
-        self.dim = "#9b9ba5" if d else "#6e6e73"
-        self.line = "#313139" if d else "#e4e4e9"
+        self.bg = "#171922" if d else "#ffffff"
+        self.header_bg = "#171922" if d else "#ffffff"
+        self.side_bg = "#222633" if d else "#f0f3f8"      # el del panel del Centro de control
+        self.fg = "#f2f5fb" if d else "#1d1d1f"
+        self.dim = "#9aa5b8" if d else "#6d7582"
+        self.line = "#343a4a" if d else "#dce2ec"
         self.hover = "rgba(255,255,255,0.08)" if d else "rgba(0,0,0,0.05)"
         self.hover_strong = "rgba(255,255,255,0.13)" if d else "rgba(0,0,0,0.08)"
         self.sel_side = "rgba(255,255,255,0.16)" if d else "rgba(0,0,0,0.09)"
         a = self.acc
         self.sel_side_acc = f"rgba({a.red()},{a.green()},{a.blue()},{0.28 if d else 0.16})"
         self.sel_side_text = a.lighter(150).name() if d else a.darker(150).name()
-        self.entry_bg = "#2a2a31" if d else "#f2f2f7"
+        self.entry_bg = "#222633" if d else "#f3f5fa"
 
     def aplicar_modo(self, dark):
         """Cambio de claro/oscuro (o de acento) en vivo, sin reiniciar la ventana."""

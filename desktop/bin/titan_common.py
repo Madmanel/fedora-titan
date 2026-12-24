@@ -205,12 +205,13 @@ QToolBar {{
 }}
 QToolBar::separator {{ background: {c['line']}; width: 1px; margin: 6px 5px; }}
 QToolBar QToolButton {{
-    background: transparent; color: {c['text']}; border: none; border-radius: 8px; padding: 5px 8px;
+    background: transparent; color: {c['text']}; border: none; border-radius: 8px; padding: 5px 6px;
 }}
 QToolBar QToolButton:hover {{ background: {c['hover']}; }}
 QToolBar QToolButton:pressed, QToolBar QToolButton:checked {{ background: {c['sel']}; }}
 QToolBar QToolButton:disabled {{ color: {c['dim']}; }}
 QToolBar QToolButton::menu-indicator {{ image: none; }}
+QToolButton#qt_toolbar_ext_button {{ image: url("{f['abajo']}"); width: 12px; padding: 5px 3px; }}
 QStatusBar {{ background: {c['card']}; color: {c['dim']}; border-top: 1px solid {c['line']}; }}
 QStatusBar::item {{ border: none; }}
 QStatusBar QLabel {{ color: {c['dim']}; padding: 4px 10px; }}

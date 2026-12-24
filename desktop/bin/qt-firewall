@@ -562,7 +562,7 @@ class FirewallWindow(QWidget):
         lbl_zone.setObjectName("muted")
         row.addWidget(lbl_zone)
         self.zone_combo = QComboBox(top_card)
-        self.zone_combo.setMinimumWidth(200)
+        self.zone_combo.setMinimumWidth(270)
         self.zone_combo.currentIndexChanged.connect(self._on_zone_changed)
         row.addWidget(self.zone_combo)
         # La zona predeterminada ya se marca en el propio desplegable; la etiqueta aparte
