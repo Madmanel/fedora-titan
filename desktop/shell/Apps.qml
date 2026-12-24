@@ -82,29 +82,40 @@ Singleton {
         return i < 0
     }
     // Dependen de lxqt-session o de X11; aquí los sustituyen los ajustes rápidos y rc.xml
-    readonly property var hidden: ["lxqt-logout", "lxqt-leave", "lxqt-lockscreen", "lxqt-config-globalkeyshortcuts", "lxqt-config-session", "lxqt-panel", "qt-shell-test", "lxqt-config-appearance", "firewall-config", "nm-connection-editor", "org.mageia.dnfdragora", "org.mageia.dnfdragora-localinstall", "org.mageia.dnfdragora-updater"]
+    readonly property var hidden: ["lxqt-logout", "lxqt-leave", "lxqt-lockscreen", "lxqt-config-globalkeyshortcuts", "lxqt-config-session", "lxqt-panel", "qt-shell-test", "lxqt-config-appearance", "firewall-config", "nm-connection-editor", "org.mageia.dnfdragora", "org.mageia.dnfdragora-localinstall", "org.mageia.dnfdragora-updater", "xfce4-mail-reader"]
     readonly property var groups: [
         ["Internet", ["Network"]], ["Oficina", ["Office"]], ["Gráficos", ["Graphics"]],
         ["Sonido y vídeo", ["AudioVideo", "Audio", "Video"]], ["Juegos", ["Game"]],
         ["Programación", ["Development"]], ["Educación", ["Education", "Science"]],
         ["Accesorios", ["Utility"]], ["Sistema", ["System", "Settings"]]]
-    function configuredCat(app, name) {
-        var c = root.menuCats.find(x => x.name === name)
-        return !!c && c.apps.indexOf(app.id) >= 0
-    }
-    function inAnyConfiguredCat(app) {
-        return root.menuCats.some(c => c.apps.indexOf(app.id) >= 0)
+    // Categorías de menu.json. Las apps que aún no están en ninguna (recién instaladas) van a su
+    // grupo por defecto, igual que en Ajustes → Menú de aplicaciones; lo ya ordenado no se mueve.
+    readonly property var configured: {
+        var cats = root.menuCats.map(c => ({ name: c.name, apps: c.apps.slice() }))
+        var placed = {}
+        cats.forEach(c => c.apps.forEach(id => placed[id] = true))
+        all.forEach(a => {
+            if (placed[a.id]) return
+            var g = groups.find(x => inGroup(a, x))
+            var name = g ? g[0] : "Otras"
+            var c = cats.find(x => x.name === name)
+            if (!c) {
+                c = { name: name, apps: [] }
+                var i = cats.findIndex(x => x.name === "Otras")
+                cats.splice(name === "Otras" || i < 0 ? cats.length : i, 0, c)
+            }
+            c.apps.push(a.id)
+        })
+        return cats
     }
     readonly property var categories: {
         if (root.menuCats.length > 0) {
             var names = []
-            for (var i = 0; i < root.menuCats.length; ++i) {
-                var c = root.menuCats[i]
+            for (var i = 0; i < configured.length; ++i) {
+                var c = configured[i]
                 if (names.indexOf(c.name) < 0 && all.some(a => c.apps.indexOf(a.id) >= 0))
                     names.push(c.name)
             }
-            if (all.some(a => !inAnyConfiguredCat(a)) && names.indexOf("Otras") < 0)
-                names.push("Otras")
             return names
         }
         return groups.filter(g => all.some(a => inGroup(a, g))).map(g => g[0]).concat(
@@ -128,9 +139,7 @@ Singleton {
                 .sort((x, y) => x.s - y.s || x.a.name.localeCompare(y.a.name)).map(x => x.a)
         }
         if (root.menuCats.length > 0) {
-            if (category === "Otras")
-                return all.filter(a => configuredCat(a, "Otras") || !inAnyConfiguredCat(a))
-            var c = root.menuCats.find(x => x.name === category)
+            var c = configured.find(x => x.name === category)
             return c ? all.filter(a => c.apps.indexOf(a.id) >= 0) : []
         }
         if (category === "Otras") return all.filter(a => ungrouped(a))

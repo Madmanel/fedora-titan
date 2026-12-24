@@ -5,6 +5,7 @@
 #include "wayfire/scene.hpp"
 #include "wayfire/signal-provider.hpp"
 #include "wayfire/toplevel.hpp"
+#include <cmath>
 #include <memory>
 #define GLM_FORCE_RADIANS
 #include <glm/gtc/matrix_transform.hpp>
@@ -136,12 +137,34 @@ class simple_decoration_node_t : public wf::scene::node_t, public wf::pointer_in
         }
     }
 
+    /**
+     * Las ventanas flotantes se pueden agarrar también justo por fuera del marco. Es solo
+     * para el ratón: no entra en cached_region, que es lo que se dibuja.
+     */
+    bool is_in_outer_grab_area(const std::shared_ptr<wf::toplevel_view_interface_t>& view,
+        const wf::pointf_t& local) const
+    {
+        const auto& state = view->toplevel()->current();
+        if (state.fullscreen || state.tiled_edges)
+        {
+            return false;
+        }
+
+        const double margin = wf::decor::RESIZE_OUTER_MARGIN;
+        const bool in_outer = (local.x >= -margin) && (local.y >= -margin) &&
+            (local.x < size.width + margin) && (local.y < size.height + margin);
+        const bool in_window = (local.x >= 0) && (local.y >= 0) &&
+            (local.x < size.width) && (local.y < size.height);
+        return in_outer && !in_window;
+    }
+
     std::optional<wf::scene::input_node_t> find_node_at(const wf::pointf_t& at) override
     {
         if (auto view = _view.lock())
         {
             wf::pointf_t local = at - wf::pointf_t{get_offset()};
-            if (cached_region.contains_pointf(local) && view->is_mapped())
+            if ((cached_region.contains_pointf(local) || is_in_outer_grab_area(view, local)) &&
+                view->is_mapped())
             {
                 return wf::scene::input_node_t{
                     .node = this,
@@ -218,7 +241,7 @@ class simple_decoration_node_t : public wf::scene::node_t, public wf::pointer_in
     void handle_pointer_enter(wf::pointf_t point) override
     {
         point -= wf::pointf_t{get_offset()};
-        layout.handle_motion(point.x, point.y);
+        layout.handle_enter(std::floor(point.x), std::floor(point.y));
     }
 
     void handle_pointer_leave() override
@@ -229,7 +252,7 @@ class simple_decoration_node_t : public wf::scene::node_t, public wf::pointer_in
     void handle_pointer_motion(wf::pointf_t to, uint32_t) override
     {
         to -= wf::pointf_t{get_offset()};
-        handle_action(layout.handle_motion(to.x, to.y));
+        handle_action(layout.handle_motion(std::floor(to.x), std::floor(to.y)));
     }
 
     void handle_pointer_button(const wlr_pointer_button_event& ev) override
@@ -293,7 +316,7 @@ class simple_decoration_node_t : public wf::scene::node_t, public wf::pointer_in
     void handle_touch_motion(uint32_t time_ms, int finger_id, wf::pointf_t position) override
     {
         position -= wf::pointf_t{get_offset()};
-        handle_action(layout.handle_motion(position.x, position.y));
+        handle_action(layout.handle_motion(std::floor(position.x), std::floor(position.y)));
     }
 
     void resize(wf::dimensions_t dims)

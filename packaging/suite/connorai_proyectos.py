@@ -1,4 +1,4 @@
-"""Pestaña Proyectos en ConnorAi: instrucciones, memoria y archivos que comparten varias conversaciones.
+"""Proyectos en ConnorAi: instrucciones, memoria y archivos que comparten varias conversaciones.
 
 Copia proyectos.py y proyectos_ui.py a nucleo/ y los une con la ventana y el motor. Lo aplica 16_connorai.py."""
 import os
@@ -55,16 +55,12 @@ CAMBIOS = {
         s.estado = ""
 '''),
         # ---- pestaña
-        ('        for tipo, texto in (("historial", "Historial"), ("proveedores", "Proveedores"),\n',
-         '        for tipo, texto in (("proyectos", "Proyectos"), ("historial", "Historial"), '
-         '("proveedores", "Proveedores"),\n'),
-        ('        self.pestana_term, self.pestana_aj = fijas["terminal"], fijas["ajustes"]\n',
-         '        self.pestana_term, self.pestana_aj = fijas["terminal"], fijas["ajustes"]\n'
-         '        self.pestana_proy = fijas["proyectos"]\n'),
+        ('        self.barra_tabs = BarraFichas(self.colores())\n',
+         '        self.barra_tabs = BarraFichas(self.colores())\n        self.pestanas_proy, self.proyecto_abierto = [], ""\n'),
         ('''        self.pila_principal.addWidget(pagina_aj)
 ''', '''        self.pila_principal.addWidget(pagina_aj)
 
-        # ---------- Pestaña Proyectos (pantalla completa) ----------
+        # ---------- La pestaña de un proyecto (una página para todas) ----------
         self.proyectos = ProyectosPanel(self)
         pagina_proy = QWidget()
         vy = QVBoxLayout(pagina_proy)
@@ -74,13 +70,13 @@ CAMBIOS = {
 '''),
         ('''        self.pestana_term.set_activa(tipo == "terminal")
 ''', '''        self.pestana_term.set_activa(tipo == "terminal")
-        self.pestana_proy.set_activa(tipo == "proyectos")
+        self._activar_proyecto(tipo == "proyectos")
 '''),
         ('''        if tipo == "historial":
             self.pila_principal.setCurrentIndex(2)
 ''', '''        if tipo == "proyectos":
             self.pila_principal.setCurrentIndex(6)
-            self.proyectos.recargar()
+            self.proyectos.elegir(self.proyecto_abierto)
         elif tipo == "historial":
             self.pila_principal.setCurrentIndex(2)
 '''),
@@ -171,6 +167,6 @@ def aplicar(copia: str) -> None:
             a = "        self.pestana_term.set_activa(False)\n"
             if s.count(a) != 2:
                 raise SystemExit(f"connorai.py: {a!r} aparece {s.count(a)} veces y se esperaban 2; revisar")
-            s = s.replace(a, a + "        self.pestana_proy.set_activa(False)\n")
+            s = s.replace(a, a + "        self._activar_proyecto(False)\n")
         with open(p, "w", encoding="utf-8") as f:
             f.write(s)
