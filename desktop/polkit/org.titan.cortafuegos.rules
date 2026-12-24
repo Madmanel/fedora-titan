@@ -1,0 +1,7 @@
+// Ver el estado del cortafuegos no pide contraseña a quien está delante del equipo; cambiarlo, sí.
+// Es lo mismo que hace Fedora Workstation. En las demás variantes firewalld la pide hasta para mirar.
+polkit.addRule(function(action, subject) {
+    if (/^org\.fedoraproject\.FirewallD1\.((config|direct|policies)\.)?info$/.test(action.id)
+            && subject.local && subject.active)
+        return polkit.Result.YES;
+});

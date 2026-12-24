@@ -16,6 +16,7 @@ t0 = time.time(); espera(lambda: v.modelo.filas, "lista"); print(f"lista en {tim
 def clic(i, zona):
     r = v.lista.visualRect(v.modelo.index(i)); z = v.lista.itemDelegate().zonas(r)
     QTest.mouseClick(v.lista.viewport(), Qt.LeftButton, Qt.NoModifier, z[zona].center() if zona else QPoint(r.center().x(), r.bottom() - 20))
+espera(lambda: len({c.ultimo.cuenta.correo for c in v.modelo.filas}) == 2, "las dos cuentas")   # salen según llegan
 a = v.cuentas[0]; n = len(v.modelo.filas)
 e = v.modelo.filas[0].destacada; clic(0, "estrella"); assert v.modelo.filas[0].destacada != e
 clic(5, "archivo"); assert len(v.modelo.filas) == n - 1; clic(5, "papelera"); clic(1, "casilla"); clic(2, "casilla"); assert v.b_arch.isVisible()

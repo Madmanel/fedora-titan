@@ -106,6 +106,7 @@ if _sec:
 else:
     print("AVISO: sin secreto de cliente de Google: las cuentas de Google no funcionarán")
 copy_file(os.path.join(SRC, "bin", "titan_cuentas_ui.py"), f"{PY_SITE}/titan_cuentas_ui.py", 0o644)
+copy_file(os.path.join(SRC, "bin", "titan_mail_html.py"), f"{PY_SITE}/titan_mail_html.py", 0o644)
 copy_file(os.path.join(SRC, "bin", "titan_mail_ajustes.py"), f"{PY_SITE}/titan_mail_ajustes.py", 0o644)
 copy_file(os.path.join(SRC, "bin", "titan_mail_motor.py"), f"{PY_SITE}/titan_mail_motor.py", 0o644)
 copy_file(os.path.join(SRC, "bin", "titan_drive.py"), f"{PY_SITE}/titan_drive.py", 0o644)
@@ -161,6 +162,9 @@ copy_file(os.path.join(SRC, "polkit", "org.titan.instalador.rules"),
           "usr/share/polkit-1/rules.d/org.titan.instalador.rules", 0o644)
 copy_file(os.path.join(SRC, "desktop-entries", "titan-instalador.desktop"),
           "usr/share/titan/instalador/titan-instalador.desktop", 0o644)
+# Cortafuegos: mirar no pide contraseña, cambiar sí
+copy_file(os.path.join(SRC, "polkit", "org.titan.cortafuegos.rules"),
+          "usr/share/polkit-1/rules.d/org.titan.cortafuegos.rules", 0o644)
 print("apps copiadas")
 
 # 2. Parches de titan-control
