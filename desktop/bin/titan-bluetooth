@@ -212,8 +212,8 @@ class BluetoothWindow(QWidget):
         self.settings = QSettings("Titan", "Bluetooth")
         self.setWindowTitle("Bluetooth")
         self.setWindowIcon(theme_icon("bluetooth", "network-wireless"))
-        self.setMinimumSize(660, 500)
-        self.resize(760, 600)
+        self.setMinimumSize(520, 380)
+        self.resize(580, 420)
         self._snapshot = None
         self._refreshing = False
         self._busy = False
@@ -226,7 +226,7 @@ class BluetoothWindow(QWidget):
         self._apply_theme()
         seguir_modo(lambda oscuro: self._al_cambiar_modo())
         self._build_ui()
-        geo = self.settings.value("geometry")
+        geo = self.settings.value("ventana")
         if geo:
             try:
                 self.restoreGeometry(geo)
@@ -325,8 +325,8 @@ class BluetoothWindow(QWidget):
     def _build_ui(self):
         c = self.colors
         root = QVBoxLayout(self)
-        root.setContentsMargins(16, 14, 16, 12)
-        root.setSpacing(9)
+        root.setContentsMargins(12, 10, 12, 10)
+        root.setSpacing(7)
 
         header = QHBoxLayout()
         header.setContentsMargins(0, 0, 0, 0)
@@ -338,13 +338,16 @@ class BluetoothWindow(QWidget):
         self.btn_refresh = self._button("Actualizar", "", "view-refresh")
         self.btn_refresh.clicked.connect(lambda: self.refresh_async(False, manual=True))
         header.addWidget(self.btn_refresh)
+        self.btn_scan = self._button("Buscar dispositivos", "primary", "view-refresh")
+        self.btn_scan.clicked.connect(self.scan_devices)
+        header.addWidget(self.btn_scan)
         root.addLayout(header)
 
         top_card = QFrame(self)
         top_card.setObjectName("card")
         tl = QVBoxLayout(top_card)
-        tl.setContentsMargins(14, 11, 14, 11)
-        tl.setSpacing(7)
+        tl.setContentsMargins(12, 8, 12, 8)
+        tl.setSpacing(5)
         row = QHBoxLayout()
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(14)
@@ -358,12 +361,10 @@ class BluetoothWindow(QWidget):
         self.chk_pairable.toggled.connect(self._toggle_pairable)
         row.addWidget(self.chk_pairable)
         row.addStretch(1)
-        self.btn_scan = self._button("Buscar dispositivos", "primary", "view-refresh")
-        self.btn_scan.clicked.connect(self.scan_devices)
-        row.addWidget(self.btn_scan)
         tl.addLayout(row)
         self.adapter_label = QLabel("", top_card)
         self.adapter_label.setObjectName("muted")
+        self.adapter_label.setWordWrap(True)
         tl.addWidget(self.adapter_label)
         root.addWidget(top_card)
 
@@ -391,10 +392,10 @@ class BluetoothWindow(QWidget):
 
         det_card = QFrame(self)
         det_card.setObjectName("card")
-        det_card.setMinimumWidth(270)
+        det_card.setMinimumWidth(210)
         dl = QVBoxLayout(det_card)
-        dl.setContentsMargins(14, 12, 14, 12)
-        dl.setSpacing(7)
+        dl.setContentsMargins(12, 9, 12, 10)
+        dl.setSpacing(6)
         self.detail_title = QLabel("Detalles del dispositivo", det_card)
         self.detail_title.setObjectName("statusTitle")
         self.detail_title.setWordWrap(True)
@@ -811,7 +812,7 @@ class BluetoothWindow(QWidget):
 
     def closeEvent(self, event):
         try:
-            self.settings.setValue("geometry", self.saveGeometry())
+            self.settings.setValue("ventana", self.saveGeometry())
         except Exception:
             pass
         super().closeEvent(event)
