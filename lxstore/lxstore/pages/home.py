@@ -12,7 +12,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .. import icons
+from .. import icons, motor
 from ..context import AppContext
 from ..models import CATEGORIES, Category
 from ..widgets import (
@@ -139,7 +139,7 @@ class HomePage(QWidget):
         self.col_layout.addWidget(self.recent)
 
         self.fedora = Carousel(ctx, self.column)
-        self.fedora.set_title("Aplicaciones de Fedora", "Paquetes RPM de los repositorios de Fedora")
+        self.fedora.set_title(f"Aplicaciones de {motor.DISTRO}", f"Paquetes {motor.FORMATO} de los repositorios de {motor.DISTRO}")
         self.fedora.entry_activated.connect(self.entry_activated)
         self.col_layout.addWidget(self.fedora)
 
@@ -227,7 +227,7 @@ class HomePage(QWidget):
         if stats.get("fedora-flatpak"):
             parts.append(f"Fedora Flatpak: {stats['fedora-flatpak']}")
         if stats.get("dnf"):
-            parts.append(f"Fedora RPM: {stats['dnf']}")
+            parts.append(f"{motor.DISTRO} {motor.FORMATO}: {stats['dnf']}")
         self.footer_label.setText(
             f"Catálogo con {total:,} aplicaciones  ·  ".replace(",", ".") + "  ·  ".join(parts)
         )

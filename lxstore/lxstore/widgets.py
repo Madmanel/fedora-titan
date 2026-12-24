@@ -43,7 +43,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from . import icons, translations
+from . import icons, motor, translations
 from .context import AppContext
 from .images import app_pixmap
 from .models import FEATURED_TAGLINES, AppEntry, UpdateItem, format_size
@@ -836,7 +836,7 @@ class UpdateRow(QFrame):
         tone = source_tone(item.source if item.source != "flatpak-runtime" else "fedora-flatpak")
         pill = Pill("Flatpak" if item.kind == "flatpak" and item.source == "flatpak-runtime" else
                     ("Flathub" if item.source == "flathub" else
-                     ("Fedora Flatpak" if item.source == "fedora-flatpak" else "Fedora")), tone)
+                     ("Fedora Flatpak" if item.source == "fedora-flatpak" else motor.DISTRO)), tone)
         col.addLayout(row1)
 
         parts = []

@@ -19,7 +19,7 @@ from typing import Any, Callable, Optional
 
 from PySide6.QtCore import QObject, QProcess, QProcessEnvironment, QThread, QTimer, Signal
 
-from . import backends
+from . import backends, motor
 from .backends import (
     C_ENV,
     flatpak_available,
@@ -126,15 +126,16 @@ def _helper_env() -> dict:
     env = dict(C_ENV)
     env["PYTHONPATH"] = PACKAGE_ROOT + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
     env["PYTHONIOENCODING"] = "utf-8"
+    env["TITAN_IDIOMA"] = os.environ.get("LC_ALL") or os.environ.get("LANG") or ""   # C_ENV lo pisa
     return env
 
 
 def run_helper_sync(args: list[str], timeout: float = 40) -> tuple[bool, list[dict], str]:
-    """Ejecuta lxstore.dnf_helper de forma síncrona (para hilos de trabajo).
+    """Ejecuta el ayudante del motor de forma síncrona (para hilos de trabajo).
 
     Devuelve (ok, eventos, error).
     """
-    proc = backends.run_cmd([sys.executable, "-m", "lxstore.dnf_helper", *args],
+    proc = backends.run_cmd([sys.executable, "-m", motor.AYUDANTE, *args],
                             timeout=timeout, env=_helper_env())
     events: list[dict] = []
     for line in proc.stdout.splitlines():
@@ -151,9 +152,9 @@ def run_helper_sync(args: list[str], timeout: float = 40) -> tuple[bool, list[di
             error = "" if ev.get("ok") else str(ev.get("message") or "")
             break
     if proc.returncode != 0 and not error:
-        error = clean_terminal_text(proc.stderr.splitlines()[-1]) if proc.stderr.strip() else "Error del ayudante de DNF"
+        error = clean_terminal_text(proc.stderr.splitlines()[-1]) if proc.stderr.strip() else f"Error del ayudante de {motor.GESTOR}"
     if proc.returncode == 124:
-        error = "Tiempo de espera agotado al consultar los repositorios de Fedora."
+        error = f"Tiempo de espera agotado al consultar los repositorios de {motor.DISTRO}."
     ok = proc.returncode == 0 and not any(ev.get("event") == "done" and not ev.get("ok") for ev in events)
     return ok, events, error
 
@@ -218,7 +219,7 @@ class Store(QObject):
         self._refresh_after_catalog = False
 
         self.has_flatpak = flatpak_available()
-        self.has_dnf = bool(backends.shutil_which("dnf5daemon-server") or backends.shutil_which("dnf5"))
+        self.has_dnf = any(backends.shutil_which(p) for p in motor.PROGRAMAS)
         self._flatpak_has_dnf_helper = True
 
     # ------------------------------------------------------------------
@@ -614,7 +615,7 @@ class Store(QObject):
         if not dnf_error:
             self.dnf_updates = dnf_sorted
         self.updates_error = "\n".join(
-            f"{name}: {err}" for name, err in (("Flatpak", fp_error), ("Fedora", dnf_error)) if err)
+            f"{name}: {err}" for name, err in (("Flatpak", fp_error), (motor.DISTRO, dnf_error)) if err)
         self.updates_checked_at = datetime.now()
         self.updates_checking.emit(False)
         self.state_changed.emit()
@@ -708,10 +709,10 @@ class Store(QObject):
             ok, events, error = run_helper_sync(["preview-remove", *names], timeout=60)
             items = next((ev.get("items") or [] for ev in events if ev.get("event") == "result"), [])
             extra = sorted({str(i.get("name")) for i in items} - set(names) - {""})
-            return extra, ("" if ok else (error or "No se pudo consultar a Fedora."))
+            return extra, ("" if ok else (error or f"No se pudo consultar a {motor.DISTRO}."))
 
         self._spawn(work, lambda res: callback(*res),
-                    lambda msg: callback([], msg or "No se pudo consultar a Fedora."))
+                    lambda msg: callback([], msg or f"No se pudo consultar a {motor.DISTRO}."))
 
     def install_system_packages(self, names: list[str]) -> None:
         names = [n for n in names if n]
@@ -738,12 +739,12 @@ class Store(QObject):
                            cancellable=False, meta={"specs": names}))
 
     def upgrade_all_system_packages(self) -> None:
-        self._enqueue(Task("dnf-upgrade-all", "Actualizando el sistema Fedora",
-                           cancellable=False, short_name="Sistema Fedora"))
+        self._enqueue(Task("dnf-upgrade-all", f"Actualizando el sistema {motor.DISTRO}",
+                           cancellable=False, short_name=f"Sistema {motor.DISTRO}"))
 
     def refresh_system_repositories(self) -> None:
-        self._enqueue(Task("dnf-refresh", "Actualizando repositorios de Fedora",
-                           cancellable=False, short_name="Repositorios de Fedora"))
+        self._enqueue(Task("dnf-refresh", f"Actualizando repositorios de {motor.DISTRO}",
+                           cancellable=False, short_name=f"Repositorios de {motor.DISTRO}"))
 
     def undo_system_transaction(self, tx_id: int) -> None:
         self._enqueue(Task("dnf-history-undo", f"Revirtiendo transacción {tx_id}",
@@ -752,22 +753,30 @@ class Store(QObject):
 
     def system_history(self, callback: Callable[[list[dict], str], None]) -> None:
         def work():
+            if motor.ES_APT:
+                ok, events, error = run_helper_sync(["history"], timeout=25)
+                rows = next((ev.get("items") or [] for ev in events if ev.get("event") == "result"), [])
+                return rows, ("" if ok else error)
             proc = backends.run_cmd(["dnf5", "history", "list", "--json"], timeout=25, env=C_ENV)
             if proc.returncode != 0:
                 err = (proc.stderr or "").strip().splitlines()
-                return [], (err[-1] if err else "No se pudo leer el historial de dnf5.")
+                return [], (err[-1] if err else f"No se pudo leer el historial de {motor.GESTOR}.")
             try:
                 data = json.loads(proc.stdout or "[]")
             except ValueError:
-                return [], "El historial de dnf5 no devolvió datos válidos."
+                return [], f"El historial de {motor.GESTOR} no devolvió datos válidos."
             return (data if isinstance(data, list) else []), ""
 
         self._spawn(work, lambda res: callback(*res),
-                    lambda msg: callback([], msg or "No se pudo leer el historial de dnf5."))
+                    lambda msg: callback([], msg or f"No se pudo leer el historial de {motor.GESTOR}."))
 
     def system_history_info(self, tx_id: int,
                             callback: Callable[[dict, str], None]) -> None:
         def work():
+            if motor.ES_APT:
+                ok, events, error = run_helper_sync(["history-info", str(tx_id)], timeout=25)
+                rows = next((ev.get("items") or [] for ev in events if ev.get("event") == "result"), [])
+                return (rows[0] if rows else {}), ("" if ok else error)
             proc = backends.run_cmd(["dnf5", "history", "info", str(tx_id), "--json"],
                                     timeout=25, env=C_ENV)
             if proc.returncode != 0:
@@ -834,7 +843,7 @@ class Store(QObject):
             ok, events, error = run_helper_sync(["preview-remove", entry.pkgname or ""], timeout=40)
             items = next((ev.get("items") or [] for ev in events if ev.get("event") == "result"), [])
             return ([] if not ok else sorted({str(i.get("name")) for i in items} - {entry.pkgname, ""}),
-                    "" if ok else (error or "No se pudo consultar a Fedora."))
+                    "" if ok else (error or f"No se pudo consultar a {motor.DISTRO}."))
 
         self._spawn(work, lambda res: callback(*res), lambda msg: callback([], msg))
 
@@ -907,7 +916,7 @@ class Store(QObject):
             return
         if entry.source == "dnf":
             if not entry.pkgname:
-                self.toast.emit("Esta aplicación no tiene un paquete de Fedora asociado.", "error")
+                self.toast.emit(f"Esta aplicación no tiene un paquete de {motor.DISTRO} asociado.", "error")
                 return
             task = Task("dnf-install", f"Instalando {entry.name}", entry_key=entry.key, entry=entry,
                         short_name=entry.name, meta={"specs": [entry.pkgname]})
@@ -960,8 +969,8 @@ class Store(QObject):
             self._enqueue(Task("flatpak-update-all", "Actualizando Flatpak",
                                cancellable=True, short_name="Flatpak"))
         if any(u.kind == "dnf" for u in self.dnf_updates):
-            self._enqueue(Task("dnf-upgrade-all", "Actualizando el sistema Fedora",
-                               cancellable=True, short_name="Fedora"))
+            self._enqueue(Task("dnf-upgrade-all", f"Actualizando el sistema {motor.DISTRO}",
+                               cancellable=True, short_name=motor.DISTRO))
 
     def refresh_catalog(self) -> None:
         if any(t.kind == "catalog-refresh" for t in
@@ -988,7 +997,7 @@ class Store(QObject):
             return
         if task is self.current_task and task.state == "running":
             if task.meta.get("committing"):
-                self.toast.emit("Fedora ya está aplicando los cambios; hay que esperar a que termine.", "info")
+                self.toast.emit(f"{motor.DISTRO} ya está aplicando los cambios; hay que esperar a que termine.", "info")
                 return
             task.cancelled = True
             if self._proc is not None:
@@ -1139,7 +1148,7 @@ class Store(QObject):
     def _start_dnf_transaction(self, task: Task, action: str, specs: list[str]) -> None:
         env = _helper_env()
         proc = self._new_process(
-            sys.executable, ["-m", "lxstore.dnf_helper", action, *specs],
+            sys.executable, ["-m", motor.AYUDANTE, action, *specs],
             merged=False, env=env,
         )
         self._helper_events = {"done": None}
@@ -1276,10 +1285,10 @@ class Store(QObject):
         if task is not self.current_task or task.cancelled:
             return
         # Paso 2: refrescar metadatos de DNF con el ayudante
-        task.status = "Actualizando los metadatos de Fedora…"
+        task.status = f"Actualizando los metadatos de {motor.DISTRO}…"
         self.task_updated.emit(task)
         env = _helper_env()
-        proc = self._new_process(sys.executable, ["-m", "lxstore.dnf_helper", "refresh"],
+        proc = self._new_process(sys.executable, ["-m", motor.AYUDANTE, "refresh"],
                                  merged=False, env=env)
         self._helper_events = {"done": None}
         self._proc_done_cb = lambda ok, msg: self._finish_task(task, False, msg)
@@ -1386,9 +1395,9 @@ class Store(QObject):
             else:
                 self.toast.emit("Las aplicaciones Flatpak se han actualizado.", "success")
         elif kind == "dnf-upgrade-all":
-            self.toast.emit("El sistema Fedora se ha actualizado.", "success")
+            self.toast.emit(f"El sistema {motor.DISTRO} se ha actualizado.", "success")
         elif kind == "dnf-refresh":
-            self.toast.emit("Metadatos de los repositorios de Fedora actualizados.", "success")
+            self.toast.emit(f"Metadatos de los repositorios de {motor.DISTRO} actualizados.", "success")
         elif kind == "dnf-history-undo":
             self.toast.emit("La transacción se ha revertido.", "success")
         elif kind == "catalog-refresh":

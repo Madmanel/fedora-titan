@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from .. import motor
 from ..context import AppContext
 from ..models import AppEntry, normalize_search
 from ..widgets import (
@@ -31,7 +32,7 @@ class InstalledPage(QWidget):
     entry_activated = Signal(object)
     entry_action = Signal(object, str)
 
-    FILTERS = [("all", "Todas"), ("flatpak", "Flatpak"), ("dnf", "Fedora (RPM)"), ("local", "Locales")]
+    FILTERS = [("all", "Todas"), ("flatpak", "Flatpak"), ("dnf", f"{motor.DISTRO} ({motor.FORMATO})"), ("local", "Locales")]
 
     def __init__(self, ctx: AppContext, parent: Optional[QWidget] = None):
         super().__init__(parent)

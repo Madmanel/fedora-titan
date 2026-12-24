@@ -23,7 +23,7 @@ from PySide6.QtWidgets import (
 
 from titan_common import BarraPestanas
 
-from . import APP_DESKTOP_ID, APP_NAME, APP_SUMMARY, APP_VERSION, icons
+from . import APP_DESKTOP_ID, APP_NAME, APP_SUMMARY, APP_VERSION, icons, motor
 from .context import AppContext
 from .images import app_pixmap
 from .models import AppEntry, CATEGORY_BY_ID, UpdateItem
@@ -224,12 +224,12 @@ class AboutDialog(QDialog):
             ("Aplicaciones en el catálogo", f"{total:,}".replace(",", ".")),
             ("Flathub", f"{stats.get('flathub', 0):,}".replace(",", ".")),
             ("Fedora Flatpak", f"{stats.get('fedora-flatpak', 0):,}".replace(",", ".")),
-            ("Paquetes de Fedora (RPM)", f"{stats.get('dnf', 0):,}".replace(",", ".")),
+            (f"Paquetes de {motor.DISTRO} ({motor.FORMATO})", f"{stats.get('dnf', 0):,}".replace(",", ".")),
         ]
         if fp_version:
             rows.append(("Flatpak", fp_version))
         rows.append(("Interfaz", "PySide6 / Qt 6"))
-        rows.append(("Instalación de RPM", "dnf5daemon (D-Bus)"))
+        rows.append((f"Instalación de {motor.FORMATO}", motor.INSTALACION))
 
         card = QFrame(self)
         card.setObjectName("InfoCard")
@@ -613,7 +613,7 @@ class MainWindow(QMainWindow):
 
     def _confirm_remove(self, entry: AppEntry, extra: list = ()) -> tuple[bool, bool]:
         if entry.source == "dnf" and not entry.pkgname:
-            self.show_toast("Esta aplicación no pertenece a ningún paquete de Fedora; no se puede desinstalar desde la tienda.", "error")
+            self.show_toast(f"Esta aplicación no pertenece a ningún paquete de {motor.DISTRO}; no se puede desinstalar desde la tienda.", "error")
             return False, False
         box = QMessageBox(self)
         box.setWindowTitle("Desinstalar aplicación")
@@ -633,7 +633,7 @@ class MainWindow(QMainWindow):
                 shown = ", ".join(extra[:10]) + (f" y {len(extra) - 10} más" if len(extra) > 10 else "")
                 info = f"También se quitarán {len(extra)} paquetes: {shown}." if len(extra) > 1 else \
                     f"También se quitará el paquete {shown}."
-            box.setInformativeText(info + "\n\nFedora te pedirá tu contraseña para confirmarlo.")
+            box.setInformativeText(info + f"\n\n{motor.DISTRO} te pedirá tu contraseña para confirmarlo.")
         yes_btn = box.addButton("Desinstalar", QMessageBox.ButtonRole.DestructiveRole)
         no_btn = box.addButton("Cancelar", QMessageBox.ButtonRole.RejectRole)
         box.setDefaultButton(no_btn)
@@ -731,7 +731,7 @@ class MainWindow(QMainWindow):
     def closeEvent(self, event) -> None:  # noqa: N802
         store = self.store
         if store.current_task is not None and store.current_task.meta.get("committing"):
-            self.show_toast("Fedora está aplicando los cambios. Espera a que termine para cerrar.", "info")
+            self.show_toast(f"{motor.DISTRO} está aplicando los cambios. Espera a que termine para cerrar.", "info")
             event.ignore()
             return
         if store.current_task is not None or store.queue:

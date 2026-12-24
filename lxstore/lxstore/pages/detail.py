@@ -17,7 +17,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .. import icons, translations
+from .. import icons, motor, translations
 from ..backends import summarize_flatpak_permissions
 from ..context import AppContext
 from ..images import app_pixmap
@@ -436,7 +436,7 @@ class DetailPage(QWidget):
         self.source_combo.blockSignals(True)
         self.source_combo.clear()
         for member in self.members:
-            label = f"{member.source_label} ({'Flatpak' if member.is_flatpak else 'RPM'})"
+            label = f"{member.source_label} ({'Flatpak' if member.is_flatpak else motor.FORMATO})"
             self.source_combo.addItem(label)
         selected_index = 0
         for idx, member in enumerate(self.members):
@@ -717,7 +717,7 @@ class DetailPage(QWidget):
             version = (getattr(inst, "evr", "") if inst is not None else "") or entry.version or info.get("evr", "")
             download_size = entry.size_download or int(info.get("download_size") or 0)
             installed_size = (getattr(inst, "size", 0) if inst is not None else 0) or entry.size_installed or int(info.get("install_size") or 0)
-            repository = info.get("repo_id") or "fedora"
+            repository = info.get("repo_id") or motor.DISTRO.lower()
             identifier = entry.pkgname or entry.app_id
 
         rows: list[tuple[str, str, bool]] = []   # (etiqueta, valor, es_html)

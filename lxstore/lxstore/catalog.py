@@ -5,6 +5,7 @@ están en el sistema:
 
 * Flathub y Fedora Flatpak  -> /var/lib/flatpak/appstream/<remoto>/<arch>/…
 * Fedora (paquetes RPM)     -> /usr/share/swcatalog/xml/*.xml(.gz)
+* Debian (paquetes DEB)     -> /var/lib/swcatalog/yaml/*.yml(.gz)
 
 El resultado se cachea en ~/.cache/lxstore/catalog.json para que los arranques
 posteriores sean instantáneos. La caché se invalida sola cuando cambian los
@@ -19,6 +20,7 @@ import os
 import platform
 import re
 import subprocess
+import tempfile
 import time
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
@@ -26,6 +28,7 @@ from html import escape as _html_escape
 from pathlib import Path
 from typing import Callable, Iterable, Optional
 
+from . import motor
 from .models import (
     AppEntry,
     CATEGORY_BY_ID,
@@ -39,7 +42,7 @@ from .models import (
 )
 
 XML_LANG = "{http://www.w3.org/XML/1998/namespace}lang"
-CACHE_SCHEMA = 7
+CACHE_SCHEMA = 8
 
 APPSTREAM_TYPES = ("desktop", "desktop-application")
 
@@ -157,6 +160,7 @@ def _source_files() -> list[Path]:
         if xml is not None:
             files.append(xml)
     files.extend(_dnf_appstream_files())
+    files.extend(motor.catalogos_yaml())
     return files
 
 
@@ -217,7 +221,11 @@ def _pick_localized(elements: Iterable[ET.Element]) -> Optional[ET.Element]:
             spanish = el
         elif lang.startswith("es") and spanish_any is None:
             spanish_any = el
-    return spanish or spanish_any or default
+    # «or» no vale: un Element sin hijos cuenta como falso y se perdería el texto en español
+    for el in (spanish, spanish_any, default):
+        if el is not None:
+            return el
+    return None
 
 
 def _loc_text(comp: ET.Element, tag: str) -> str:
@@ -254,7 +262,7 @@ def _sanitize_description(comp: ET.Element) -> str:
                 parts.append(_html_escape(child.tail))
         return "".join(parts)
 
-    html = "".join(render(child) for child in el)
+    html = render(el)          # con sus <p> y <ul> de primer nivel: si no, se pegan los párrafos
     html = re.sub(r"<p>\s*</p>", "", html)
     return html.strip()
 
@@ -528,6 +536,12 @@ def _flatpak_remote_apps(remote: str, timeout: int = 45) -> dict[str, dict]:
 
 
 def _open_xml(path: Path) -> ET.Element:
+    if path.name.endswith((".yml", ".yml.gz")):
+        with tempfile.TemporaryDirectory(prefix="tienda-") as tmp:
+            xml = Path(tmp) / "catalogo.xml"
+            if not motor.yaml_a_xml(path, xml):
+                raise OSError(f"no se pudo leer {path}")
+            return ET.parse(xml).getroot()
     if str(path).endswith(".gz"):
         with gzip.open(path, "rb") as fh:
             return ET.parse(fh).getroot()
@@ -592,14 +606,15 @@ def build_entries(progress: Optional[Callable[[str], None]] = None) -> list[AppE
 
     # --- DNF / Fedora RPM --------------------------------------------------
     dnf_ids = seen_ids.setdefault("dnf", set())
-    for xml_path in _dnf_appstream_files():
+    for xml_path in [*_dnf_appstream_files(), *motor.catalogos_yaml()]:
         try:
             root = _open_xml(xml_path)
         except (OSError, ET.ParseError, EOFError):
             continue
         origin = (root.get("origin") or xml_path.name.split(".")[0] or "").strip()
         icon_dirs = _dnf_icon_dirs(origin)
-        report(f"Leyendo catálogo de Fedora ({xml_path.name})…")
+        archivo = "" if motor.ES_APT else f" ({xml_path.name})"   # los de apt llevan la dirección entera
+        report(f"Leyendo catálogo de {motor.DISTRO}{archivo}…")
         for comp in root.findall("component"):
             if comp.get("type") not in APPSTREAM_TYPES:
                 continue
@@ -657,21 +672,6 @@ def _desk_val(values: dict[str, str], key: str) -> str:
     return ""
 
 
-def _rpm_owner(path: str) -> Optional[str]:
-    try:
-        proc = subprocess.run(
-            ["rpm", "-qf", "--qf", "%{NAME}", path],
-            capture_output=True, text=True, timeout=10,
-            env={**os.environ, "LC_ALL": "C"},
-        )
-    except (OSError, subprocess.SubprocessError):
-        return None
-    name = (proc.stdout or "").strip()
-    if proc.returncode == 0 and name and " " not in name and "\n" not in name:
-        return name
-    return None
-
-
 def _local_desktop_entries(existing_desktop: set[str]) -> list[AppEntry]:
     files: list[tuple[Path, str]] = []
     seen_ids: set[str] = set()
@@ -721,7 +721,7 @@ def _local_desktop_entries(existing_desktop: set[str]) -> list[AppEntry]:
     owners: dict[int, Optional[str]] = {}
     if to_query:
         try:
-            owned = parallel_map(lambda item: _rpm_owner(item[1]), to_query, max_workers=8)
+            owned = parallel_map(lambda item: motor.propietario(item[1]), to_query, max_workers=8)
             for (idx, _real_path), owner in zip(to_query, owned):
                 owners[idx] = owner
         except Exception:

@@ -1,0 +1,9 @@
+#!/usr/bin/python3 -I
+"""Parte de administrador de la Tienda en Debian. Solo la lanza pkexec (org.titan.apt.policy)."""
+import sys
+
+sys.path.insert(0, "/usr/share/lxstore")
+
+from lxstore.apt_helper import main_admin  # noqa: E402
+
+sys.exit(main_admin(sys.argv))

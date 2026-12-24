@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(1, str(ROOT.parent / "desktop" / "bin"))   # titan_common
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+os.environ.setdefault("LXSTORE_MOTOR", "dnf")   # los datos de ejemplo son de Fedora
 
 from PySide6.QtGui import QColor, QFontMetrics, QPalette  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402

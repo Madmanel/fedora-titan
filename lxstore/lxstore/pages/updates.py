@@ -14,7 +14,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .. import icons
+from .. import icons, motor
 from ..context import AppContext
 from ..models import UpdateItem, format_datetime
 from ..widgets import (
@@ -82,7 +82,7 @@ class UpdatesPage(QWidget):
         title_col.setSpacing(2)
         title_col.addWidget(make_label("Actualizaciones", "h1"))
         self.subtitle = make_label(
-            "Mantén al día tus aplicaciones Flatpak y los paquetes de Fedora.", "muted", wrap=True,
+            f"Mantén al día tus aplicaciones Flatpak y los paquetes de {motor.DISTRO}.", "muted", wrap=True,
         )
         title_col.addWidget(self.subtitle)
         top.addLayout(title_col, 1)
@@ -218,7 +218,7 @@ class UpdatesPage(QWidget):
             hl.setSpacing(1)
             hl.addWidget(make_label(f"Otros paquetes del sistema ({len(others)})", "h3"))
             hl.addWidget(make_label(
-                "Paquetes de Fedora que no son aplicaciones de escritorio. Se actualizan junto con el sistema.",
+                f"Paquetes de {motor.DISTRO} que no son aplicaciones de escritorio. Se actualizan junto con el sistema.",
                 "caption", wrap=True,
             ))
             self.list_layout.addWidget(header)
@@ -287,7 +287,7 @@ class UpdatesPage(QWidget):
             text = QVBoxLayout()
             text.setSpacing(1)
             text.addWidget(make_label("Buscando actualizaciones…", "h2"))
-            text.addWidget(make_label("Consultando Flatpak y los repositorios de Fedora.", "muted"))
+            text.addWidget(make_label(f"Consultando Flatpak y los repositorios de {motor.DISTRO}.", "muted"))
             layout.addLayout(text, 1)
         elif update_task is not None:
             self._summary_task = update_task
@@ -357,7 +357,7 @@ class UpdatesPage(QWidget):
             if fp_n:
                 parts.append(f"Flatpak: {fp_n}")
             if dnf_n:
-                parts.append(f"Fedora: {dnf_n}")
+                parts.append(f"{motor.DISTRO}: {dnf_n}")
             when = format_datetime(store.updates_checked_at)
             if when:
                 parts.append(f"Última comprobación: {when}")

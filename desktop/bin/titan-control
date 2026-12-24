@@ -28,6 +28,12 @@ from PySide6.QtWidgets import (
 
 from titan_common import aplicar_estilo_dialogos, setup_icon_theme, instancia_unica, seguir_modo, estilo, vivo, Pestanas
 
+try:
+    DISTRO = platform.freedesktop_os_release().get("NAME") or "Linux"
+except OSError:
+    DISTRO = "Linux"
+ES_DEBIAN = os.path.exists("/usr/libexec/titan-apt-helper")   # el motor apt de la Tienda
+
 HOME = os.path.expanduser("~")
 LXQT_CONF = os.path.join(HOME, ".config/lxqt/lxqt.conf")
 GTK3_CONF = os.path.join(HOME, ".config/gtk-3.0/settings.ini")
@@ -1422,7 +1428,7 @@ class AppearanceWindow(QMainWindow):
             user = os.environ.get("USER") or os.getlogin()
         except Exception:
             user = os.environ.get("USER", "")
-        h2 = QLabel(f"Hola, {user} · {platform.node()} · Fedora Linux + Wayfire + Quickshell")
+        h2 = QLabel(f"Hola, {user} · {platform.node()} · {DISTRO} + Wayfire + Quickshell")
         estilo(h2, lambda: f"color: {self._dim};")
         hl.addWidget(h1)
         hl.addWidget(h2)
@@ -1457,7 +1463,8 @@ class AppearanceWindow(QMainWindow):
             ("Cuentas", "Google, Microsoft y otras cuentas de correo, calendario, contactos y archivos.", "goa-panel",
              ["cuentas", "google", "gmail", "microsoft", "outlook", "hotmail", "correo", "imap", "calendario",
               "contactos", "onedrive"], 9),
-            ("Códecs y Chrome", "Instalar los códecs de vídeo y sonido y Google Chrome.", "titan-welcome",
+            (*(("Google Chrome", "Instalar el navegador de Google.") if ES_DEBIAN else
+               ("Códecs y Chrome", "Instalar los códecs de vídeo y sonido y Google Chrome.")), "titan-welcome",
              ["codecs", "video", "sonido", "h264", "h265", "rpm fusion", "chrome", "navegador", "primeros pasos"],
              ("titan-welcome", [])),
             ("Sistema", "Información del equipo, del escritorio y versiones.", "computer",
@@ -1581,7 +1588,7 @@ class AppearanceWindow(QMainWindow):
         t = QLabel("Titan")
         f = QFont(); f.setPointSize(18)
         t.setFont(f)
-        st = QLabel("Escritorio Qt personalizado sobre Fedora Linux · Wayfire + Quickshell")
+        st = QLabel(f"Escritorio Qt personalizado sobre {DISTRO} · Wayfire + Quickshell")
         estilo(st, lambda: f"color: {self._dim};")
         col.addWidget(t); col.addWidget(st)
         hl.addLayout(col, 1)
@@ -1592,7 +1599,7 @@ class AppearanceWindow(QMainWindow):
         form.setSpacing(10)
         rows = [
             ("Equipo:", platform.node()),
-            ("Sistema:", info.get("PRETTY_NAME", "Fedora Linux")),
+            ("Sistema:", info.get("PRETTY_NAME", DISTRO)),
             ("Kernel:", platform.release()),
             ("Arquitectura:", platform.machine()),
             ("Procesador:", cpu or "Desconocido"),

@@ -15,6 +15,7 @@ import sys
 from pathlib import Path
 from typing import Optional
 
+from . import motor
 from .models import InstalledFlatpak, InstalledRpm, parse_size
 
 C_ENV = {**os.environ, "LC_ALL": "C", "LANG": "C"}
@@ -322,8 +323,26 @@ def summarize_flatpak_permissions(raw: str) -> str:
 # ---------------------------------------------------------------------------
 
 
+def _deb_installed() -> dict[str, InstalledRpm]:
+    fmt = "${db:Status-Status}\\t${Package}\\t${Version}\\t${Installed-Size}\\t${Architecture}\\n"
+    proc = run_cmd(["dpkg-query", "-W", "-f", fmt], timeout=30)
+    result: dict[str, InstalledRpm] = {}
+    for line in proc.stdout.splitlines():
+        parts = line.split("\t")
+        if len(parts) != 5 or parts[0] != "installed":
+            continue
+        _status, name, version, kib, arch = parts
+        if name in result and arch == "i386":   # manda la arquitectura principal
+            continue
+        result[name] = InstalledRpm(name=name, evr=version, size=int(kib) * 1024 if kib.isdigit() else 0,
+                                    arch=arch, summary="")
+    return result
+
+
 def rpm_installed() -> dict[str, InstalledRpm]:
-    """Paquetes RPM instalados, indexados por nombre."""
+    """Paquetes del sistema instalados (RPM o DEB), indexados por nombre."""
+    if motor.ES_APT:
+        return _deb_installed()
     # Nota: no pedimos %{SUMMARY} porque no se usa y hace la consulta más lenta.
     fmt = "%{NAME}\\t%{EPOCHNUM}\\t%{VERSION}\\t%{RELEASE}\\t%{SIZE}\\t%{ARCH}\\n"
     proc = run_cmd(["rpm", "-qa", "--qf", fmt], timeout=30)

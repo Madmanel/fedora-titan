@@ -13,6 +13,8 @@ import sys
 
 MARCA = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"),
                      "titan", "primeros-pasos")
+# Debian trae los códecs de serie: allí solo falta Chrome
+ES_DEBIAN = os.path.exists("/usr/libexec/titan-apt-helper")
 AYUDANTE = ["pkexec", "/usr/libexec/titan-welcome-helper"]
 ANCHO = 400             # herramienta pequeña: ventana compacta
 
@@ -20,6 +22,8 @@ ANCHO = 400             # herramienta pequeña: ventana compacta
 def instalado(que):
     if que == "chrome":
         return os.path.exists("/opt/google/chrome/chrome")
+    if ES_DEBIAN:
+        return True
     # Valen los que se suman al ffmpeg de Fedora y el ffmpeg completo de RPM Fusion
     try:
         return any(subprocess.run(["rpm", "-q", "--quiet", p]).returncode == 0
@@ -32,16 +36,19 @@ def en_vivo():
     """Sesión de la ISO, sin instalar."""
     try:
         with open("/proc/cmdline", encoding="utf-8") as fh:
-            return "rd.live.image" in fh.read().split()
+            return bool({"rd.live.image", "boot=live"} & set(fh.read().split()))
     except OSError:
         return False
 
 
 def administra():
-    try:
-        return grp.getgrnam("wheel").gr_gid in os.getgroups()
-    except KeyError:
-        return False
+    for grupo in ("wheel", "sudo"):         # Fedora y Debian
+        try:
+            if grp.getgrnam(grupo).gr_gid in os.getgroups():
+                return True
+        except KeyError:
+            pass
+    return False
 
 
 def apuntar():
@@ -75,6 +82,8 @@ COSAS = (
     ("codecs", "Códecs de vídeo y sonido", "Hacen falta para ver muchos vídeos", "applications-multimedia"),
     ("chrome", "Google Chrome", "De la web oficial de Google", "google-chrome"),
 )
+if ES_DEBIAN:
+    COSAS = COSAS[1:]
 
 
 # ------------------------------------------------------------------ aspecto
@@ -292,14 +301,16 @@ class Ventana(QMainWindow):
         elegir = self.fase == "elegir"
         sin_red = elegir and bool(faltan) and not self.conectado()
         self.texto.setText({
-            "elegir": "Por sus licencias no pueden venir de serie. Se instalan ahora y luego se actualizan con el sistema."
+            "elegir": ("Por su licencia no puede venir de serie. Se instala ahora y luego se actualiza con el sistema."
+                       if len(self.filas) == 1 else
+                       "Por sus licencias no pueden venir de serie. Se instalan ahora y luego se actualizan con el sistema.")
                       if faltan else "Ya está todo instalado.",
             "trabajo": "Puedes seguir usando el equipo mientras se instala.",
             "fin": "Ya está todo listo.",
             "mal": "Algo no se ha podido instalar.",
         }[self.fase])
         self.barra.setVisible(self.fase == "trabajo")
-        aviso = "Conéctate a Internet para poder instalarlos." if sin_red else self.error if self.fase == "mal" else ""
+        aviso = f"Conéctate a Internet para poder instalar{'lo' if len(self.filas) == 1 else 'los'}." if sin_red else self.error if self.fase == "mal" else ""
         self.aviso.setText(aviso)
         self.aviso.setVisible(bool(aviso))
         self.b_red.setVisible(sin_red)

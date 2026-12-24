@@ -11,6 +11,7 @@ from PySide6.QtCore import QByteArray, QObject, QRectF, Qt, QUrl, Signal
 from PySide6.QtGui import QBrush, QColor, QIcon, QPainter, QPixmap
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkReply, QNetworkRequest
 
+from . import motor
 from . import icons
 from .catalog import cache_dir
 from .models import AppEntry
@@ -208,7 +209,7 @@ class ImageLoader(QObject):
         if url in self._inflight:
             return
         request = QNetworkRequest(QUrl(url))
-        request.setHeader(QNetworkRequest.KnownHeaders.UserAgentHeader, "TiendaLXQt/1.0 (Fedora LXQt)")
+        request.setHeader(QNetworkRequest.KnownHeaders.UserAgentHeader, f"TiendaLXQt/1.0 ({motor.DISTRO} LXQt)")
         request.setAttribute(QNetworkRequest.Attribute.RedirectPolicyAttribute,
                              QNetworkRequest.RedirectPolicy.NoLessSafeRedirectPolicy)
         request.setTransferTimeout(15000)

@@ -7,6 +7,8 @@ from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from typing import Iterable, Optional
 
+from . import motor
+
 # ---------------------------------------------------------------------------
 # Fuentes / orígenes
 # ---------------------------------------------------------------------------
@@ -14,7 +16,7 @@ from typing import Iterable, Optional
 SOURCE_LABELS = {
     "flathub": "Flathub",
     "fedora-flatpak": "Fedora Flatpak",
-    "dnf": "Fedora",
+    "dnf": motor.DISTRO,
 }
 
 # Orden de preferencia cuando una misma aplicación está disponible en varias fuentes.
@@ -72,7 +74,7 @@ class AppEntry:
         """Origen con su formato: «Flathub · Flatpak», «Fedora · RPM», «Local»."""
         if self.local_only and not self.pkgname:
             return self.source_label
-        return f"{self.source_label} · {'Flatpak' if self.is_flatpak else 'RPM'}"
+        return f"{self.source_label} · {'Flatpak' if self.is_flatpak else motor.FORMATO}"
 
     @property
     def is_flatpak(self) -> bool:

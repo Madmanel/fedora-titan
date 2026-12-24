@@ -900,7 +900,12 @@ class Ventana(QMainWindow):
             return
         self.mpv.poner("pause", True)
         nombre = CODECS.get(self.codec, self.codec.upper())
-        if es_codec:
+        # Debian trae todos los códecs libres de serie: no hay nada que ofrecer
+        instalable = es_codec and not os.path.exists("/usr/libexec/titan-apt-helper")
+        if es_codec and not instalable:
+            self.falta_t.setText("No se puede ver este vídeo")
+            self.falta_d.setText(f"Está en un formato que el sistema no sabe leer ({nombre}).")
+        elif es_codec:
             self.falta_t.setText(f"Falta el códec {nombre} para ver este vídeo")
             self.falta_d.setText("Fedora no lo trae de serie por las patentes, pero se puede instalar gratis desde "
                                  "RPM Fusion, con todos los demás de una vez. Cuando acabe, cierra Vídeos y "
@@ -911,7 +916,7 @@ class Ventana(QMainWindow):
             self.falta_t.setText("No se puede abrir este vídeo")
             self.falta_d.setText("El archivo está dañado o no es un vídeo." if existe else
                                  "El archivo ya no está en esa carpeta.")
-        self.b_instalar.setVisible(es_codec)
+        self.b_instalar.setVisible(instalable)
         self.mandos.hide()
         self.aviso.hide()
         self.falta.show()

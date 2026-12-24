@@ -15,7 +15,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from . import APP_NAME, backends
+from . import APP_NAME, backends, motor
 from .context import AppContext
 from .settings import get_bool, set_bool
 from .widgets import make_button, make_label
@@ -95,7 +95,7 @@ class PreferencesDialog(QDialog):
         else:
             card_layout.addWidget(make_label("Flatpak no está instalado en el sistema.", "muted"))
         dnf_lbl = make_label(
-            "Paquetes RPM · repositorios de Fedora configurados en el sistema (dnf5)",
+            f"Paquetes {motor.FORMATO} · repositorios de {motor.DISTRO} configurados en el sistema ({motor.GESTOR})",
             "muted",
         )
         dnf_lbl.setWordWrap(True)

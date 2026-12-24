@@ -4,6 +4,7 @@
 Solo admite dos argumentos, «codecs» y «chrome»; no hay forma de pedirle otro paquete. Escribe un
 aviso JSON por línea y atiende «cancelar» por la entrada hasta que empieza a cambiar el sistema.
 Si la ventana desaparece, termina lo que tenga entre manos y sale."""
+import base64
 import fcntl
 import glob
 import json
@@ -30,6 +31,19 @@ baseurl=https://dl.google.com/linux/chrome/rpm/stable/x86_64/
 enabled=1
 gpgcheck=1
 gpgkey=https://dl.google.com/linux/linux_signing_key.pub
+"""
+# En Debian instala el mismo ayudante que la Tienda, y los códecs ya vienen con el sistema
+AYUDANTE_APT = "/usr/libexec/titan-apt-helper"
+CLAVE_CHROME = "https://dl.google.com/linux/linux_signing_key.pub"
+# Los dos archivos que usa el propio paquete de Chrome: al instalarse los sustituye, no los duplica
+LLAVERO_CHROME = "/usr/share/keyrings/google-chrome.gpg"
+FUENTE_CHROME = "/etc/apt/sources.list.d/google-chrome.sources"
+APT_CHROME = f"""Types: deb
+URIs: https://dl.google.com/linux/chrome-stable/deb/
+Suites: stable
+Components: main
+Architectures: amd64
+Signed-By: {LLAVERO_CHROME}
 """
 SENALES = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP, signal.SIGPIPE)
 SIN_RED = "No se ha podido descargar. Comprueba la conexión y vuelve a intentarlo."
@@ -226,6 +240,121 @@ class Instalador:
         return bien
 
 
+class InstaladorApt(Instalador):
+    """Debian: solo Chrome, desde el repositorio de Google."""
+
+    def esperar(self, orden, linea=None):
+        """Ejecuta una orden y devuelve su código y lo que escribe. Con «linea», se le pasa cada una
+        y se cancela por la entrada de la orden; sin ella, con una señal."""
+        self.entrada.mirar()
+        proc = subprocess.Popen(orden, env={**ENTORNO, "DEBIAN_FRONTEND": "noninteractive"}, stdin=subprocess.PIPE,
+                                stdout=subprocess.PIPE,
+                                stderr=self.registro if linea else subprocess.STDOUT,
+                                preexec_fn=lambda: [signal.signal(s, signal.SIG_DFL) for s in SENALES])
+        resto, todo, avisado = b"", b"", False
+        while True:
+            listos = select.select([proc.stdout] + ([0] if self.entrada.abierta else []), [], [])[0]
+            if 0 in listos:
+                self.entrada.leer()
+            if self.entrada.cancelado and not avisado:
+                avisado = True
+                if linea:
+                    try:
+                        proc.stdin.write(b"cancelar\n")
+                        proc.stdin.flush()
+                    except OSError:
+                        pass
+                else:
+                    proc.terminate()
+            if proc.stdout not in listos:
+                continue
+            d = os.read(proc.stdout.fileno(), 65536)
+            if not d:
+                break
+            self.registro.write(d)
+            todo += d
+            if linea:
+                *lineas, resto = (resto + d).split(b"\n")
+                for ln in lineas:
+                    linea(ln)
+        return proc.wait(), todo.decode("utf-8", "replace").lower()
+
+    def clave(self):
+        """La clave de Google, en el formato binario que pide un llavero .gpg."""
+        try:
+            with urllib.request.urlopen(CLAVE_CHROME, timeout=30) as web:
+                texto = web.read(1_000_000).decode("ascii", "replace")
+        except OSError as e:
+            self.registro.write(f"clave: {e}\n".encode())
+            raise Fallo(SIN_RED) from e
+        binario = b""
+        for bloque in re.findall(r"-----BEGIN PGP PUBLIC KEY BLOCK-----\s*?\n(.*?)-----END", texto, re.S):
+            cuerpo = [ln.strip() for ln in bloque.splitlines()]
+            cuerpo = [ln for ln in cuerpo if ln and ":" not in ln and not ln.startswith("=")]     # sin cabeceras ni CRC
+            binario += base64.b64decode("".join(cuerpo))
+        if not binario:
+            raise Fallo("La clave de Google no es válida. Vuelve a intentarlo más tarde.")
+        return binario
+
+    def repositorio(self):
+        """Añade el de Google si no está ya. Devuelve los archivos creados."""
+        for f in glob.glob("/etc/apt/sources.list.d/*") + ["/etc/apt/sources.list"]:
+            try:
+                with open(f, encoding="utf-8", errors="replace") as fh:
+                    if any("dl.google.com/linux/chrome" in ln and not ln.lstrip().startswith("#") for ln in fh):
+                        return []
+            except OSError:
+                pass
+        clave = self.clave()
+        for ruta, datos in ((LLAVERO_CHROME, clave), (FUENTE_CHROME, APT_CHROME.encode())):
+            with open(ruta, "wb") as fh:
+                fh.write(datos)
+        return [FUENTE_CHROME, LLAVERO_CHROME]
+
+    def chrome(self):
+        self.avisar("Preparando…", None, True)
+        nuevos = self.repositorio()
+        final = {}
+
+        def evento(ln):
+            try:
+                m = json.loads(ln)
+            except ValueError:
+                return
+            pct = m.get("pct", -1)
+            if m.get("event") == "progress" and pct >= 0:
+                # El ayudante reparte 70 % para descargar y 30 % para instalar
+                if pct < 70:
+                    self.avisar(f"Descargando, {pct * 100 // 70} %", pct / 100, True)
+                else:
+                    self.avisar("Instalando…", pct / 100, False)
+            elif m.get("event") == "done":
+                final.update(m)
+
+        try:
+            rc, salida = self.esperar(["apt-get", "-q", "-o", "DPkg::Lock::Timeout=30", "update"])
+            if self.entrada.cancelado:
+                raise Cancelado
+            # Si algo falla, decide la instalación: puede que solo falte un repositorio ajeno
+            mal = ""
+            if "signature" in salida or "not signed" in salida:
+                mal = self.motivo("signature")
+            elif rc or "failed to fetch" in salida:
+                mal = SIN_RED
+            self.esperar([AYUDANTE_APT, "install", "C.UTF-8", "google-chrome-stable"], evento)
+            if not final.get("ok"):
+                if self.entrada.cancelado:
+                    raise Cancelado
+                raise Fallo(mal or final.get("message") or self.motivo(""))
+            nuevos = []
+        finally:
+            for ruta in nuevos:         # sin Chrome, su repositorio sobra
+                try:
+                    os.unlink(ruta)
+                except OSError:
+                    pass
+
+
 def sin_dormir():
     """Evita que el equipo se suspenda o se apague a medias."""
     try:
@@ -238,7 +367,8 @@ def sin_dormir():
 
 
 def main():
-    cosas = [c for c in ("codecs", "chrome") if c in sys.argv[1:]]
+    apt = os.path.exists(AYUDANTE_APT)
+    cosas = [c for c in (("chrome",) if apt else ("codecs", "chrome")) if c in sys.argv[1:]]
     if os.geteuid() != 0 or not cosas or set(sys.argv[1:]) - set(cosas):
         sys.exit("Este programa lo abre «Primeros pasos» con permisos de administrador.")
     for s in SENALES:
@@ -248,7 +378,7 @@ def main():
     vela = sin_dormir()
     try:
         with open(REGISTRO, "wb", buffering=0) as registro:
-            return 0 if Instalador(cosas, Entrada(), registro).todo() else 1
+            return 0 if (InstaladorApt if apt else Instalador)(cosas, Entrada(), registro).todo() else 1
     except Cancelado:
         return 130
     finally:

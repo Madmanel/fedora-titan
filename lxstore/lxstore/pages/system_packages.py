@@ -20,7 +20,7 @@ from PySide6.QtWidgets import (
 
 from titan_common import BarraPestanas
 
-from .. import icons
+from .. import icons, motor
 from ..context import AppContext
 from ..models import format_size, normalize_search
 from ..widgets import FilterEntry, VScrollArea, make_button, make_label
@@ -100,7 +100,7 @@ class SystemPackagesPage(QWidget):
         # Cabecera
         self.col.addWidget(make_label("Paquetes del sistema", "h1"))
         subtitle = make_label(
-            "Herramienta avanzada para administrar los paquetes RPM de Fedora (dnf5): "
+            f"Herramienta avanzada para administrar los paquetes {motor.FORMATO} de {motor.DISTRO} ({motor.GESTOR}): "
             "buscar, instalar, desinstalar, actualizar y revisar el historial.",
             "muted",
         )
@@ -123,7 +123,7 @@ class SystemPackagesPage(QWidget):
         self.btn_repos = make_button(
             "Actualizar repositorios", "secondary", theme=ctx.theme, icon_name="refresh"
         )
-        self.btn_repos.setToolTip("Descarga los metadatos más recientes de los repositorios de Fedora")
+        self.btn_repos.setToolTip(f"Descarga los metadatos más recientes de los repositorios de {motor.DISTRO}")
         self.btn_repos.clicked.connect(self._refresh_repositories)
         sr.addWidget(self.btn_repos)
         sr.addStretch(1)
@@ -293,7 +293,7 @@ class SystemPackagesPage(QWidget):
             else:
                 self.info_label.setText(
                     "Escribe un nombre (o parte) y pulsa Intro o «Buscar» para consultar todos "
-                    "los paquetes de los repositorios de Fedora."
+                    f"los paquetes de los repositorios de {motor.DISTRO}."
                 )
         elif is_installed:
             self.btn_repos.setVisible(True)
@@ -352,7 +352,7 @@ class SystemPackagesPage(QWidget):
         elif query:
             self.info_label.setText(f"Mostrando {len(rows)} de {total} paquetes instalados.")
         else:
-            self.info_label.setText(f"{total} paquetes RPM instalados.")
+            self.info_label.setText(f"{total} paquetes {motor.FORMATO} instalados.")
         self._update_action_state()
 
     def _populate_updates(self) -> None:
@@ -360,17 +360,17 @@ class SystemPackagesPage(QWidget):
         store = self.ctx.store
         updates = [u for u in store.dnf_updates if u.kind == "dnf"]
         if store.checking_updates:
-            self.info_label.setText("Buscando actualizaciones de paquetes de Fedora…")
+            self.info_label.setText(f"Buscando actualizaciones de paquetes de {motor.DISTRO}…")
         elif store.updates_error:
             self.info_label.setText(f"No se pudieron comprobar las actualizaciones: {store.updates_error}")
         elif not updates:
             self.info_label.setText(
-                "No hay actualizaciones pendientes de paquetes RPM. "
+                f"No hay actualizaciones pendientes de paquetes {motor.FORMATO}. "
                 "Pulsa «Comprobar actualizaciones» para volver a consultar."
             )
         else:
             self.info_label.setText(
-                f"{len(updates)} actualizaciones de paquetes RPM disponibles."
+                f"{len(updates)} actualizaciones de paquetes {motor.FORMATO} disponibles."
             )
         for item in updates:
             data = {
@@ -401,9 +401,9 @@ class SystemPackagesPage(QWidget):
             )
             self._add_item(text, dict(row), "clock", self.ctx.theme.muted)
         if not rows:
-            self.info_label.setText("Todavía no hay transacciones en el historial de dnf5.")
+            self.info_label.setText(f"Todavía no hay transacciones en el historial de {motor.GESTOR}.")
         else:
-            self.info_label.setText(f"{len(rows)} transacciones en el historial de dnf5.")
+            self.info_label.setText(f"{len(rows)} transacciones en el historial de {motor.GESTOR}.")
         self._update_action_state()
 
     # ------------------------------------------------------------------
@@ -487,7 +487,7 @@ class SystemPackagesPage(QWidget):
             self._clear_list()
             self.info_label.setText(
                 "Escribe un nombre (o parte) y pulsa Intro o «Buscar» para consultar todos "
-                "los paquetes de los repositorios de Fedora."
+                f"los paquetes de los repositorios de {motor.DISTRO}."
             )
             return
         self._search_loading = True
@@ -674,7 +674,7 @@ class SystemPackagesPage(QWidget):
         if data.get("size"):
             lines.append(f"Descarga: {format_size(data['size'])}")
         self.detail_title.setText(name)
-        self.detail_subtitle.setText("Paquete RPM de Fedora")
+        self.detail_subtitle.setText(f"Paquete {motor.FORMATO} de {motor.DISTRO}")
         self.detail_meta.setText("\n".join(lines))
         self.detail_desc.setText("Cargando descripción…")
         pkgname = str(data.get("pkgname") or name)
@@ -713,7 +713,7 @@ class SystemPackagesPage(QWidget):
             f"Orden: {row.get('command_line') or '—'}",
         ]
         self.detail_title.setText(f"Transacción #{tx_id}")
-        self.detail_subtitle.setText("Historial de dnf5")
+        self.detail_subtitle.setText(f"Historial de {motor.GESTOR}")
         self.detail_meta.setText("\n".join(lines))
         desc_lines: list[str] = []
         if info:
@@ -765,7 +765,7 @@ class SystemPackagesPage(QWidget):
         if not self._confirm(
             title, text,
             f"Paquetes: {shown}.\nSe descargarán e instalarán con sus dependencias. "
-            "Fedora puede pedirte autorización.",
+            f"{motor.DISTRO} puede pedirte autorización.",
             "Instalar",
         ):
             return
@@ -802,7 +802,7 @@ class SystemPackagesPage(QWidget):
                 informative += (
                     f"\nTambién se quitarán {len(extra)} paquetes que dependen de ellos: {more}."
                 )
-            informative += "\nFedora puede pedirte autorización."
+            informative += f"\n{motor.DISTRO} puede pedirte autorización."
             if self._confirm("Desinstalar paquetes", text, informative, "Desinstalar", destructive=True):
                 self.ctx.store.remove_system_packages(names)
 
@@ -819,7 +819,7 @@ class SystemPackagesPage(QWidget):
                 else f"¿Actualizar {len(names)} paquetes?")
         shown = ", ".join(names[:10]) + (f" y {len(names) - 10} más" if len(names) > 10 else "")
         if not self._confirm("Actualizar paquetes", text,
-                             f"Paquetes: {shown}.\nFedora puede pedirte autorización.",
+                             f"Paquetes: {shown}.\n{motor.DISTRO} puede pedirte autorización.",
                              "Actualizar"):
             return
         self.ctx.store.upgrade_system_packages(names)
@@ -827,20 +827,20 @@ class SystemPackagesPage(QWidget):
     def _update_all(self) -> None:
         if not self._confirm(
             "Actualizar todo",
-            "¿Actualizar todos los paquetes RPM del sistema?",
+            f"¿Actualizar todos los paquetes {motor.FORMATO} del sistema?",
             "Se actualizarán todos los paquetes con actualizaciones disponibles en los "
-            "repositorios de Fedora. Fedora puede pedirte autorización.",
+            f"repositorios de {motor.DISTRO}. {motor.DISTRO} puede pedirte autorización.",
             "Actualizar todo",
         ):
             return
         self.ctx.store.upgrade_all_system_packages()
 
     def _check_updates(self) -> None:
-        self.info_label.setText("Buscando actualizaciones de paquetes de Fedora…")
+        self.info_label.setText(f"Buscando actualizaciones de paquetes de {motor.DISTRO}…")
         self.ctx.store.check_updates(silent=False)
 
     def _refresh_repositories(self) -> None:
-        self._toast("Actualizando los metadatos de los repositorios de Fedora…")
+        self._toast(f"Actualizando los metadatos de los repositorios de {motor.DISTRO}…")
         self.ctx.store.refresh_system_repositories()
 
     def _undo_selected(self) -> None:
@@ -858,7 +858,7 @@ class SystemPackagesPage(QWidget):
             f"¿Revertir la transacción #{tx_id}?",
             f"Se desharán estos cambios: {actions or '—'} ({row.get('altered_count', 0)} paquetes).\n"
             f"Orden original: {row.get('command_line') or '—'}\n"
-            "Fedora puede pedirte autorización. Esta operación también quedará en el historial.",
+            f"{motor.DISTRO} puede pedirte autorización. Esta operación también quedará en el historial.",
             "Deshacer",
             destructive=True,
         ):

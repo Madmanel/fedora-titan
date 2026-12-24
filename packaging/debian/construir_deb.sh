@@ -25,10 +25,13 @@ if [ "$(. /etc/os-release; echo "${VERSION_CODENAME:-}")" = trixie ]; then
         "$B/payload/usr/bin/titan-pdf"
 fi
 
-# «Primeros pasos» instala con dnf y RPM Fusion: hasta adaptarla, que no salga sola al entrar.
-sesion="$B/payload/usr/bin/titan-wayfire-session"
-sed -i '/titan\/primeros-pasos" \] ||$/,/titan-welcome --inicio/d' "$sesion"
-! grep -q titan-welcome "$sesion" || { echo "titan-welcome sigue en $sesion" >&2; exit 1; }
+# «Primeros pasos» en Debian solo instala Chrome: los códecs ya vienen con el sistema
+sed -i 's/Instalar los códecs de vídeo y sonido y Google Chrome/Instalar Google Chrome/;s/Instalar los códecs y Google Chrome/Instalar Google Chrome/' \
+    "$B/payload/usr/share/applications/titan-welcome.desktop" "$B/payload/usr/share/polkit-1/actions/org.titan.welcome.policy"
+
+# Motor apt de la Tienda: la parte que se ejecuta como administrador y sus permisos
+install -Dm755 "$aqui/tienda/titan-apt-helper" "$B/payload/usr/libexec/titan-apt-helper"
+install -Dm644 "$aqui/tienda/org.titan.apt.policy" "$B/payload/usr/share/polkit-1/actions/org.titan.apt.policy"
 
 arbol="$B/titan-desktop"
 [ ! -e "$arbol" ] || { echo "Ya existe $arbol: quítalo o usa otra carpeta" >&2; exit 1; }

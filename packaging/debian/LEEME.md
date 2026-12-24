@@ -14,7 +14,7 @@ Dentro de un Debian 14, con `TRABAJO` como carpeta de trabajo:
 2. `TITAN_BUILD_DIR=TRABAJO packaging/build_wayfire_plugins.sh`. Es el mismo guion que en Fedora: elige el código
    según la versión de Wayfire instalada.
 3. `desktop/src/remoto/compilar.sh TRABAJO/motores`
-4. `packaging/debian/construir_deb.sh 1.3-36 TRABAJO`
+4. `packaging/debian/construir_deb.sh 1.3-37 TRABAJO`
 5. `sudo apt install ./libwf-config1_*.deb ./libwf-utils0t64_*.deb ./wayfire_*.deb ./titan-desktop_*.deb`
 
 Todo lo demás sale de Debian 14: Quickshell 0.3.2, PySide6 6.11, FreeRDP 3.34, wlroots 0.20 y Adwaita Sans.
@@ -39,8 +39,29 @@ La 0.11 usa coordenadas con decimales y otra API, y no compila el código de la 
   volver desde la app), el modo oscuro con la app abierta, el bloqueo a los 10 minutos y el desbloqueo.
 - Sin probar: equipo real, Wi-Fi, Bluetooth, sonido, impresión, suspensión, Captura, táctil.
 
-Pendiente: lo de «Falta para una versión de verdad», al final. «Primeros pasos» va en el paquete, pero
-`construir_deb.sh` le quita el arranque automático porque instala con dnf.
+### Tienda, desinstalar y Primeros pasos
+
+Son los mismos programas que en Fedora. En la Tienda, `lxstore/lxstore/motor.py` detecta el sistema y elige el
+ayudante, `dnf_helper.py` o `apt_helper.py`, que aceptan las mismas órdenes y devuelven los mismos eventos. Los nombres
+internos «dnf» significan «paquetes del sistema» en los dos.
+
+- Lo que cambia el sistema lo hace `/usr/libexec/titan-apt-helper` como administrador (`packaging/debian/tienda/`). No
+  quita `titan-desktop`, Wayfire ni lo esencial, y al instalar no quita otros programas. Registro:
+  `/var/log/titan-tienda.log`.
+- `titan-app-remove` (Desinstalar del menú) y «Primeros pasos» usan ese mismo ayudante. Que exista es también la señal
+  que usan las demás apps para saber que están en Debian.
+- «Primeros pasos» solo ofrece Chrome: el ffmpeg de Debian ya trae H.264, H.265 y AAC. Escribe los mismos archivos de
+  repositorio que el paquete de Google, para que este los sustituya y no los duplique.
+- `LXSTORE_MOTOR=apt|dnf` fuerza un motor en las pruebas (`lxstore/tests`).
+
+Comprobado con la 1.3-37 en la máquina virtual: buscar, instalar y cancelar en la Tienda, desinstalar desde el menú, y
+«Primeros pasos» al arrancar, sin conexión, con una firma falsa, cancelando e instalando. **Chrome, solo con un
+repositorio de prueba**: desde la nube no se llega a dl.google.com.
+
+### Falta
+
+Política del Cortafuegos, kcd y scrcpy (Móvil), Adwaita Mono, instalador, ISO, paquetes de las apps que van aparte,
+repositorio apt firmado y probar en un equipo real.
 
 # Prueba sobre Debian 13 (24-12-2026)
 
@@ -81,7 +102,6 @@ En un Debian 13 con `trixie-backports`:
 
 - El Cortafuegos sale como «firewalld sin respuesta»: en Debian leer su estado pide contraseña. Trae la otra
   política (`org.fedoraproject.FirewallD1.desktop.policy.choice`); parece bastar con elegirla, sin comprobar.
-- La Tienda abre, pero solo enseña las 20 apps instaladas y las llama «Fedora RPM».
 - Vídeos avisa de que no puede impedir que se apague la pantalla.
 
 ## Medidas
@@ -89,10 +109,3 @@ En un Debian 13 con `trixie-backports`:
 RAM en reposo a los 3 minutos, 4 GB, 1920x1080, virtio con 3D, `free -m`: 447 MB (Fedora, 1.3-28: 441).
 Comprobado: arranque, sesión, menú, bloqueo y desbloqueo, modo oscuro y 20 apps abiertas. Sin probar: equipo real,
 Wi-Fi, Bluetooth, sonido, impresión, suspensión, Captura, y el uso a fondo de cada app.
-
-## Falta para una versión de verdad
-
-- Tienda (`lxstore`): `dnf_helper.py` y la parte de dnf5/rpm de `store.py` y `catalog.py`, para PackageKit o apt.
-- `titan-app-remove` (usa `rpm -qf` y `dnf remove`), las órdenes de códecs de `titan-videos` y los textos «Fedora Linux».
-- «Primeros pasos», instalador, construcción de la ISO y los paquetes de las apps que van aparte.
-- Repositorio apt firmado y actualizaciones propias de Wayfire y wlroots.

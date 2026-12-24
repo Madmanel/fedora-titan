@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from .. import motor
 from ..context import AppContext
 from ..models import AppEntry
 from ..widgets import (
@@ -42,7 +43,7 @@ class SearchPage(QWidget):
         ("all", "Todo"),
         ("installed", "Instaladas"),
         ("flatpak", "Flatpak"),
-        ("dnf", "Fedora (RPM)"),
+        ("dnf", f"{motor.DISTRO} ({motor.FORMATO})"),
     ]
 
     def __init__(self, ctx: AppContext, parent: Optional[QWidget] = None):
@@ -249,7 +250,7 @@ class SearchPage(QWidget):
             self.heading.setText("Busca aplicaciones")
             self.count_label.setText(
                 "Escribe en el cuadro de búsqueda para encontrar aplicaciones en Flathub, "
-                "Fedora Flatpak y los repositorios de Fedora."
+                f"Fedora Flatpak y los repositorios de {motor.DISTRO}."
             )
             self.filter_row.hide()
             self.empty.hide()
@@ -315,7 +316,7 @@ class SearchPage(QWidget):
         elif self._filter == "flatpak":
             msg = f"No hay aplicaciones Flatpak que coincidan con «{query}»."
         else:
-            msg = f"No hay paquetes de Fedora (RPM) que coincidan con «{query}»."
+            msg = f"No hay paquetes de {motor.DISTRO} ({motor.FORMATO}) que coincidan con «{query}»."
         self.empty.set_description(msg)
 
     def _clear_results(self) -> None:

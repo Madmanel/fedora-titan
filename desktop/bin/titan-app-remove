@@ -1,5 +1,5 @@
 #!/usr/bin/python3 -s
-"""Desinstala una aplicación del menú de Titan (local, Flatpak o RPM)."""
+"""Desinstala una aplicación del menú de Titan (local, Flatpak o paquete del sistema)."""
 import json
 import os
 import shlex
@@ -11,6 +11,14 @@ import time
 from PySide6.QtWidgets import QApplication, QMessageBox
 
 from titan_common import HOME, init_app, theme_icon
+
+sys.path.insert(0, "/usr/share/lxstore")
+try:
+    from lxstore import motor   # sabe si el sistema va con dnf o con apt
+except ImportError:
+    motor = None
+ES_APT = motor is not None and motor.ES_APT
+FORMATO = "DEB" if ES_APT else "RPM"
 
 DIRS = [
     os.path.join(HOME, ".local/share/applications"),
@@ -60,7 +68,30 @@ def run_cmd(cmd, timeout=300):
         return 1, str(e)
 
 
+def ayudante_apt(orden, pkg, timeout):
+    """Llama al motor apt de la Tienda y devuelve (correcto, paquetes, mensaje)."""
+    env = {**os.environ, "PYTHONPATH": "/usr/share/lxstore"}
+    try:
+        r = subprocess.run([sys.executable, "-m", "lxstore.apt_helper", orden, pkg],
+                           capture_output=True, text=True, timeout=timeout, env=env)
+    except Exception as e:
+        return False, [], str(e)
+    paquetes, mensaje = [], ""
+    for linea in r.stdout.splitlines():
+        try:
+            ev = json.loads(linea)
+        except ValueError:
+            continue
+        if ev.get("event") == "result":
+            paquetes = [i["name"] for i in ev.get("items") or []]
+        elif ev.get("event") == "done":
+            mensaje = ev.get("message") or ""
+    return r.returncode == 0, paquetes, mensaje or r.stderr[-600:]
+
+
 def desktop_owner(dpath, exec_path):
+    if ES_APT:
+        return motor.propietario(dpath) or (motor.propietario(exec_path) if exec_path else None)
     rc, out = run_cmd(["rpm", "-qf", dpath], timeout=10)
     if rc == 0:
         for line in out.splitlines():
@@ -143,10 +174,19 @@ def main():
         pkg = desktop_owner(dpath, exec_path)
         if pkg:
             kind = "rpm"
-            detail = f"Se desinstalará el paquete RPM «{pkg}»."
+            detail = f"Se desinstalará el paquete {FORMATO} «{pkg}»."
+            if ES_APT:
+                ok, quitados, motivo = ayudante_apt("preview-remove", pkg, 60)
+                if not ok:
+                    QMessageBox.information(None, "Desinstalar", f"No se puede desinstalar «{name}».\n\n{motivo}")
+                    return 1
+                extra = sorted(set(quitados) - {pkg})
+                if extra:
+                    detail += "\nTambién se quitarán: " + ", ".join(extra[:10]) + (
+                        f" y {len(extra) - 10} más." if len(extra) > 10 else ".")
         else:
             kind = "local"
-            detail = "No pertenece a un paquete RPM ni Flatpak; se quitará su acceso directo del menú."
+            detail = f"No pertenece a un paquete {FORMATO} ni Flatpak; se quitará su acceso directo del menú."
 
     if QMessageBox.question(None, "Desinstalar aplicación",
                             f"¿Desinstalar «{name}»?\n\n{detail}") != QMessageBox.Yes:
@@ -164,13 +204,17 @@ def main():
     elif kind == "rpm":
         pkg = desktop_owner(dpath, exec_path)
         if not pkg:
-            QMessageBox.warning(None, "Desinstalar", "No se pudo identificar el paquete RPM de la aplicación.")
+            QMessageBox.warning(None, "Desinstalar", f"No se pudo identificar el paquete {FORMATO} de la aplicación.")
             return 1
-        if shutil.which("pkexec"):
-            cmd = ["pkexec", "dnf", "remove", "-y", pkg]
+        if ES_APT:
+            ok, _quitados, out = ayudante_apt("remove", pkg, 600)
+            rc = 0 if ok else 1
         else:
-            cmd = ["sudo", "dnf", "remove", "-y", pkg]
-        rc, out = run_cmd(cmd, timeout=600)
+            if shutil.which("pkexec"):
+                cmd = ["pkexec", "dnf", "remove", "-y", pkg]
+            else:
+                cmd = ["sudo", "dnf", "remove", "-y", pkg]
+            rc, out = run_cmd(cmd, timeout=600)
         if rc != 0:
             QMessageBox.warning(None, "Desinstalar", f"No se pudo completar la desinstalación:\n\n{out[-1200:]}")
             return 1
