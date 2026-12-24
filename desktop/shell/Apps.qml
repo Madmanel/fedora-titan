@@ -137,11 +137,28 @@ Singleton {
         var g = groups.find(x => x[0] === category)
         return g ? all.filter(a => inGroup(a, g)) : all
     }
+    // Ventanas para la lista de abiertas: las secundarias (diálogos y avisos) van con su principal
+    readonly property var windows: ToplevelManager.toplevels.values.filter(t => !t.parent)
+    // La ventana y sus secundarias, de abajo arriba
+    function family(win) {
+        var out = [win], tops = ToplevelManager.toplevels.values
+        for (var i = 0; i < out.length; i++)
+            out = out.concat(tops.filter(t => t.parent === out[i] && out.indexOf(t) < 0))
+        return out
+    }
+    // Se activa la última secundaria: si espera respuesta, la principal no atiende
+    function show(win) {
+        var f = family(win)
+        f.forEach(t => { if (t.minimized) t.minimized = false })
+        f[f.length - 1].activate()
+    }
+    function minimize(win) { family(win).reverse().forEach(t => t.minimized = true) }
+
     // En Titan cada aplicación se abre una sola vez: si ya tiene ventana, se activa esa.
     function windowOf(appId) {
         if (!appId) return null
         var id = String(appId).toLowerCase().replace(/\.desktop$/, "")
-        var tops = ToplevelManager.toplevels.values
+        var tops = root.windows
         for (var i = 0; i < tops.length; i++) {
             var t = tops[i]
             var tid = String(t.appId || "").toLowerCase()
@@ -154,7 +171,7 @@ Singleton {
     }
     function activate(appId) {
         var t = windowOf(appId)
-        if (t) { t.activate(); return true }
+        if (t) { show(t); return true }
         return false
     }
     function launch(app) {
