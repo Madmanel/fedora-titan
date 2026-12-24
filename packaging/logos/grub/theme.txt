@@ -1,4 +1,4 @@
-# Menú de arranque de Linux Titan. Mismo fondo que la animación, para que no se note el paso de uno a otra.
+# Menú de arranque de ComiOS. Mismo fondo que la animación, para que no se note el paso de uno a otra.
 title-text: ""
 desktop-color: "#0f0f13"
 terminal-left: "0"

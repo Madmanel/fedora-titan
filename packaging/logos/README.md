@@ -28,11 +28,15 @@ estos archivos de `svg/` sin cambiarles el nombre y volver a construir. Todo lo 
 | `icono-placa.svg` | cuadrado | Icono del sistema de 32 px o más, Centro de control |
 | `icono-placa-16.svg` | cuadrado, dibujo más simple | Iconos de 16 a 24 px |
 | `logo-horizontal-claro.svg`, `logo-horizontal-oscuro.svg` | apaisado | Logo con letras, sobre fondo claro y oscuro |
-| `logo-vertical-claro.svg`, `logo-vertical-oscuro.svg` | dibujo arriba, letras debajo | Logo del sistema y pantallas de arranque |
+| `logo-vertical-claro.svg`, `logo-vertical-oscuro.svg` | dibujo arriba, letras debajo | Logo del sistema y menú de arranque |
 | `mono-horizontal-blanco.svg` | apaisado, en blanco | Logo de un solo color |
 | `simbolo-oscuro.svg` | solo el dibujo | Lateral del instalador de Fedora |
 | `anim/letras.svg` | apaisado | Letras de la animación de arranque |
 | `anim/anillo.svg`, `anim/saturno.svg`, `anim/titan.svg` | ver `plymouth/linux-titan.script` | Dibujo de la animación |
+
+El menú de arranque y la animación llevan el mismo logo: `construir.sh` saca el del menú de
+`logo-vertical-oscuro.svg`, y el de la animación, de `anim/`. Al cambiarlo hay que sustituir los dos y volver a
+ejecutar `construir.sh`, para que no se note el paso de uno a otra.
 
 La animación hace girar `titan` alrededor de `saturno`. Si el logo nuevo no es un planeta con su luna,
 hay que cambiar también el guion.
