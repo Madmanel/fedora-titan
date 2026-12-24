@@ -39,5 +39,14 @@ v.volver(); P = v.panel; v.redactar(cuenta=v.cuentas[0], para="Lucía Ferrer <lu
 P.hide(); v.ir("#Trabajo"); espera(lambda: len(v.modelo.filas) == 2); foto("6-etiqueta"); v.ir("recibidos"); espera(lambda: len(v.modelo.filas) > 9)
 def suelta(n, w): w.grab().save(f"{sal}/{n}-{'oscuro' if modo == 'dark' else 'claro'}.png")
 v.modelo.marcadas = {v.modelo.filas[3]}; v.botones(); QTimer.singleShot(400, lambda: (suelta("7-menu", app.activePopupWidget()), app.activePopupWidget().close())); v.menu_etiquetas(); v.modelo.marcadas = set()
-d = A.EditarEtiqueta(v, "Facturas", "#d93025"); d.show(); espera(lambda: True); suelta("8-editar", d); d.close(); d = A.Opciones(v); d.show(); espera(lambda: True); d.grab().save(f"{sal}/5-opciones-{'oscuro' if modo == 'dark' else 'claro'}.png"); d.close()
+d = A.EditarEtiqueta(v, "Facturas", "#d93025"); d.show(); espera(lambda: True); suelta("8-editar", d); d.close(); import titan_mail_ajustes as J
+from titan_cuentas_ui import DialogoAlta
+v.poner_ajuste("firmas", v.cuentas[0].correo, "Marta Soler\nTaller de muebles")
+a = M.leer_ajustes(); a["plantillas"] = [{"nombre": "Presupuesto enviado", "texto": "Te mando el presupuesto que hablamos. Si te encaja, empezamos."}, {"nombre": "Gracias", "texto": "Muchas gracias por el pedido. Te aviso cuando salga."}]
+a["reglas"] = [dict(cuenta=v.cuentas[0].correo, campo="asunto", valor="factura", accion="etiquetar", destino="Facturas", nombre="Facturas"), dict(cuenta=v.cuentas[1].correo, campo="de", valor="ofertas@tienda.example", accion="mover", destino="spam", nombre="Spam")]
+M.guardar_ajustes(a); v.recargar_ajustes(); d = J.Ajustes(v); d.show()
+for k, *_ in d.PAGINAS: d.ir(k); espera(lambda: True); suelta(f"5-ajustes-{k}", d)
+e = J.EditarRegla(d, v); e.valor.setText("factura"); e.show(); espera(lambda: True); suelta("5-regla", e); e.close(); d.close()
+d = DialogoAlta(J.colores_cuentas(v.col()), v); d.setObjectName("alta"); d.setStyleSheet("QDialog {}"); d.show(); espera(lambda: True); suelta("9-cuenta", d); d._abrir_imap(None); espera(lambda: True); suelta("9-cuenta-imap", d); d.close()
 [m.cuenta.marcar(m, "\\Seen", False) for x in (c, h) for m in x.visibles[-1:]]
+v.con_cuentas([], None); espera(lambda: True); foto("0-bienvenida")

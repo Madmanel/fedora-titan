@@ -7,6 +7,7 @@ gnome-online-accounts, y ejecutarlo como root en un contenedor: `montar.sh` arra
     ./montar.sh                                  # servidor nuevo, con mensajes de ejemplo
     ./sesion.sh python3 probar_motor.py          # da de alta las cuentas y prueba IMAP/SMTP
     ./sesion.sh python3 probar_ventana.py        # usa la ventana de verdad
+    ./sesion.sh python3 probar_ajustes.py        # ajustes, reglas, adjuntos, Cco y menús (servidor recién montado)
     ./sesion.sh bash probar_avisos.sh            # servicio de avisos
     ./sesion.sh python3 probar_google.py         # permiso OAuth2, como el de Google
     ./sesion.sh python3 capturas.py light /tmp   # capturas (light o dark)

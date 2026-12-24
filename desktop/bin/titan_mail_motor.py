@@ -39,19 +39,32 @@ AJUSTES = os.path.expanduser("~/.config/titan-mail/ajustes.json")
 SALIDA = os.path.expanduser("~/.local/share/titan-mail/salida")
 
 
+REGLAS_VISTO = os.path.expanduser("~/.local/state/titan-mail/reglas.json")
+GENERAL = {"avisos": True, "cada": 5, "conversaciones": True, "compacta": False, "vista_previa": True,
+           "leido_al_abrir": True, "tras_mover": "lista", "defecto": "", "deshacer": 8}
+# Lo que puede mirar una regla: clave -> (texto, criterio de búsqueda IMAP)
+CAMPOS = {"de": ("El remitente", "FROM"), "para": ("El destinatario", "TO"), "asunto": ("El asunto", "SUBJECT")}
+
+
 class ErrorCorreo(Exception):
     pass
 
 
 def leer_ajustes():
-    """{"firmas": {correo: texto}, "reglas": [{"cuenta", "de", "carpeta"}], "etiquetas": {nombre: color}}"""
+    """firmas {correo: texto}, etiquetas {nombre: color}, plantillas [{nombre, texto}], general (GENERAL),
+    cuentas {correo: {nombre, avisos, color}} y reglas [{cuenta, campo, valor, accion, destino, nombre}]"""
     try:
         with open(AJUSTES, encoding="utf-8") as f:
             a = json.load(f)
     except (OSError, ValueError):
         a = {}
-    return {"firmas": a.get("firmas") or {}, "reglas": a.get("reglas") or [],
-            "etiquetas": a.get("etiquetas") or {}}
+    # las primeras reglas solo sabían mover por remitente
+    reglas = [g if "campo" in g else {"cuenta": g.get("cuenta"), "campo": "de", "valor": g.get("de", ""), "accion": "mover",
+                                      "destino": g.get("carpeta", ""), "nombre": g.get("nombre", "")}
+              for g in a.get("reglas") or []]
+    return {"firmas": a.get("firmas") or {}, "reglas": reglas, "etiquetas": a.get("etiquetas") or {},
+            "plantillas": a.get("plantillas") or [], "cuentas": a.get("cuentas") or {},
+            "general": {**GENERAL, **(a.get("general") or {})}}
 
 
 def _escribir(ruta, datos):
@@ -299,6 +312,10 @@ class Cuenta:
 
     def etiquetar(self, ms, nombre, si):
         """Pone o quita una etiqueta a varios mensajes de esta cuenta."""
+        for carpeta in dict.fromkeys(m.carpeta for m in ms):
+            self._poner_etiqueta(carpeta, ",".join(m.uid for m in ms if m.carpeta == carpeta), nombre, si)
+
+    def _poner_etiqueta(self, carpeta, uids, nombre, si):
         self.conectar()
         if self.gmail:
             if si and nombre not in self.etiquetas:
@@ -306,14 +323,12 @@ class Cuenta:
             orden, valor = "X-GM-LABELS", f'("{_a_utf7(nombre)}")'
         else:
             orden, valor = "FLAGS", f"({_a_marca(nombre)})"
-        for carpeta in dict.fromkeys(m.carpeta for m in ms):
-            con = self._abrir(carpeta)
-            if si and not self.gmail and not self.admite:
-                raise ErrorCorreo(f"El servidor de {self.correo} no admite etiquetas")
-            uids = ",".join(m.uid for m in ms if m.carpeta == carpeta)
-            r, d = con.uid("STORE", uids, ("+" if si else "-") + orden, valor)
-            if r != "OK":
-                raise ErrorCorreo(f"No se pudo etiquetar: {d[0].decode(errors='replace')}")
+        con = self._abrir(carpeta)
+        if si and not self.gmail and not self.admite:
+            raise ErrorCorreo(f"El servidor de {self.correo} no admite etiquetas")
+        r, d = con.uid("STORE", uids, ("+" if si else "-") + orden, valor)
+        if r != "OK":
+            raise ErrorCorreo(f"No se pudo etiquetar: {d[0].decode(errors='replace')}")
         if si:
             self.etiquetas |= {nombre}
 
@@ -355,20 +370,52 @@ class Cuenta:
             con.expunge()
 
     def aplicar_reglas(self):
-        """Mueve a su carpeta lo recibido de los remitentes con regla. Devuelve cuántos ha movido."""
-        n = 0
-        for g in leer_ajustes()["reglas"]:
-            if g.get("cuenta") != self.correo or not re.fullmatch(r"[^\s\"\\]+@[^\s\"\\]+", g.get("de", "")):
-                continue
+        """Aplica las reglas de esta cuenta a la bandeja de entrada. Devuelve a cuántos mensajes ha afectado."""
+        reglas = [g for g in leer_ajustes()["reglas"] if g.get("cuenta") == self.correo and g.get("campo") in CAMPOS
+                  and g.get("valor", "").strip()]
+        if not reglas:
+            return 0
+        n, con = 0, self._abrir("recibidos")
+        try:
+            with open(REGLAS_VISTO, encoding="utf-8") as f:
+                visto = json.load(f)
+        except (OSError, ValueError):
+            visto = {}
+        # Las que marcan solo miran cada mensaje una vez: si luego se cambia a mano, se respeta. Y van antes de mover
+        ultimo = max([0] + [int(x) for x in (con.uid("SEARCH", "UID", "*")[1][0] or b"").split()])
+        antes = json.dumps(visto)
+        for g in sorted(reglas, key=lambda g: g["accion"] == "mover"):
+            clave = "|".join((self.correo, g["campo"], g["valor"], g["accion"], g["destino"]))
+            validez, desde = visto.get(clave) or (self.validez_abierta, 0)
+            if g["accion"] == "mover" or validez != self.validez_abierta:
+                desde = 0
             con = self._abrir("recibidos")
-            real = self._real(g["carpeta"])
-            uids = (con.uid("SEARCH", "UNDELETED", "FROM", f'"{g["de"]}"')[1][0] or b"").split()
-            if uids and real and "MOVE" in self.puede:
-                r, d = con.uid("MOVE", b",".join(uids).decode(), f'"{real}"')
-                if r != "OK":
-                    raise ErrorCorreo(f"Regla de {g['de']}: {d[0].decode(errors='replace')}")
+            con.literal = g["valor"].encode()
+            r, d = con.uid("SEARCH", "CHARSET", "UTF-8", "UNDELETED", "UID", f"{desde + 1}:*", CAMPOS[g["campo"]][1])
+            uids = [u for u in (d[0] or b"").decode().split() if int(u) > desde] if r == "OK" else []
+            if uids:
+                self._aplicar(g, uids)
                 n += len(uids)
+            if g["accion"] != "mover" and r == "OK":
+                visto[clave] = [self.validez_abierta, max(ultimo, desde)]
+        if json.dumps(visto) != antes:
+            _escribir(REGLAS_VISTO, json.dumps(visto).encode())
         return n
+
+    def _aplicar(self, g, uids):
+        con, juntos = self.con, ",".join(uids)
+        if g["accion"] == "etiquetar":
+            self._poner_etiqueta("recibidos", juntos, g["destino"], True)
+            return
+        if g["accion"] == "mover":
+            real = self._real(g["destino"])
+            if not real or "MOVE" not in self.puede:
+                return
+            r, d = con.uid("MOVE", juntos, f'"{real}"')
+        else:
+            r, d = con.uid("STORE", juntos, "+FLAGS", "(\\Seen)" if g["accion"] == "leido" else "(\\Flagged)")
+        if r != "OK":
+            raise ErrorCorreo(f"Regla de «{g['valor']}»: {d[0].decode(errors='replace')}")
 
     def _abrir(self, carpeta):
         con = self.conectar()
@@ -380,6 +427,7 @@ class Cuenta:
             if r != "OK":
                 raise ErrorCorreo(f"No se pudo abrir {_utf7(real)}")
             self.abierta = real
+            self.validez_abierta = (con.response("UIDVALIDITY")[1][0] or b"").decode()
             self.admite = b"\\*" in b" ".join(x or b"" for x in con.response("PERMANENTFLAGS")[1])
         return con
 
@@ -523,11 +571,12 @@ class Cuenta:
             raise ErrorCorreo(str(d))
 
     # --- envío y borradores ---
-    def componer(self, para, asunto, texto, responde=None, cc="", adjuntos=(), con_formato=None):
+    def componer(self, para, asunto, texto, responde=None, cc="", adjuntos=(), con_formato=None, cco=""):
         """adjuntos: rutas de archivo o parejas (nombre, datos)."""
         msg = EmailMessage()
-        msg["From"] = formataddr((self.nombre, self.correo))
-        for campo, valor in (("To", para), ("Cc", cc), ("Subject", asunto)):
+        msg["From"] = formataddr((leer_ajustes()["cuentas"].get(self.correo, {}).get("nombre") or self.nombre,
+                                  self.correo))
+        for campo, valor in (("To", para), ("Cc", cc), ("Bcc", cco), ("Subject", asunto)):
             if valor.strip():
                 msg[campo] = " ".join(valor.split())
         msg["Date"] = format_datetime(datetime.datetime.now().astimezone())
@@ -635,4 +684,5 @@ class Contenido:
         self.adjuntos = [(a.get_filename() or "adjunto", a.get_payload(decode=True) or b"")
                          for a in e.iter_attachments()]
         self.cc = getaddresses([str(e.get("Cc", ""))]) if e.get("Cc") else []
+        self.cco = getaddresses([str(e.get("Bcc", ""))]) if e.get("Bcc") else []
         self.remotas = bool(self.html and re.search(r"(?i)<img[^>]+src=[\"']?https?:", self.html))
