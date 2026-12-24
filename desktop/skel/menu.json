@@ -4,6 +4,7 @@
     {
       "name": "Internet",
       "apps": [
+        "org.mozilla.firefox",
         "google-chrome",
         "titan-mail",
         "qt-net",
@@ -33,7 +34,7 @@
       "apps": [
         "titan-screenshot",
         "visorstl",
-        "visor-imagenes"
+        "titan-images"
       ]
     },
     {
@@ -43,7 +44,8 @@
         "radio",
         "podcast",
         "tube",
-        "medianas"
+        "titan-videos",
+        "medianas-cliente"
       ]
     },
     {

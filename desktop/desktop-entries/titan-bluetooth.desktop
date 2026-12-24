@@ -7,6 +7,7 @@ Name[es]=Bluetooth
 GenericName=Gestión de Bluetooth
 Comment=Empareja, conecta y administra dispositivos Bluetooth
 Exec=/home/manel/.local/share/qt-desktop/bin/titan-bluetooth
+NoDisplay=true
 Icon=bluetooth
 Terminal=false
 Categories=System;Network;Settings;

@@ -3,6 +3,7 @@ Type=Application
 Name=Cortafuegos
 Comment=Configuración básica de firewalld
 Exec=/usr/bin/qt-firewall
+NoDisplay=true
 Icon=qt-firewall
 Terminal=false
 Categories=System;Security;

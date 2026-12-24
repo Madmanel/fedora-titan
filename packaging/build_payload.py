@@ -84,7 +84,7 @@ ensure_dir(P)
 # 1. Aplicaciones Python y Qt -> /usr/bin
 for name in ("titan-archive", "titan-calculator", "titan-control", "titan-files",
              "titan-monitor", "titan-notes", "titan-partitions", "titan-pdf",
-             "titan-screenshot", "titan-terminal", "titan-volume", "titan-bluetooth", "titan-videos",
+             "titan-screenshot", "titan-images", "titan-terminal", "titan-volume", "titan-bluetooth", "titan-videos",
              "titan-mail", "titan-mail-check", "titan-app-remove", "titan-polkit-agent", "titan-gtk-theme", "qt-firewall", "qt-net-tray", "qt-webapp"):
     copy_file(os.path.join(SRC, "bin", name), f"usr/bin/{name}", 0o755)
 copy_file(os.path.join(SRC, "bin", "titan_common.py"), f"{PY_SITE}/titan_common.py", 0o644)
@@ -222,8 +222,7 @@ print("plugins wayfire copiados")
 
 # 6. Iconos y entradas .desktop
 for f in os.listdir(ICONS):
-    if f.endswith(".svg") and (f.startswith("titan-") or f.startswith("qt-") or f == "lxstore.svg") \
-            and f != "titan-images.svg":   # el visor de imágenes es visor-imagenes (suite)
+    if f.endswith(".svg") and (f.startswith("titan-") or f.startswith("qt-") or f == "lxstore.svg"):
         copy_file(os.path.join(ICONS, f), f"usr/share/icons/hicolor/scalable/apps/{f}", 0o644)
 
 EXECS = {
@@ -232,6 +231,7 @@ EXECS = {
     "titan-calculator.desktop": "/usr/bin/titan-calculator",
     "titan-control.desktop": "/usr/bin/titan-control",
     "titan-files.desktop": "/usr/bin/titan-files %U",
+    "titan-images.desktop": "/usr/bin/titan-images %U",
     "titan-mail.desktop": "/usr/bin/titan-mail %u",
     "titan-monitor.desktop": "/usr/bin/titan-monitor %U",
     "titan-notes.desktop": "/usr/bin/titan-notes %F",
@@ -251,6 +251,8 @@ for fn, execline in EXECS.items():
     s = read(src)
     s = re.sub(r"^Exec=.*$", "Exec=" + execline, s, flags=re.M)
     write(f"usr/share/applications/{fn}", s)
+# Aplicación predeterminada de cada tipo de archivo, solo en la sesión Titan
+copy_file(os.path.join(APPS, "titan-mimeapps.list"), "usr/share/applications/titan-mimeapps.list", 0o644)
 print("iconos y .desktop copiados")
 
 # 7. Tema SDDM de Titan y configuración (mismo fondo que el escritorio)
@@ -307,7 +309,7 @@ for name in sorted(os.listdir(SKEL_SRC)):
     write(f"{SKEL}/{name}", read(os.path.join(SKEL_SRC, name)))
 if not os.path.isfile(d(f"{SKEL}/pinned.json")):
     write(f"{SKEL}/pinned.json", json.dumps({"pinned": [
-        "titan-files", "titan-terminal", "visor-imagenes", "titan-notes",
+        "titan-files", "titan-terminal", "titan-images", "titan-notes",
         "titan-calculator", "titan-store", "titan-control",
     ]}, indent=2) + "\n")
 # Plantilla de wayfire.ini (copia de desktop/skel/wayfire.ini)

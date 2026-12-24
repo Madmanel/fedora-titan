@@ -950,9 +950,9 @@ def read_locale():
 
 def read_printers():
     info = {"cups": False, "printers": [], "default": "", "error": ""}
-    rc, out, _ = _run(["systemctl", "is-active", "cups"], timeout=6)
-    info["cups"] = out.strip() == "active"
+    # CUPS arranca solo cuando alguien pregunta: primero lpstat (lo despierta) y luego su estado
     rc, out, err = _run(["lpstat", "-p", "-d"], timeout=8)
+    info["cups"] = _run(["systemctl", "is-active", "cups"], timeout=6)[1].strip() == "active"
     combined = (out + " " + err).lower()
     if rc != 0 and "no destinations added" not in combined:
         info["error"] = err or out or "No se pudo consultar CUPS."
@@ -1449,6 +1449,11 @@ class AppearanceWindow(QMainWindow):
              ["impresora", "impresoras", "cups", "imprimir"], 7),
             ("Bluetooth", "Activar Bluetooth, visibilidad y dispositivos emparejados.", "bluetooth",
              ["bluetooth", "dispositivos", "emparejar", "auriculares"], 8),
+            # Red y Cortafuegos no salen en el menú: se abren desde aquí en su propia ventana
+            ("Red", "Wi-Fi, cable y VPN.", "qt-net",
+             ["red", "wifi", "wi-fi", "internet", "vpn", "conexion", "ethernet"], ("qt-net-tray", ["--window"])),
+            ("Cortafuegos", "Protección de red y programas permitidos.", "qt-firewall",
+             ["cortafuegos", "firewall", "seguridad", "puertos"], ("qt-firewall", [])),
             ("Cuentas", "Google, Microsoft y otras cuentas de correo, calendario, contactos y archivos.", "goa-panel",
              ["cuentas", "google", "gmail", "microsoft", "outlook", "hotmail", "correo", "imap", "calendario",
               "contactos", "onedrive"], 9),
@@ -1457,7 +1462,9 @@ class AppearanceWindow(QMainWindow):
         ]
         self._grid_settings = grid
         for i, (name, desc, icon, keys, page) in enumerate(modules):
-            card = self._card(name, desc, icon, keys, lambda idx=page: self.go_page(idx))
+            accion = (lambda idx=page: self.go_page(idx)) if isinstance(page, int) \
+                else (lambda orden=page: self._launch(*orden))
+            card = self._card(name, desc, icon, keys, accion)
             grid.addWidget(card, i // 2, i % 2)
         lay.addLayout(grid)
         self._home_settings_count = len(self._searchables)
