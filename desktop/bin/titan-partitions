@@ -228,20 +228,13 @@ def hoja(c):
     return f"""
 QMainWindow, QDialog {{ background: {c['bg']}; }}
 QWidget {{ color: {c['fg']}; }}
-QFrame#lateral {{ background: {c['panel']}; border: none; border-right: 1px solid {c['line']}; }}
 QLabel {{ background: transparent; }}
 QLabel#titulo {{ font-size: 17pt; font-weight: 600; }}
-QLabel#pagina {{ font-size: 20pt; font-weight: 600; }}
-QLabel#grupo {{ color: {c['dim']}; font-size: 9pt; font-weight: 600; }}
 QLabel#seccion {{ font-weight: 600; }}
 QLabel#dim {{ color: {c['dim']}; }}
 QLabel#aviso {{ background: {c['peligro_bg']}; color: {c['peligro']}; border-radius: 8px; padding: 9px 12px; }}
 QFrame#tarjeta {{ background: {c['card']}; border: 1px solid {c['line']}; border-radius: 12px; }}
-QFrame#disco {{ background: transparent; border: none; border-radius: 9px; }}
-QFrame#disco:hover {{ background: {c['hover']}; }}
-QFrame#disco[elegido="true"] {{ background: {c['suave']}; }}
-QFrame#disco[elegido="true"] QLabel {{ color: {c['suave_fg']}; }}
-QToolButton#accion {{ background: transparent; border: none; border-radius: 8px; padding: 6px 9px; }}
+QToolButton#accion {{ background: transparent; border: none; border-radius: 8px; padding: 4px 7px; }}
 QToolButton#accion:hover {{ background: {c['hover']}; }}
 QToolButton#accion:pressed {{ background: {c['suave']}; }}
 QToolButton#accion:disabled {{ color: {c['dim']}; }}
@@ -253,12 +246,12 @@ QPushButton#primario {{ background: {c['acento']}; color: {c['sobre']}; border: 
 QPushButton#primario:hover {{ background: {c['acento2']}; }}
 QPushButton#primario:disabled {{ background: {c['panel']}; color: {c['dim']}; border-color: {c['line']}; }}
 QTreeWidget {{ background: transparent; border: none; outline: none; }}
-QTreeWidget::item {{ height: 34px; border: none; }}
+QTreeWidget::item {{ height: 26px; border: none; }}
 QTreeWidget::item:hover:!selected {{ background: {c['hover']}; }}
 QTreeWidget::item:selected {{ background: {c['suave']}; color: {c['suave_fg']}; }}
 QHeaderView {{ background: transparent; border: none; }}
 QHeaderView::section {{ background: transparent; color: {c['dim']}; border: none;
-  border-bottom: 1px solid {c['line']}; padding: 5px 6px; }}
+  border-bottom: 1px solid {c['line']}; padding: 3px 6px; }}
 QLineEdit, QComboBox, QSpinBox {{ background: {c['campo']}; border: 1px solid {c['line']}; border-radius: 8px;
   padding: 5px 10px; min-height: 22px; selection-background-color: {c['acento']}; selection-color: {c['sobre']}; }}
 QLineEdit:focus, QComboBox:focus, QSpinBox:focus {{ border: 1px solid {c['acento']}; }}
@@ -328,7 +321,7 @@ class BarraDisco(QWidget):
 
     def __init__(self):
         super().__init__()
-        self.setFixedHeight(92)
+        self.setFixedHeight(56)
         self.setMouseTracking(True)
         self.disco, self.sel = None, ""
 
@@ -362,17 +355,17 @@ class BarraDisco(QWidget):
         c = colores()
         for t, r in self.rects():
             pintar_trozo(p, r, t.fs, (t.usado or 0) / t.tamano, t.id == self.sel)
-            if r.width() < 74:
+            if r.width() < 58:
                 continue
-            q = r.adjusted(12, 0, -8, 0)
+            q = r.adjusted(10, 0, -6, 0)
             f = QFont(self.font())
             f.setWeight(QFont.DemiBold)
             p.setFont(f)
             p.setPen(QColor(c["dim"] if t.fs is None else c["fg"]))
-            p.drawText(QRectF(q.left(), 24, q.width(), 22), Qt.AlignLeft | Qt.AlignVCenter,
+            p.drawText(QRectF(q.left(), 8, q.width(), 20), Qt.AlignLeft | Qt.AlignVCenter,
                        p.fontMetrics().elidedText(t.nombre, Qt.ElideRight, int(q.width())))
             p.setFont(self.font())
-            p.drawText(QRectF(q.left(), 46, q.width(), 22), Qt.AlignLeft | Qt.AlignVCenter,
+            p.drawText(QRectF(q.left(), 28, q.width(), 20), Qt.AlignLeft | Qt.AlignVCenter,
                        p.fontMetrics().elidedText(tam(t.tamano), Qt.ElideRight, int(q.width())))
 
     def mousePressEvent(self, e):
@@ -780,44 +773,12 @@ def punto(fs):
 
 # ------------------------------------------------------------------ ventana
 
-class FilaDisco(QFrame):
-    pulsado = Signal(str)
-
-    def __init__(self, d):
-        super().__init__()
-        self.setObjectName("disco")
-        self.ruta = d.ruta
-        lay = QHBoxLayout(self)
-        lay.setContentsMargins(8, 7, 8, 7)
-        lay.setSpacing(10)
-        self.ic, self.icono = QLabel(), "drive-removable-media" if d.externo else "drive-harddisk"
-        lay.addWidget(self.ic)
-        col = QVBoxLayout()
-        col.setSpacing(0)
-        n = etiqueta(d.nombre)
-        n.setText(n.fontMetrics().elidedText(d.nombre, Qt.ElideRight, 158))
-        self.setToolTip(d.nombre)
-        col.addWidget(n)
-        col.addWidget(etiqueta(f"{tam(d.tamano)} · {d.dev}", "dim"))
-        lay.addLayout(col, 1)
-
-    def marcar(self, si):
-        self.ic.setPixmap(theme_icon(self.icono, "drive-harddisk").pixmap(32, 32))   # sigue al modo
-        self.setProperty("elegido", "true" if si else "false")
-        for w in [self] + self.findChildren(QLabel):
-            w.style().unpolish(w)
-            w.style().polish(w)
-
-    def mousePressEvent(self, _):
-        self.pulsado.emit(self.ruta)
-
-
 class Ventana(QMainWindow):
     def __init__(self):
         super().__init__()
         self.setWindowTitle("Particiones")
-        self.resize(1060, 720)
-        self.setMinimumSize(900, 600)
+        self.resize(700, 490)
+        self.setMinimumSize(660, 400)
         self.reales, self.cola, self.sel, self.ruta = [], [], None, ""
         self.cuenta, self.copiada, self.medidas = 0, None, {}
         self.ocupado = False                  # hay una orden en marcha
@@ -825,34 +786,21 @@ class Ventana(QMainWindow):
 
         c = QWidget()
         self.setCentralWidget(c)
-        raiz = QHBoxLayout(c)
-        raiz.setContentsMargins(0, 0, 0, 0)
-        raiz.setSpacing(0)
-        lat = QFrame()
-        lat.setObjectName("lateral")
-        lat.setFixedWidth(250)
-        ll = QVBoxLayout(lat)
-        ll.setContentsMargins(14, 18, 14, 14)
-        ll.setSpacing(4)
-        t = etiqueta("Discos", "titulo")
-        t.setContentsMargins(6, 0, 0, 6)
-        ll.addWidget(t)
-        self.filas = []
-        self.lista = QVBoxLayout()
-        self.lista.setSpacing(4)
-        ll.addLayout(self.lista)
-        ll.addStretch(1)
-        raiz.addWidget(lat)
-
-        der = QVBoxLayout()
-        der.setContentsMargins(28, 20, 28, 16)
-        der.setSpacing(12)
-        cab = QVBoxLayout()
-        cab.setSpacing(2)
-        self.tit, self.sub = etiqueta("", "pagina"), etiqueta("", "dim")
-        cab.addWidget(self.tit)
-        cab.addWidget(self.sub)
+        der = QVBoxLayout(c)
+        der.setContentsMargins(14, 12, 14, 12)
+        der.setSpacing(8)
+        cab = QHBoxLayout()
+        cab.setSpacing(12)
+        self.discos, self.sub, self.motivo = QComboBox(), etiqueta("", "dim"), etiqueta("", "dim")
+        self.discos.setIconSize(QSize(20, 20))
+        self.discos.setSizeAdjustPolicy(QComboBox.AdjustToContents)
+        self.discos.setAccessibleName("Disco")
+        self.discos.activated.connect(lambda i: self.elegir_disco(self.discos.itemData(i)))
+        self.motivo.setWordWrap(True)
+        cab.addWidget(self.discos)
+        cab.addWidget(self.sub, 1)
         der.addLayout(cab)
+        der.addWidget(self.motivo)
         self.barra = BarraDisco()
         self.barra.elegido.connect(self.elegir)
         self.barra.abrir.connect(self.doble)
@@ -904,7 +852,7 @@ class Ventana(QMainWindow):
         tar = QFrame()
         tar.setObjectName("tarjeta")
         tl = QVBoxLayout(tar)
-        tl.setContentsMargins(8, 6, 8, 8)
+        tl.setContentsMargins(6, 4, 6, 6)
         self.tabla = QTreeWidget()
         self.tabla.setRootIsDecorated(False)
         self.tabla.setHeaderLabels(["Partición", "Sistema", "Montada en", "Ocupado", "Tamaño"])
@@ -915,7 +863,7 @@ class Ventana(QMainWindow):
         h = self.tabla.header()
         h.setStretchLastSection(False)
         h.setSectionResizeMode(0, QHeaderView.Stretch)
-        for i, w in ((1, 120), (2, 130), (3, 110), (4, 110)):
+        for i, w in ((1, 90), (2, 130), (3, 80), (4, 80)):
             h.setSectionResizeMode(i, QHeaderView.Fixed)
             self.tabla.setColumnWidth(i, w)
         for i in (3, 4):
@@ -933,7 +881,7 @@ class Ventana(QMainWindow):
         self.pend = QFrame()
         self.pend.setObjectName("tarjeta")
         self.pend_l = QVBoxLayout(self.pend)
-        self.pend_l.setContentsMargins(14, 6, 8, 6)
+        self.pend_l.setContentsMargins(12, 3, 8, 3)
         self.pend_l.setSpacing(0)
         der.addWidget(self.pend)
 
@@ -947,7 +895,6 @@ class Ventana(QMainWindow):
         pie.addWidget(self.b_desh)
         pie.addWidget(self.b_apl)
         der.addLayout(pie)
-        raiz.addLayout(der, 1)
         self.leer()
         self.tema()
         seguir_modo(lambda oscuro: self.tema())
@@ -969,23 +916,7 @@ class Ventana(QMainWindow):
                 m = self.medidas.get(p.ruta)
                 if m and not p.montaje:
                     p.usado, p.minimo = m["usado"], m["minimo"]
-        while self.lista.count():
-            w = self.lista.takeAt(0).widget()
-            w.hide()
-            w.deleteLater()
-        self.filas = []
-        for ext, texto in ((False, "Internos"), (True, "Externos")):
-            suyos = [d for d in self.reales if d.externo == ext]
-            if not suyos:
-                continue
-            g = etiqueta(texto, "grupo")
-            g.setContentsMargins(8, 8, 0, 2)
-            self.lista.addWidget(g)
-            for d in suyos:
-                f = FilaDisco(d)
-                f.pulsado.connect(self.elegir_disco)
-                self.lista.addWidget(f)
-                self.filas.append(f)
+        self.reales.sort(key=lambda d: d.externo)       # primero los internos
         if self.ruta not in [d.ruta for d in self.reales]:
             self.ruta, self.sel = (self.reales[0].ruta if self.reales else ""), None
 
@@ -1038,6 +969,18 @@ class Ventana(QMainWindow):
         self.cola.append(Cambio(self.ruta, *a, **k))
         self.refrescar()
 
+    def pintar_discos(self):
+        """El selector de discos; se rehace entero para que los iconos sigan al modo claro u oscuro."""
+        self.discos.clear()
+        for d in self.reales:
+            ic = theme_icon("drive-removable-media" if d.externo else "drive-harddisk", "drive-harddisk")
+            nombre = self.discos.fontMetrics().elidedText(d.nombre, Qt.ElideRight, 200)
+            self.discos.addItem(ic, f"{nombre} · {tam(d.tamano)} · {d.dev}", d.ruta)
+            self.discos.setItemData(self.discos.count() - 1, f"{d.nombre} · {'Externo' if d.externo else 'Interno'}",
+                                    Qt.ToolTipRole)
+        self.discos.setCurrentIndex(self.discos.findData(self.ruta))
+        self.discos.setVisible(bool(self.reales))
+
     def refrescar(self):
         d = self.disco()
         # sin señales: al vaciar la tabla, Qt va cambiando de fila y elegiría otra partición
@@ -1045,8 +988,9 @@ class Ventana(QMainWindow):
         self.tabla.clear()
         self.tabla.blockSignals(False)
         if not d:
-            self.tit.setText("No hay discos")
-            self.sub.setText("")
+            self.pintar_discos()
+            self.sub.setText("No hay discos")
+            self.motivo.hide()
             self.barra.poner(None, None)
             self.pintar_cola()
             self.acciones()
@@ -1054,12 +998,11 @@ class Ventana(QMainWindow):
         tr = d.trozos()
         if self.sel not in [t.id for t in tr]:
             self.sel = max(tr, key=lambda t: t.tamano).id
-        for f in self.filas:
-            f.marcar(f.ruta == self.ruta)
-        self.tit.setText(d.nombre)
+        self.pintar_discos()
         libre = sum(t.tamano for t in tr if t.fs is None)
-        self.sub.setText(d.motivo if d.motivo else f"{d.tipo} · {tam(d.tamano)}"
-                         + (f" · {tam(libre)} sin asignar" if libre >= 16 * MIB else ""))
+        self.sub.setText(d.tipo + (f" · {tam(libre)} sin asignar" if libre >= 16 * MIB else ""))
+        self.motivo.setText(d.motivo)
+        self.motivo.setVisible(bool(d.motivo))
         self.barra.poner(d, self.sel)
         self.tabla.blockSignals(True)
         dim = QColor(colores()["dim"])
@@ -1098,7 +1041,7 @@ class Ventana(QMainWindow):
         for ch in self.cola if n <= 4 else self.cola[-3:]:
             w = QWidget()
             h = QHBoxLayout(w)
-            h.setContentsMargins(0, 5, 0, 5)
+            h.setContentsMargins(0, 3, 0, 3)
             h.setSpacing(10)
             ic = QLabel()
             ic.setPixmap(theme_icon(ch.icono).pixmap(18, 18))
