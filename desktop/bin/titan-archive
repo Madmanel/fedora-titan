@@ -21,7 +21,7 @@ class ArchiveWindow(QMainWindow):
         super().__init__()
         self.setWindowTitle("Compresor")
         self.setWindowIcon(theme_icon("titan-archive", "package-x-generic"))
-        self.resize(740, 430)
+        self.resize(780, 440)
         self.settings = QSettings("Titan", "Archive")
         self.archive = None
         self._proc = None
