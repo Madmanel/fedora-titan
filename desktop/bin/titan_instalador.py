@@ -30,7 +30,7 @@ RESPIRO = 10 * GB             # lo que se deja libre como poco al sistema que ya
 EFI, BOOT = 512 * MIB, 2048 * MIB
 GPT_BIOS = "21686148-6449-6E6F-744E-656564454649"
 GPT_RESERVADA_WINDOWS = "e3c9e316-0b5c-4db8-817d-f92df00215ae"
-SISTEMA = "Linux Titan"
+SISTEMA = "ComiOS"
 MONTAJE = "btrfs"
 OPCIONES = "compress=zstd:1"
 FIRMWARE = "/sys/firmware/efi"

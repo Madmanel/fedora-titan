@@ -1,4 +1,4 @@
-# Titan sobre Debian
+# ComiOS sobre Debian
 
 La versión de Debian va sobre **Debian 14 (forky)**, en paralelo con la de Fedora y sin cambiarla.
 Más abajo está la primera prueba, sobre Debian 13.
@@ -122,6 +122,12 @@ Debian, y el motor en una ISO de Fedora después de separarlo.
   RPM ya construidos. Debian reparte Qt en muchos paquetes: lo que use una app nueva va en la tabla del guion.
 - Writer, Calc e Impress son los de Debian, con `libreoffice-gtk3` para que sigan el tema del escritorio.
 - La ISO los lleva todos: sus .deb van en la misma carpeta que `titan-desktop`.
+
+### El nombre
+
+La distribución se llama ComiOS; los nombres internos (`titan-*`, tema `linux-titan`) no cambian. `release/construir.sh 14-1
+DESTINO` hace `titan-release`, que pone nuestro `/usr/lib/os-release` con `dpkg-divert`: el de Debian queda en
+`os-release.debian` y sus actualizaciones no lo pisan. `ID=debian` y `VERSION_CODENAME` no se tocan: los usan apt y la Tienda.
 
 ### Falta
 
