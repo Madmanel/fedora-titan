@@ -63,6 +63,7 @@ mmdebstrap --mode=root --variant=important --include="$lista" \
     "deb [trusted=yes] copy:$W/debs ./" >"$W/sistema.log" 2>&1 || { tail -30 "$W/sistema.log" >&2; exit 1; }
 
 echo "== ajustes"
+chroot "$R" dpkg --purge vim-tiny vim-common >/dev/null     # Debian lo trae de serie y sale en el menú; queda nano
 "$repo/packaging/logos/construir.sh" "$W/logos" >/dev/null
 cp -a "$W/logos/usr/share/plymouth/themes/linux-titan" "$R/usr/share/plymouth/themes/"
 cp -an "$W/logos/usr/share/icons/hicolor/." "$R/usr/share/icons/hicolor/"
