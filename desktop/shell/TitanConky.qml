@@ -376,6 +376,14 @@ PanelWindow {
             }
         }
 
+        Row2 {
+            visible: Movil.conectado
+            width: parent.width
+            title: "Móvil"
+            valueText: Movil.resumen + (Movil.cargando ? " · cargando" : "")
+            dotColor: "#8fa3bf"
+        }
+
         Rectangle {
             visible: notifItem.visible
             width: parent.width

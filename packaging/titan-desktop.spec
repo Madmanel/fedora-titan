@@ -46,6 +46,12 @@ Requires:       dbus-tools
 # Catálogo de aplicaciones de Fedora para la Tienda
 Requires:       appstream-data
 Requires:       udisks2
+# Móvil Android: kcd (conexión), scrcpy (pantalla y apps) y sshfs (ver sus archivos).
+# kcd y scrcpy no están en Fedora: se construyen con packaging/movil/construir.sh
+Requires:       kcd
+Requires:       scrcpy
+Requires:       android-tools
+Requires:       fuse-sshfs
 # Particiones
 Requires:       polkit
 Requires:       util-linux

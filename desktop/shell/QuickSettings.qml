@@ -23,6 +23,8 @@ Sheet {
         MenuSwitch { icon: "weather-clear-night-symbolic"; text: "Modo oscuro"; checked: Theme.dark; onTriggered: Theme.setDark(!Theme.dark) }
         MenuRow { icon: Net.icon; text: "Red"; detail: Net.label; onTriggered: root.run(["qt-net-tray", "--window"]) }
         MenuRow { icon: "audio-speakers-symbolic"; text: "Sonido"; onTriggered: root.run([Quickshell.env("HOME") + "/.local/share/qt-desktop/bin/titan-volume"]) }
+        MenuRow { visible: Movil.emparejado; icon: "phone-symbolic"; text: "Móvil"; detail: Movil.resumen
+                  onTriggered: { root.open = false; Movil.abrir() } }
         MenuRow { icon: "preferences-desktop-appearance-symbolic"; text: "Centro de control"
                   onTriggered: root.run([Quickshell.env("HOME") + "/.local/share/qt-desktop/bin/titan-control"]) }
         Txt {
