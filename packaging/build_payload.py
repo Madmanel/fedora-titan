@@ -577,6 +577,8 @@ for c in /sys/class/drm/card[0-9]; do
     ls -d "$c/$(basename "$c")"-* >/dev/null 2>&1 && export WLR_DRM_DEVICES="/dev/dri/$(basename "$c")"
     break
 done
+# En una máquina virtual con 3D, el puntero por hardware sale del revés y desplazado
+systemd-detect-virt --vm --quiet 2>/dev/null && export WLR_NO_HARDWARE_CURSORS="${WLR_NO_HARDWARE_CURSORS:-1}"
 wayfire
 # Al salir, cerrar la sesión gráfica (portales y demás servicios ligados a ella)
 systemctl --user stop titan-session.target graphical-session.target >/dev/null 2>&1 || true

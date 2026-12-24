@@ -25,7 +25,9 @@ ShellRoot {
     Component.onCompleted: Quickshell.watchFiles = false
 
     function submit() {
-        if (busy || !password.length) return
+        if (busy) return
+        if (!password.length) { if (!vacia.active) vacia.start(); return }
+        vacia.abort()
         busy = true; error = ""
         if (!pam.start()) { busy = false; error = "No se pudo comprobar la contraseña" }
     }
@@ -56,6 +58,14 @@ ShellRoot {
             else { root.error = "Contraseña incorrecta"; input.forceActiveFocus() }
         }
         onError: e => { root.busy = false; root.error = "Error al comprobar la contraseña"; input.forceActiveFocus() }
+    }
+    // Intro con el campo vacío: solo abre si la cuenta no tiene contraseña (la sesión de la ISO).
+    // Si el sistema la pide, se deja sin contestar: no hay error ni cuenta como intento fallido.
+    PamContext {
+        id: vacia
+        config: "swaylock"
+        onResponseRequiredChanged: if (responseRequired) Qt.callLater(vacia.abort)
+        onCompleted: result => { if (result === PamResult.Success) { lock.locked = false; bye.start() } }
     }
     Timer { id: bye; interval: 150; onTriggered: Qt.quit() }
     SystemClock { id: time; precision: SystemClock.Minutes }
