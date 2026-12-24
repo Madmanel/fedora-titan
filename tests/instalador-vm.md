@@ -7,6 +7,7 @@ de 30 GB o más.
 2. **Lo mismo con BIOS** (sin OVMF).
 3. **Junto a otro sistema**: disco GPT con una EFI, una partición reservada de Microsoft (tipo `E3C9E316-…`) y una NTFS
    grande con archivos. Elegir «Junto a Windows», y comprobar después que los archivos y la EFI de antes siguen iguales.
+4. **Entrar sin contraseña**: con el interruptor puesto, el equipo llega solo al escritorio y `sudo` pide la contraseña.
 
 En el sistema instalado, mirar:
 

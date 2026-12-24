@@ -34,6 +34,7 @@ SISTEMA = "Linux Titan"
 MONTAJE = "btrfs"
 OPCIONES = "compress=zstd:1"
 FIRMWARE = "/sys/firmware/efi"
+SESION = "titan.desktop"
 CASAS = ("ext4", "btrfs", "xfs")          # sistemas de archivos que valen para reutilizar /home
 NOMBRES_X = {"es": "es", "latam": "la-latin1", "us": "us", "gb": "uk", "fr": "fr", "de": "de", "pt": "pt-latin1",
              "it": "it"}      # distribución gráfica → la de la consola
@@ -187,6 +188,8 @@ def revisar_cuenta(c, reservados):
     for k in ("nombre", "usuario", "clave", "equipo", "teclado", "zona", "idioma"):
         if type(c.get(k)) is not str or re.search(r"[\x00-\x1f\x7f]", c[k]):
             raise Fallo("Los datos de la cuenta no son válidos.")
+    if type(c.get("directo", False)) is not bool:
+        raise Fallo("Los datos de la cuenta no son válidos.")
     if not c["nombre"].strip() or ":" in c["nombre"] or len(c["nombre"]) > 80:
         raise Fallo("El nombre no es válido.")
     if not re.fullmatch(r"[a-z][a-z0-9_-]{0,30}", c["usuario"]) or c["usuario"] in reservados:
@@ -513,6 +516,9 @@ class Instalacion(tp.Motor):
         self._dentro("useradd", "-m", "-c", c["nombre"].strip(), "-G", "wheel", *mia, c["usuario"],
                      error="No se ha podido crear tu usuario.")
         self._dentro("chpasswd", entrada=f"{c['usuario']}:{c['clave']}\n", error="No se ha podido poner la contraseña.")
+        if c.get("directo"):                  # al encender entra solo; al cerrar sesión, la pantalla de entrada de siempre
+            self._escribe("etc/sddm.conf.d/entrada-directa.conf",
+                          f"[Autologin]\nUser={c['usuario']}\nSession={SESION}\n")
         self.paso("ajustar", 15)
 
     def _arranque(self, d, partes, uefi, modo):

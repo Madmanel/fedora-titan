@@ -108,6 +108,9 @@ def main():
     v.e_clave2.setText("abc123")
     assert v.fallo_cuenta() is None and v.b_sigue.isEnabled()
     foto("5-cuenta")
+    v.i_directo.click()
+    assert "entra solo" in v.e_para.text()
+    foto("5b-sin-contrasena")
     v.b_sigue.click()
     assert v.b_sigue.text() == "Borrar e instalar" and "Windows" in v.e_aviso.text()
     assert not v.b_sigue.hasFocus()
@@ -128,6 +131,7 @@ def main():
     v.b_sigue.click()
     orden, fin = pedidos[n]
     assert orden["disco"] == "/w" and orden["modo"] == "todo" and orden["huella"] == "h/w" and "tamano" not in orden
+    assert orden["cuenta"]["directo"] is True
     v.avanzar({"fase": "copiar", "avance": 48})
     v.inicio -= 130
     v.pintar_tiempo()

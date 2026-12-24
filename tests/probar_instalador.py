@@ -108,7 +108,7 @@ def negativas():
         except tp.Fallo:
             assert ver(dev)["huella"] == antes
     for k, v in (("usuario", "root"), ("usuario", "a:b"), ("nombre", "a\nb"), ("clave", "123"), ("equipo", "-a"),
-                 ("teclado", "x"), ("zona", "../../etc/passwd"), ("idioma", "es; rm")):
+                 ("teclado", "x"), ("zona", "../../etc/passwd"), ("idioma", "es; rm"), ("directo", "x")):
         try:
             ti.revisar_cuenta({**CUENTA, k: v}, ["root"])
             raise AssertionError((k, v))

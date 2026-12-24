@@ -12,10 +12,10 @@ import sys
 import time
 import unicodedata
 
-from PySide6.QtCore import QEvent, QLocale, QPointF, QProcess, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QLocale, QPointF, QProcess, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QAction, QColor, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
-    QApplication, QComboBox, QCompleter, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMainWindow,
+    QApplication, QCheckBox, QComboBox, QCompleter, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMainWindow,
     QProgressBar, QPushButton, QScrollArea, QSizePolicy, QSlider, QStackedWidget, QVBoxLayout, QWidget,
 )
 
@@ -171,6 +171,29 @@ def etiqueta(texto="", nombre="", ajustar=False):
     e.setObjectName(nombre)
     e.setWordWrap(ajustar)
     return e
+
+
+class Interruptor(QCheckBox):
+    """El interruptor del Centro de control, dibujado aquí para no depender de archivos."""
+
+    def __init__(self):
+        super().__init__()
+        self.setFixedSize(36, 20)
+        self.setCursor(Qt.PointingHandCursor)
+
+    def hitButton(self, p):
+        return self.rect().contains(p)
+
+    def paintEvent(self, _e):
+        c, si = colores(), self.isChecked()
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setPen(QPen(QColor(c["fg"]), 1) if self.hasFocus() else Qt.NoPen)
+        p.setBrush(QColor(c["acento"] if si else "#3a4050" if is_dark() else "#d5dbe5"))
+        p.drawRoundedRect(QRectF(0.5, 0.5, 35, 19), 9.5, 9.5)
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor("#ffffff"))
+        p.drawEllipse(QPointF(26 if si else 10, 10), 7.5, 7.5)
 
 
 def renombrar(w, nombre):
@@ -485,6 +508,14 @@ class Ventana(QMainWindow):
         self._campo(g, "Contraseña", self.e_clave)
         self._campo(g, "Repítela", self.e_clave2)
         self._campo(g, "Nombre del equipo", self.e_equipo)
+        self.i_directo = Interruptor()
+        self.i_directo.setAccessibleName("Entrar sin contraseña")
+        self.i_directo.toggled.connect(self.pintar)
+        f = QHBoxLayout()
+        f.addWidget(etiqueta("Entrar sin contraseña"))
+        f.addStretch(1)
+        f.addWidget(self.i_directo)
+        g.addLayout(f, g.rowCount(), 0, 1, 2)
         for e in (self.e_clave, self.e_clave2):
             e.setEchoMode(QLineEdit.Password)
         self.e_usuario.setMaxLength(31)
@@ -501,8 +532,8 @@ class Ventana(QMainWindow):
             e.returnPressed.connect(lambda: self.b_sigue.click())
         self.e_mal = etiqueta("", "mal", True)
         lay.addWidget(self.e_mal)
-        lay.addWidget(etiqueta("La contraseña sirve para entrar y para instalar programas. No se puede recuperar si "
-                               "la olvidas.", "dim", True))
+        self.e_para = etiqueta("", "dim", True)
+        lay.addWidget(self.e_para)
         lay.addStretch(1)
         return w
 
@@ -606,6 +637,10 @@ class Ventana(QMainWindow):
         elif n == self.CUENTA:
             mal = self.fallo_cuenta()
             self.e_mal.setText(mal or "")
+            self.e_para.setText("El equipo entra solo al encenderlo. La contraseña hace falta para instalar programas y "
+                                "desbloquear la pantalla." if self.i_directo.isChecked() else
+                                "La contraseña sirve para entrar y para instalar programas. No se puede recuperar si "
+                                "la olvidas.")
             self.e_mal.setVisible(bool(mal))
             vale = mal is None
         self.b_sigue.setEnabled(vale)
@@ -869,7 +904,8 @@ class Ventana(QMainWindow):
         textos = {"Disco": f"{d['nombre']}, {tam(d['tamano'])}", "Instalación": que, "Tus archivos": casa,
                   "Idioma": self.c_idioma.currentText(), "Teclado": self.c_teclado.currentText(),
                   "Hora": nombre_zona(self.c_zona.currentData()),
-                  "Cuenta": f"{self.e_nombre.text().strip()} ({self.e_usuario.text()})", "Equipo": self.e_equipo.text()}
+                  "Cuenta": f"{self.e_nombre.text().strip()} ({self.e_usuario.text()})"
+                  + (", entra sin contraseña" if self.i_directo.isChecked() else ""), "Equipo": self.e_equipo.text()}
         for k, (t, e) in self.r.items():
             e.setText(textos[k])
             t.setVisible(bool(textos[k]))
@@ -887,7 +923,7 @@ class Ventana(QMainWindow):
         m = {"orden": "instalar", "disco": d["ruta"], "huella": d["huella"], "modo": self.modo,
              "cuenta": {"nombre": self.e_nombre.text().strip(), "usuario": self.e_usuario.text(),
                         "clave": self.e_clave.text(), "equipo": self.e_equipo.text(),
-                        "teclado": self.c_teclado.currentData(), "zona": self.c_zona.currentData(),
+                        "directo": self.i_directo.isChecked(), "teclado": self.c_teclado.currentData(), "zona": self.c_zona.currentData(),
                         "idioma": self.c_idioma.currentData() + ".UTF-8"}}
         if self.modo == "junto":
             m["tamano"] = self.reparto()[1]
