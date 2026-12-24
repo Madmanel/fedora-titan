@@ -170,6 +170,7 @@ chroot "$R" /usr/sbin/restorecon -RF \
     /usr/libexec/livesys \
     /usr/lib/python3.15/site-packages \
     /usr/lib/os-release \
+    /usr/lib/sysctl.d \
     /usr/share/titan \
     /usr/share/lxstore \
     /usr/share/backgrounds \
