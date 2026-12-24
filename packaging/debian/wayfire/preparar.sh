@@ -26,7 +26,7 @@ cd wayfire-0.11.0
 rm -f debian/patches/*.patch
 : >debian/patches/series
 sed -i -e 's/libwlroots-0\.19-dev/libwlroots-0.20-dev/' -e 's/libwf-config-dev (>= 0\.10\.0)/libwf-config-dev (>= 0.11.0)/' \
-    -e 's/^ libyyjson-dev,$/&\n gettext,\n xwayland <!nocheck>,/' debian/control
+    -e '0,/^ libyyjson-dev,$/s//&\n gettext,\n xwayland <!nocheck>,/' debian/control
 # Los subproyectos ya vienen en su sitio: fuera las reglas que los enlazaban y los borraban
 sed -i '/^execute_before_dh_autoreconf:/,$d' debian/rules
 cat >>debian/wayfire-dev.install <<'I'
