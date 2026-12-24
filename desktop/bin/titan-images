@@ -105,6 +105,7 @@ class ImagesWindow(QMainWindow):
     def __init__(self, path=None):
         super().__init__()
         self.setWindowIcon(theme_icon("titan-images", "image-x-generic"))
+        self.setWindowTitle("Visor de imágenes")
         self.resize(1050, 720)
         self._tema()
         seguir_modo(lambda oscuro: self._tema())

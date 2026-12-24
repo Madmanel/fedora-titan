@@ -68,12 +68,20 @@ Requires:       kcd
 Requires:       scrcpy
 Requires:       android-tools
 Requires:       fuse-sshfs
+# Escritorio remoto: RDP, VNC, SSH y contraseñas en el llavero (secret-tool)
+Requires:       freerdp-libs
+Requires:       libwinpr
+Requires:       libvncserver
+Requires:       openssh-clients
+Requires:       libsecret
+# USB de arranque (wimlib: instaladores de Windows con install.wim de más de 4 GB)
+Requires:       wimlib-utils
 
 %description
 Escritorio Titan: shell Quickshell (panel, lanzador, widget nativo, notificaciones,
 pantalla de bloqueo), aplicaciones propias (Archivos, Terminal, Calculadora, Bloc de
 notas, Visor de imágenes, Visor de PDF, Compresor, Captura, Monitor, Volumen, Tienda,
-Centro de control, Correo, Red, Cortafuegos, Bluetooth y sesión Wayfire con esquinas redondeadas y efectos.
+Centro de control, Correo, Escritorio remoto, Red, Cortafuegos, Bluetooth y sesión Wayfire con esquinas redondeadas y efectos.
 
 %install
 mkdir -p %{buildroot}

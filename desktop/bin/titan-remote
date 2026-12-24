@@ -1,0 +1,1102 @@
+#!/usr/bin/python3
+"""Escritorio remoto: usar otros equipos (Windows por RDP, VNC y SSH) desde pestañas.
+
+La imagen, el ratón y el teclado los lleva titan_pantalla.py; SSH usa el emulador de titan-terminal.
+Las conexiones se guardan en ~/.config/titan/escritorio-remoto.json y las contraseñas, solo si se pide
+recordarlas, en el llavero de la sesión (nunca en ese archivo). Con la app cerrada no queda nada en marcha."""
+import configparser
+import importlib.machinery
+import importlib.util
+import json
+import os
+import re
+import shutil
+import sys
+import termios
+import time
+import uuid
+
+from PySide6.QtCore import QProcess, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QKeySequence, QPainter, QShortcut
+from PySide6.QtWidgets import (
+    QApplication, QCheckBox, QComboBox, QDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
+    QMainWindow, QMenu, QMessageBox, QPushButton, QScrollArea, QScrollBar, QSpinBox, QStackedLayout,
+    QToolButton, QVBoxLayout, QWidget,
+)
+
+from titan_common import (HOME, Pestanas, _colores_dialogos as colores, estilo, init_app, instancia_unica,
+                          theme_icon)
+from titan_pantalla import AtajosRemotos, Pantalla
+
+APP = "titan-remote"
+CONFIG = os.environ.get("XDG_CONFIG_HOME") or os.path.join(HOME, ".config")
+ARCHIVO = os.path.join(CONFIG, "titan", "escritorio-remoto.json")
+
+# tipo: (nombre, icono, puerto habitual)
+TIPOS = {
+    "rdp": ("Windows (RDP)", "distributor-logo-windows", 3389),
+    "vnc": ("VNC", "vnc", 5900),
+    "ssh": ("Terminal (SSH)", "titan-terminal", 22),
+}
+# Distribución del teclado que se le dice a Windows, según la del escritorio
+TECLADOS = {"es": 0x040A, "latam": 0x080A, "us": 0x0409, "gb": 0x0809, "fr": 0x040C, "de": 0x0407, "it": 0x0410,
+            "pt": 0x0816, "br": 0x0416, "be": 0x080C, "ch": 0x0807, "nl": 0x0413, "se": 0x041D, "no": 0x0414,
+            "dk": 0x0406, "fi": 0x040B, "pl": 0x0415, "ru": 0x0419, "tr": 0x041F, "ca": 0x1009}
+FALLOS = {
+    "clave": ("Usuario o contraseña incorrectos", ""),
+    "bloqueada": ("La cuenta está bloqueada", "Ha habido demasiados intentos. Espera unos minutos o habla con quien "
+                                              "administra el equipo."),
+    "caducada": ("La contraseña ha caducado", "Hay que cambiarla en ese equipo antes de poder entrar."),
+    "permiso": ("Esta cuenta no puede entrar a distancia", "El equipo ha respondido, pero no permite que este usuario "
+                                                           "use el escritorio remoto."),
+    "nombre": ("No se encuentra el equipo", "Comprueba que el nombre esté bien escrito o prueba con su dirección IP."),
+    "red": ("No se puede conectar", "Comprueba que el equipo esté encendido, en la misma red y con el acceso remoto "
+                                    "activado."),
+    "certificado": ("Conexión cancelada", "No se aceptó la identidad del equipo."),
+    "otra": ("Sesión abierta en otro sitio", "Alguien ha entrado en ese equipo con la misma cuenta."),
+    "motor": ("Falta un componente", "Vuelve a instalar el escritorio: no se encuentra el programa que hace la conexión."),
+    "otro": ("La conexión ha fallado", ""),
+}
+
+
+# Cómo pide ssh la contraseña («ana@equipo's password:» o «(ana@equipo) Password:»). Con el usuario y el
+# equipo delante no se confunde con otras, como la de sudo una vez dentro.
+PIDE_CLAVE = re.compile(r"(?:^|[\r\n])(?:\S+@\S+'s password|\(\S+@\S+\) [^\r\n]*(?:password|contraseña)[^\r\n]*):\s*$", re.I)
+
+
+# ------------------------------------------------------------------ datos
+
+class Equipos:
+    """Las conexiones guardadas."""
+
+    def __init__(self):
+        self.lista, self.huellas = [], {}
+        try:
+            with open(ARCHIVO, encoding="utf-8") as fh:
+                d = json.load(fh)
+            self.lista = [e for e in d.get("equipos", []) if e.get("tipo") in TIPOS and e.get("equipo") and e.get("id")]
+            self.huellas = dict(d.get("huellas", {}))
+        except (OSError, ValueError, AttributeError):
+            pass
+
+    def guardar(self):
+        os.makedirs(os.path.dirname(ARCHIVO), exist_ok=True)
+        tmp = ARCHIVO + ".nuevo"
+        with open(tmp, "w", encoding="utf-8", opener=lambda r, f: os.open(r, f, 0o600)) as fh:
+            json.dump({"equipos": self.lista, "huellas": self.huellas}, fh, ensure_ascii=False, indent=1)
+        os.replace(tmp, ARCHIVO)
+
+    def poner(self, eq):
+        for i, e in enumerate(self.lista):
+            if e["id"] == eq["id"]:
+                self.lista[i] = eq
+                break
+        else:
+            self.lista.append(eq)
+        self.guardar()
+
+    def quitar(self, eq):
+        self.lista = [e for e in self.lista if e["id"] != eq["id"]]
+        self.guardar()
+
+
+def puerto(eq):
+    return eq.get("puerto") or TIPOS[eq["tipo"]][2]
+
+
+def direccion(eq):
+    t = eq["equipo"] if not eq.get("puerto") or puerto(eq) == TIPOS[eq["tipo"]][2] else f"{eq['equipo']}:{puerto(eq)}"
+    return f"{eq['usuario']} en {t}" if eq.get("usuario") else t
+
+
+class Llavero:
+    """El llavero de la sesión, con secret-tool (libsecret). La contraseña viaja por su entrada, nunca como
+    argumento, que lo vería cualquier proceso."""
+
+    @staticmethod
+    def _lanzar(padre, args, entrada, al_acabar):
+        exe = shutil.which("secret-tool")
+        if not exe:
+            QTimer.singleShot(0, padre, lambda: al_acabar(False, ""))
+            return
+        p = QProcess(padre)
+
+        def fin(codigo, _estado=None):
+            salida = bytes(p.readAllStandardOutput()).decode("utf-8", "replace")
+            p.deleteLater()
+            al_acabar(codigo == 0, salida)
+        p.finished.connect(fin)
+        p.start(exe, args)
+        if entrada is not None:
+            p.write(entrada.encode())
+        p.closeWriteChannel()
+
+    @classmethod
+    def leer(cls, padre, ident, al_acabar):
+        cls._lanzar(padre, ["lookup", "app", APP, "equipo", ident], None, lambda bien, t: al_acabar(t if bien else ""))
+
+    @classmethod
+    def guardar(cls, padre, eq, clave, al_acabar):
+        cls._lanzar(padre, ["store", "--label", f"Escritorio remoto: {eq['nombre']}", "app", APP, "equipo", eq["id"]],
+                    clave, lambda bien, _t: al_acabar(bien))
+
+    @classmethod
+    def borrar(cls, padre, ident):
+        cls._lanzar(padre, ["clear", "app", APP, "equipo", ident], None, lambda *_: None)
+
+
+def teclado_local():
+    """Código de Windows de la distribución de teclado del escritorio."""
+    ini = configparser.ConfigParser(interpolation=None, strict=False)
+    try:
+        ini.read(os.path.join(HOME, ".config", "wayfire.ini"), encoding="utf-8")
+    except (configparser.Error, OSError, UnicodeDecodeError):
+        pass
+    dist = ini.get("input", "xkb_layout", fallback="es").split(",")[0].split("(")[0].strip()
+    return TECLADOS.get(dist, 0)
+
+
+def hace(t):
+    if not t:
+        return "Sin usar"
+    dias = (time.localtime().tm_yday - time.localtime(t).tm_yday) + 365 * (
+        time.localtime().tm_year - time.localtime(t).tm_year)
+    if dias <= 0:
+        return time.strftime("Hoy, %H:%M", time.localtime(t))
+    return "Ayer" if dias == 1 else f"Hace {dias} días" if dias < 30 else time.strftime("%d/%m/%Y", time.localtime(t))
+
+
+# ------------------------------------------------------------------ aspecto
+
+def hoja():
+    """Medidas del Centro de control: tarjetas con radio 12 y botones con radio 8."""
+    c = colores()
+    return f"""
+QMainWindow, QDialog {{ background: {c['bg']}; }}
+QWidget {{ color: {c['text']}; }}
+QWidget#pagina, QScrollArea, QScrollArea > QWidget > QWidget {{ background: {c['bg']}; border: none; }}
+QLabel {{ background: transparent; }}
+QLabel#titulo {{ font-size: 15pt; font-weight: 600; }}
+QLabel#nombre {{ font-weight: 600; }}
+QLabel#dim {{ color: {c['dim']}; }}
+QLabel#error {{ color: {c['err']}; }}
+QLabel#huella {{ color: {c['dim']}; font-family: "Adwaita Mono"; font-size: 9pt; }}
+QFrame#tarjeta, QFrame#aviso {{ background: {c['card']}; border: 1px solid {c['line']}; border-radius: 12px; }}
+QFrame#fila {{ background: transparent; border: none; border-radius: 9px; }}
+QFrame#fila:hover, QFrame#fila:focus {{ background: {c['hover']}; }}
+QFrame#pie {{ background: {c['card']}; border: none; border-top: 1px solid {c['line']}; }}
+QFrame#flotante {{ background: {c['card']}; border: 1px solid {c['line']}; border-top: none;
+  border-bottom-left-radius: 12px; border-bottom-right-radius: 12px; }}
+QLineEdit {{ background: {c['card']}; border: 1px solid {c['line']}; border-radius: 8px; padding: 5px 10px;
+  min-height: 22px; selection-background-color: {c['accent']}; selection-color: {c['on_accent']}; }}
+QLineEdit:focus {{ border: 1px solid {c['accent']}; }}
+QPushButton {{ background: {c['card']}; border: 1px solid {c['line']}; border-radius: 8px; padding: 6px 14px;
+  outline: 0; }}
+QPushButton:hover {{ background: {c['hover']}; }}
+QPushButton:pressed {{ background: {c['sel']}; }}
+QPushButton:focus {{ border: 1px solid {c['accent']}; }}
+QPushButton:disabled {{ color: {c['dim']}; }}
+QPushButton#primario {{ background: {c['accent']}; color: {c['on_accent']}; border: 1px solid {c['accent']};
+  padding: 6px 22px; }}
+QPushButton#primario:hover {{ background: {c['accent_hover']}; }}
+QToolButton {{ background: transparent; border: none; border-radius: 8px; padding: 5px; }}
+QToolButton:hover {{ background: {c['hover']}; }}
+QToolButton:pressed {{ background: {c['sel']}; }}
+QToolButton::menu-indicator {{ image: none; }}
+"""
+
+
+class Interruptor(QCheckBox):
+    """Una casilla con el aspecto de los interruptores del Centro de control."""
+
+    def __init__(self, texto, si=False):
+        super().__init__(texto)
+        self.setChecked(si)
+        self.setCursor(Qt.PointingHandCursor)
+
+    def sizeHint(self):
+        return QSize(46 + self.fontMetrics().horizontalAdvance(self.text()) + 4, 26)
+
+    minimumSizeHint = sizeHint
+
+    def hitButton(self, p):
+        return self.rect().contains(p)
+
+    def paintEvent(self, _):
+        c = colores()
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        y = (self.height() - 20) / 2
+        p.setPen(QColor(c["accent"]) if self.hasFocus() else Qt.NoPen)
+        fondo = QColor(c["accent"]) if self.isChecked() else QColor(c["dim"])
+        if not self.isChecked():
+            fondo.setAlpha(110)
+        p.setBrush(fondo)
+        p.drawRoundedRect(QRectF(0.5, y, 36, 20), 10, 10)
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor("#ffffff"))
+        p.drawEllipse(QRectF(18.5 if self.isChecked() else 2.5, y + 2, 16, 16))
+        p.setPen(QColor(c["text"]))
+        p.drawText(self.rect().adjusted(46, 0, 0, 0), Qt.AlignVCenter | Qt.AlignLeft, self.text())
+
+
+def etiqueta(texto, nombre="", ajustar=False):
+    lb = QLabel(texto)
+    lb.setTextFormat(Qt.PlainText)
+    lb.setWordWrap(ajustar)
+    if nombre:
+        lb.setObjectName(nombre)
+    return lb
+
+
+def boton(texto, fn, primario=False):
+    b = QPushButton(texto)
+    b.clicked.connect(lambda: fn())
+    if primario:
+        b.setObjectName("primario")
+        b.setDefault(True)
+    return b
+
+
+def boton_icono(icono, ayuda, fn=None, lado=20):
+    b = QToolButton()
+    b.setIcon(theme_icon(icono))
+    b.setIconSize(QSize(lado, lado))
+    b.setToolTip(ayuda)
+    b.setAccessibleName(ayuda)
+    b.setFocusPolicy(Qt.NoFocus)
+    if fn:
+        b.clicked.connect(lambda: fn())
+    return b
+
+
+# ------------------------------------------------------------------ diálogo de conexión
+
+class DialogoEquipo(QDialog):
+    def __init__(self, padre, eq=None):
+        super().__init__(padre)
+        self.eq = dict(eq or {"id": uuid.uuid4().hex, "tipo": "rdp"})
+        self.setWindowTitle("Editar conexión" if eq else "Nueva conexión")
+        self.setMinimumWidth(520)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(24, 22, 24, 18)
+        lay.setSpacing(16)
+        g = QGridLayout()
+        g.setHorizontalSpacing(14)
+        g.setVerticalSpacing(12)
+        g.setColumnStretch(1, 1)
+        lay.addLayout(g)
+
+        self.tipo = QComboBox()
+        for k, (nombre, icono, _p) in TIPOS.items():
+            self.tipo.addItem(theme_icon(icono), nombre, k)
+        self.equipo = QLineEdit(self.eq.get("equipo", ""))
+        self.equipo.setPlaceholderText("Nombre o dirección IP")
+        self.puerto = QSpinBox()
+        self.puerto.setRange(1, 65535)
+        self.puerto.setFixedWidth(96)
+        self.nombre = QLineEdit(self.eq.get("nombre", ""))
+        self.nombre.setPlaceholderText("Opcional, por ejemplo Oficina")
+        self.usuario = QLineEdit(self.eq.get("usuario", ""))
+        self.clave = QLineEdit()
+        self.clave.setEchoMode(QLineEdit.Password)
+        guardada = bool(self.eq.get("recordar"))
+        self.clave.setPlaceholderText("Guardada en el llavero" if guardada else "Se pedirá al conectar")
+        self.recordar = Interruptor("Recordar la contraseña en el llavero", guardada or not eq)
+
+        fila = QHBoxLayout()
+        fila.setSpacing(8)
+        fila.addWidget(self.equipo, 1)
+        fila.addWidget(etiqueta("Puerto", "dim"))
+        fila.addWidget(self.puerto)
+        filas = [("Tipo", self.tipo), ("Equipo", fila), ("Nombre", self.nombre), ("Usuario", self.usuario),
+                 ("Contraseña", self.clave), ("", self.recordar)]
+        for i, (t, w) in enumerate(filas):
+            g.addWidget(etiqueta(t, "dim"), i, 0)
+            (g.addLayout if isinstance(w, QHBoxLayout) else g.addWidget)(w, i, 1)
+
+        self.opciones = QFrame()
+        self.opciones.setObjectName("tarjeta")
+        o = QVBoxLayout(self.opciones)
+        o.setContentsMargins(16, 12, 16, 12)
+        o.setSpacing(8)
+        self.seguir = Interruptor("Adaptar la pantalla del otro equipo a la ventana", self.eq.get("seguir", True))
+        self.porta = Interruptor("Compartir el portapapeles", self.eq.get("portapapeles", True))
+        self.sonido = Interruptor("Oír aquí el sonido del otro equipo", self.eq.get("sonido", True))
+        for w in (self.seguir, self.porta, self.sonido):
+            o.addWidget(w)
+        lay.addWidget(self.opciones)
+        self.nota = etiqueta("", "dim", True)
+        lay.addWidget(self.nota)
+        lay.addStretch(1)
+
+        pie = QHBoxLayout()
+        pie.addStretch(1)
+        pie.addWidget(boton("Cancelar", self.reject))
+        self.ok = boton("Guardar", self.accept, True)
+        pie.addWidget(self.ok)
+        lay.addLayout(pie)
+
+        self.equipo.textChanged.connect(lambda t: self.ok.setEnabled(bool(t.strip())))
+        self.ok.setEnabled(bool(self.eq.get("equipo")))
+        self.tipo.setCurrentIndex(list(TIPOS).index(self.eq["tipo"]))
+        self.puerto.setValue(puerto(self.eq))
+        self._tipo = self.eq["tipo"]
+        self.tipo.currentIndexChanged.connect(self._cambia_tipo)
+        self._cambia_tipo()
+        self.equipo.setFocus()
+
+    def _cambia_tipo(self):
+        t = self.tipo.currentData()
+        if self.puerto.value() == TIPOS[self._tipo][2]:
+            self.puerto.setValue(TIPOS[t][2])
+        self._tipo = t
+        self.opciones.setVisible(t != "ssh")
+        self.sonido.setVisible(t == "rdp")
+        self.usuario.setPlaceholderText({"rdp": "Usuario o DOMINIO\\usuario", "vnc": "Solo si el equipo lo pide",
+                                         "ssh": "El mismo que en este equipo"}[t])
+        self.nota.setText("VNC no suele ir cifrado: úsalo solo en tu red o a través de una VPN." if t == "vnc" else
+                          "Si tienes una clave SSH en este equipo, se usará y no hace falta contraseña."
+                          if t == "ssh" else "")
+        self.nota.setVisible(bool(self.nota.text()))
+        self.adjustSize()
+
+    def datos(self):
+        """(conexión, contraseña escrita)"""
+        t = self.tipo.currentData()
+        equipo = self.equipo.text().strip()
+        p = self.puerto.value()
+        self.eq.update(tipo=t, equipo=equipo, nombre=self.nombre.text().strip() or equipo,
+                       usuario=self.usuario.text().strip(), recordar=self.recordar.isChecked(),
+                       puerto=p if p != TIPOS[t][2] else 0, seguir=self.seguir.isChecked(),
+                       portapapeles=self.porta.isChecked(), sonido=self.sonido.isChecked())
+        return self.eq, self.clave.text()
+
+
+# ------------------------------------------------------------------ página de equipos
+
+class Fila(QFrame):
+    conectar = Signal(dict)
+    menu = Signal(dict, object)
+
+    def __init__(self, eq):
+        super().__init__()
+        self.eq = eq
+        self.setObjectName("fila")
+        self.setFocusPolicy(Qt.StrongFocus)
+        self.setAccessibleName(eq["nombre"])
+        h = QHBoxLayout(self)
+        h.setContentsMargins(12, 10, 10, 10)
+        h.setSpacing(14)
+        ic = QToolButton()
+        ic.setIcon(theme_icon(TIPOS[eq["tipo"]][1]))
+        ic.setIconSize(QSize(32, 32))
+        ic.setAttribute(Qt.WA_TransparentForMouseEvents)
+        ic.setFocusPolicy(Qt.NoFocus)
+        h.addWidget(ic)
+        v = QVBoxLayout()
+        v.setSpacing(2)
+        v.addWidget(etiqueta(eq["nombre"], "nombre"))
+        sub = TIPOS[eq["tipo"]][0]
+        if eq["nombre"] != eq["equipo"] or eq.get("usuario"):
+            sub += " · " + direccion(eq)
+        v.addWidget(etiqueta(sub, "dim"))
+        h.addLayout(v, 1)
+        h.addWidget(etiqueta(hace(eq.get("usado")), "dim"))
+        b = boton("Conectar", lambda: self.conectar.emit(self.eq))
+        b.setAutoDefault(False)
+        h.addWidget(b)
+        mas = boton_icono("view-more-symbolic", "Más opciones")
+        mas.clicked.connect(lambda: self.menu.emit(self.eq, mas.mapToGlobal(mas.rect().bottomLeft())))
+        h.addWidget(mas)
+
+    def mouseDoubleClickEvent(self, _):
+        self.conectar.emit(self.eq)
+
+    def contextMenuEvent(self, e):
+        self.menu.emit(self.eq, e.globalPos())
+
+    def keyPressEvent(self, e):
+        if e.key() in (Qt.Key_Return, Qt.Key_Enter):
+            self.conectar.emit(self.eq)
+        elif e.key() in (Qt.Key_Down, Qt.Key_Up):
+            self.focusNextPrevChild(e.key() == Qt.Key_Down)
+        else:
+            super().keyPressEvent(e)
+
+
+class PaginaEquipos(QWidget):
+    def __init__(self, ventana):
+        super().__init__()
+        self.setObjectName("pagina")
+        self.v = ventana
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(24, 20, 24, 20)
+        lay.setSpacing(16)
+        arriba = QHBoxLayout()
+        self.buscar = QLineEdit()
+        self.buscar.setPlaceholderText("Buscar un equipo")
+        self.buscar.setClearButtonEnabled(True)
+        self.buscar.setMaximumWidth(320)
+        self.buscar.textChanged.connect(self.llenar)
+        arriba.addWidget(self.buscar, 1)
+        arriba.addStretch(1)
+        arriba.addWidget(boton("Nueva conexión", ventana.nueva, True))
+        lay.addLayout(arriba)
+        self.zona = QScrollArea()
+        self.zona.setWidgetResizable(True)
+        lay.addWidget(self.zona, 1)
+        self.vacio = QWidget()
+        x = QVBoxLayout(self.vacio)
+        x.setAlignment(Qt.AlignCenter)
+        x.setSpacing(6)
+        self.vt, self.vs = etiqueta("", "titulo"), etiqueta("", "dim", True)
+        for w in (self.vt, self.vs):
+            w.setAlignment(Qt.AlignCenter)
+            x.addWidget(w)
+        lay.addWidget(self.vacio, 1)
+
+    def llenar(self, *_):
+        q = self.buscar.text().strip().casefold()
+        todos = self.v.equipos.lista
+        lista = [e for e in todos if q in " ".join((e["nombre"], e["equipo"], e.get("usuario", ""))).casefold()]
+        lista.sort(key=lambda e: (-(e.get("usado") or 0), e["nombre"].casefold()))
+        self.buscar.setVisible(bool(todos))
+        self.zona.setVisible(bool(lista))
+        self.vacio.setVisible(not lista)
+        self.vt.setText("Ningún equipo coincide" if todos else "Todavía no hay conexiones")
+        self.vs.setText("" if todos else "Añade un equipo con Windows, uno con VNC o un servidor por SSH.")
+        dentro = QWidget()
+        d = QVBoxLayout(dentro)
+        d.setContentsMargins(0, 0, 0, 0)
+        t = QFrame()
+        t.setObjectName("tarjeta")
+        tl = QVBoxLayout(t)
+        tl.setContentsMargins(6, 6, 6, 6)
+        tl.setSpacing(2)
+        for e in lista:
+            f = Fila(e)
+            f.conectar.connect(self.v.conectar)
+            f.menu.connect(self.v.menu_equipo)
+            tl.addWidget(f)
+        d.addWidget(t)
+        d.addStretch(1)
+        self.zona.setWidget(dentro)
+
+
+# ------------------------------------------------------------------ sesiones
+
+class Aviso(QWidget):
+    """Tarjeta en el centro de la pestaña: conectando, contraseña, certificado o fallo."""
+
+    def __init__(self):
+        super().__init__()
+        self.setObjectName("pagina")
+        self.setFocusPolicy(Qt.ClickFocus)
+        lay = QVBoxLayout(self)
+        lay.setAlignment(Qt.AlignCenter)
+        self.marco = None
+
+    def poner(self, titulo, texto="", campos=(), botones=(), error=False):
+        """campos: widgets; botones: (texto, función, primario)."""
+        if self.marco is not None:
+            self.marco.hide()
+            self.marco.deleteLater()
+        m = self.marco = QFrame()
+        m.setObjectName("aviso")
+        m.setFixedWidth(440)
+        v = QVBoxLayout(m)
+        v.setContentsMargins(24, 22, 24, 18)
+        v.setSpacing(12)
+        v.addWidget(etiqueta(titulo, "titulo", True))
+        if texto:
+            v.addWidget(etiqueta(texto, "error" if error else "dim", True))
+        for w in campos:
+            v.addWidget(w)
+        if botones:
+            h = QHBoxLayout()
+            h.setContentsMargins(0, 6, 0, 0)
+            h.addStretch(1)
+            for t, fn, primario in botones:
+                h.addWidget(boton(t, fn, primario))
+            v.addLayout(h)
+            for w in campos:
+                if isinstance(w, QLineEdit):
+                    w.returnPressed.connect(botones[-1][1])
+        self.layout().addWidget(m)
+        vacios = [w for w in campos if isinstance(w, QLineEdit) and not w.text()]
+        if vacios:
+            QTimer.singleShot(0, vacios[0], vacios[0].setFocus)
+        elif self.isVisible():                          # que el foco no se vaya a la tira de pestañas
+            self.setFocus()
+
+
+class Sesion(QWidget):
+    """Lo común a los tres tipos de sesión."""
+    cerrar = Signal()
+    cambia = Signal()
+
+    def __init__(self, ventana, eq):
+        super().__init__()
+        self.v, self.eq = ventana, eq
+        self.pila = QStackedLayout(self)
+        self.pila.setContentsMargins(0, 0, 0, 0)
+        self.aviso = Aviso()
+
+    def ident(self):
+        return self.eq["id"]
+
+    def activa(self):
+        return False
+
+    def entrar(self):
+        """La pestaña pasa a verse."""
+
+    def acabar(self):
+        """Se cierra la pestaña."""
+
+
+class SesionPantalla(Sesion):
+    def __init__(self, ventana, eq):
+        super().__init__(ventana, eq)
+        self.pantalla = Pantalla()
+        self.pantalla.seguir_tamano = eq.get("seguir", True)
+        self.pantalla.portapapeles = eq.get("portapapeles", True)
+        self.pantalla.ampliar = eq.get("ampliar", False)
+        self.pila.addWidget(self.pantalla)
+        self.pila.addWidget(self.aviso)
+        self.clave = self.clave_a_guardar = None
+        self.del_llavero = False
+        p = self.pantalla
+        p.conectada.connect(self._conectada)
+        p.terminada.connect(self._terminada)
+        p.fallida.connect(self._fallida)
+        p.pide_clave.connect(self._pedir_clave)
+        p.pide_certificado.connect(self._certificado)
+        p.alternar_completa.connect(ventana.alternar_completa)
+        p.raton_en_borde.connect(ventana.raton_en_borde)
+
+    def activa(self):
+        return self.pantalla.activa()
+
+    def entrar(self):
+        if self.pila.currentWidget() is self.pantalla:
+            self.pantalla.setFocus()
+
+    def acabar(self):
+        self.pantalla.desconectar()
+
+    def empezar(self, clave=None):
+        self._esperando()
+        if clave is None and self.clave is None and self.eq.get("recordar"):
+            def leida(t):
+                self.del_llavero = bool(t)
+                self._conectar(t)
+            Llavero.leer(self, self.ident(), leida)
+        else:
+            self._conectar(clave if clave is not None else self.clave or "")
+
+    def _esperando(self):
+        self.aviso.poner(f"Conectando con {self.eq['nombre']}…", "", (), (("Cancelar", self.cerrar.emit, False),))
+        self.pila.setCurrentWidget(self.aviso)
+        self.cambia.emit()
+
+    def _conectar(self, clave):
+        if not self.isVisible() and self.v.tabs.indexOf(self) < 0:
+            return                                      # se cerró la pestaña mientras se leía el llavero
+        self.clave = clave
+        eq = self.eq
+        self.pantalla.resize(self.size())               # la primera imagen ya llega con el tamaño bueno
+        self.pantalla.conectar(eq["tipo"], eq["equipo"], puerto(eq), eq.get("usuario", ""), clave,
+                               eq.get("sonido", True), teclado_local())
+
+    def _conectada(self):
+        self.pila.setCurrentWidget(self.pantalla)
+        if self.v.tabs.currentWidget() is self:
+            self.pantalla.setFocus()
+        self.v.usado(self.eq)
+        if self.clave_a_guardar:
+            self.v.recordar_clave(self.eq, self.clave_a_guardar)
+        self.clave_a_guardar = None
+        self.cambia.emit()
+
+    def _terminada(self):
+        self._final("Sesión terminada", f"{self.eq['nombre']} ha cerrado la sesión.")
+
+    def _final(self, titulo, texto, error=False):
+        self.v.salir_de_completa(self)
+        self.aviso.poner(titulo, texto, (), (("Cerrar", self.cerrar.emit, False),
+                                            ("Volver a conectar", self.empezar, True)), error)
+        self.pila.setCurrentWidget(self.aviso)
+        self.cambia.emit()
+
+    def _fallida(self, codigo, detalle):
+        if codigo == "clave":
+            self.clave = self.clave_a_guardar = None
+            self._formulario(True, FALLOS["clave"][0] + ".", lambda u, c: self.empezar(c))
+            return
+        if codigo == "otro" and not detalle and not self.pantalla.foto():
+            codigo = "motor" if self.pantalla._motor.error() == QProcess.FailedToStart else "otro"
+        t, s = FALLOS.get(codigo, FALLOS["otro"])
+        self._final(t, s or detalle.strip() or "El otro equipo ha cortado la conexión.")
+
+    def _pedir_clave(self, con_usuario):
+        self._formulario(con_usuario, "", self._responder)
+
+    def _responder(self, usuario, clave):
+        self.clave = clave
+        self._esperando()
+        self.pantalla.dar_clave(usuario, clave)
+
+    def _formulario(self, con_usuario, error, al_aceptar):
+        usuario = QLineEdit(self.eq.get("usuario", ""))
+        usuario.setPlaceholderText("Usuario")
+        clave = QLineEdit()
+        clave.setPlaceholderText("Contraseña")
+        clave.setEchoMode(QLineEdit.Password)
+        recordar = Interruptor("Recordar en el llavero", bool(self.eq.get("recordar")))
+
+        def aceptar():
+            if con_usuario:
+                self.eq["usuario"] = usuario.text().strip()
+            self.eq["recordar"] = recordar.isChecked()
+            self.clave_a_guardar = clave.text() if recordar.isChecked() else None
+            al_aceptar(self.eq.get("usuario", ""), clave.text())
+        campos = ([usuario] if con_usuario else []) + [clave, recordar]
+        self.aviso.poner(f"Entrar en {self.eq['nombre']}", error, campos,
+                         (("Cancelar", self.cerrar.emit, False), ("Entrar", aceptar, True)), bool(error))
+        self.pila.setCurrentWidget(self.aviso)
+        self.cambia.emit()
+
+    def _certificado(self, huella, _asunto):
+        lugar = f"{self.eq['equipo']}:{puerto(self.eq)}"
+        conocida = self.v.equipos.huellas.get(lugar)
+        if conocida == huella:
+            self.pantalla.aceptar_certificado(True)
+            return
+
+        def responder(si):
+            if si:
+                self.v.equipos.huellas[lugar] = huella
+                self.v.equipos.guardar()
+                self._esperando()
+            self.pantalla.aceptar_certificado(si)
+        lb = etiqueta(huella.replace(":", " "), "huella", True)
+        lb.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        if conocida:
+            self.aviso.poner("Este equipo ha cambiado de identidad",
+                             f"{self.eq['equipo']} no presenta el mismo certificado que la última vez. Es normal si se ha "
+                             "reinstalado; si no, alguien podría estar haciéndose pasar por él.", (lb,),
+                             (("Conectar igualmente", lambda: responder(True), False),
+                              ("Cancelar", lambda: responder(False), True)), True)
+        else:
+            self.aviso.poner("Primera conexión con este equipo",
+                             f"{self.eq['equipo']} se identifica con un certificado que no está comprobado, como hacen casi "
+                             "todos los Windows. Si es tu equipo y estás en tu red, puedes seguir: se recordará, y se avisará "
+                             "si cambia.", (lb,), (("Cancelar", lambda: responder(False), False),
+                                                   ("Conectar", lambda: responder(True), True)))
+        self.pila.setCurrentWidget(self.aviso)
+
+
+def modulo_terminal():
+    """El emulador vive en titan-terminal (sin extensión .py): se carga la primera vez que hace falta."""
+    if "titan_terminal" not in sys.modules:
+        junto = os.path.join(os.path.dirname(os.path.realpath(__file__)), "titan-terminal")
+        cargador = importlib.machinery.SourceFileLoader("titan_terminal", junto)
+        mod = importlib.util.module_from_spec(importlib.util.spec_from_loader("titan_terminal", cargador))
+        antes, sys.dont_write_bytecode = sys.dont_write_bytecode, True
+        try:
+            cargador.exec_module(mod)
+        finally:
+            sys.dont_write_bytecode = antes
+        sys.modules["titan_terminal"] = mod
+    return sys.modules["titan_terminal"]
+
+
+class SesionSSH(Sesion):
+    def __init__(self, ventana, eq):
+        super().__init__(ventana, eq)
+        self.term = self.vista = None
+        self.zona = QWidget()
+        v = QVBoxLayout(self.zona)
+        v.setContentsMargins(0, 0, 0, 0)
+        v.setSpacing(0)
+        fondo = QWidget()                               # el mismo margen que en la app Terminal
+        fondo.setObjectName("terminal")
+        fondo.setStyleSheet(f"QWidget#terminal {{ background: {modulo_terminal().DEFAULT_BG.name()}; }}")
+        self.hueco = QHBoxLayout(fondo)
+        self.hueco.setContentsMargins(10, 8, 2, 8)
+        self.hueco.setSpacing(0)
+        v.addWidget(fondo, 1)
+        self.pie = QFrame()
+        self.pie.setObjectName("pie")
+        h = QHBoxLayout(self.pie)
+        h.setContentsMargins(16, 10, 16, 10)
+        h.addWidget(etiqueta("La sesión ha terminado"), 1)
+        h.addWidget(boton("Cerrar", self.cerrar.emit))
+        h.addWidget(boton("Volver a conectar", self.empezar, True))
+        v.addWidget(self.pie)
+        self.pila.addWidget(self.zona)
+        self.pila.addWidget(self.aviso)
+
+    def activa(self):
+        return self.vista is not None and self.vista.pid is not None and self.pie.isHidden()
+
+    def entrar(self):
+        if self.vista:
+            self.vista.setFocus()
+
+    def acabar(self):
+        if self.vista:
+            self.vista.close_session()
+
+    def empezar(self):
+        self.pie.hide()
+        if self.eq.get("recordar"):
+            Llavero.leer(self, self.ident(), self._abrir)
+        else:
+            self._abrir("")
+
+    def _abrir(self, clave):
+        if self.v.tabs.indexOf(self) < 0:
+            return
+        mod = modulo_terminal()
+        self.acabar()
+        while self.hueco.count():
+            self.hueco.takeAt(0).widget().deleteLater()
+        eq = self.eq
+        orden = ["ssh", "-p", str(puerto(eq)), "-o", "ServerAliveInterval=30"]
+        if eq.get("usuario"):
+            orden += ["-l", eq["usuario"]]
+        vista = self.vista = mod.TerminalView(cwd=HOME, command=orden + ["--", eq["equipo"]])
+        self._clave = clave or None
+        self._cola = ""
+        de_antes = vista.screen.feed
+
+        def pintar(texto, titulo=None):
+            """Entrega a la terminal solo secuencias enteras (por la red llegan partidas) y escribe la
+            contraseña guardada cuando ssh la pide."""
+            texto = self._cola + texto
+            i = texto.rfind("\x1b")
+            self._cola = ""
+            if i >= 0 and len(texto) - i < 4096 and not entera(texto[i:]):
+                texto, self._cola = texto[:i], texto[i:]
+            de_antes(texto, titulo)
+            if self._clave and PIDE_CLAVE.search(texto):
+                QTimer.singleShot(30, vista, lambda: self._escribir_clave(vista))
+        vista.screen.feed = pintar
+        vista.finished_callback = self._acabada
+        vista.context_callback = self._menu
+        barra = QScrollBar(Qt.Vertical)
+        vista.set_scrollbar(barra)
+        self.hueco.addWidget(vista, 1)
+        self.hueco.addWidget(barra)
+        self.pila.setCurrentWidget(self.zona)
+        if self.v.tabs.currentWidget() is self:
+            vista.setFocus()
+        self.v.usado(eq)
+        self.cambia.emit()
+
+    def _escribir_clave(self, vista):
+        """Una sola vez, y solo si la terminal no muestra lo que se escribe, como hace ssh al pedirla."""
+        if vista is not self.vista or vista.master_fd is None or not self._clave:
+            return
+        try:
+            oculto = not termios.tcgetattr(vista.master_fd)[3] & termios.ECHO
+        except termios.error:
+            return
+        if oculto:
+            clave, self._clave = self._clave, None
+            vista.write_input(clave.encode() + b"\n")
+
+    def _acabada(self):
+        self._clave = None
+        self.pie.show()
+        self.cambia.emit()
+
+    def _menu(self, vista, punto):
+        mod = modulo_terminal()
+        m = QMenu(self)
+        a = m.addAction("Copiar", lambda: mod.clipboard_set(vista.selected_text()))
+        a.setEnabled(bool(vista.selected_text()))
+        m.addAction("Pegar", lambda: vista.write_input(mod.clipboard_get().encode()))
+        m.addSeparator()
+        m.addAction("Seleccionar todo", vista.select_all)
+        m.exec(punto)
+
+
+def entera(s):
+    """¿Está completa la secuencia de escape que empieza en s?"""
+    if len(s) < 2:
+        return False
+    if s[1] == "[":
+        return any("@" <= ch <= "~" for ch in s[2:])
+    if s[1] == "]":
+        return "\x07" in s or "\x1b\\" in s
+    return len(s) > 2 if s[1] in "()" else True
+
+
+# ------------------------------------------------------------------ ventana
+
+class BarraCompleta(QFrame):
+    """En pantalla completa aparece al llevar el ratón arriba."""
+
+    def __init__(self, ventana):
+        super().__init__(ventana)
+        self.setObjectName("flotante")
+        h = QHBoxLayout(self)
+        h.setContentsMargins(16, 6, 8, 6)
+        h.setSpacing(6)
+        self.nombre = etiqueta("", "nombre")
+        h.addWidget(self.nombre)
+        self.ayuda = etiqueta("Ctrl+Alt+Intro para salir", "dim")
+        h.addWidget(self.ayuda)
+        h.addSpacing(12)
+        self.mas = boton_icono("view-more-symbolic", "Opciones de la sesión")
+        self.mas.clicked.connect(lambda: ventana.menu_sesion(self.mas))
+        h.addWidget(self.mas)
+        h.addWidget(boton_icono("view-restore-symbolic", "Salir de pantalla completa", ventana.alternar_completa))
+        self.reloj = QTimer(self, singleShot=True)
+        self.reloj.timeout.connect(self._quitar)
+        self.hide()
+
+    def ensenar(self, ms):
+        self.adjustSize()
+        self.move((self.parentWidget().width() - self.width()) // 2, 0)
+        self.show()
+        self.raise_()
+        self.reloj.start(ms)
+
+    def _quitar(self):
+        if self.underMouse() or QApplication.activePopupWidget():
+            self.reloj.start(600)
+        else:
+            self.hide()
+
+
+class Ventana(QMainWindow):
+    def __init__(self):
+        super().__init__()
+        self.setWindowTitle("Escritorio remoto")
+        self.resize(1080, 700)
+        self.setMinimumSize(620, 420)
+        self.equipos = Equipos()
+        self.atajos = AtajosRemotos()
+        estilo(self, hoja)
+        self.tabs = Pestanas(con_nueva=True)
+        self.tabs.setTabsClosable(True)
+        self.tabs.setMovable(False)
+        self.setCentralWidget(self.tabs)
+        self.pagina = PaginaEquipos(self)
+        self.tabs.addTab(self.pagina, theme_icon("computer-symbolic"), "Equipos")
+        self.tabs.tabBar().set_fija(0)
+        extremo = QWidget()
+        h = QHBoxLayout(extremo)
+        h.setContentsMargins(0, 0, 0, 0)
+        h.setSpacing(2)
+        self.b_completa = boton_icono("view-fullscreen-symbolic", "Pantalla completa (Ctrl+Alt+Intro)",
+                                      self.alternar_completa, 18)
+        self.b_mas = boton_icono("view-more-symbolic", "Opciones de la sesión", None, 18)
+        self.b_mas.clicked.connect(lambda: self.menu_sesion(self.b_mas))
+        h.addWidget(self.b_completa)
+        h.addWidget(self.b_mas)
+        self.tabs.tabBar().poner_derecha(extremo)
+        self.extremo = extremo
+        self.tabs.tabCloseRequested.connect(self.cerrar_pestana)
+        self.tabs.currentChanged.connect(self._otra_pestana)
+        self.tabs.tabBar().nueva_pestana.connect(self.nueva)
+        self.flotante = BarraCompleta(self)
+        for teclas in ("Ctrl+Alt+Return", "F11"):
+            QShortcut(QKeySequence(teclas), self, self.alternar_completa)
+        QShortcut(QKeySequence("Ctrl+N"), self.pagina, self.nueva, context=Qt.WidgetWithChildrenShortcut)
+        self.pagina.llenar()
+        self._otra_pestana()
+
+    # ------------------------------------------------------------ equipos
+    def nueva(self):
+        self._dialogo(None)
+
+    def _dialogo(self, eq):
+        d = DialogoEquipo(self, eq)
+        if not d.exec():
+            return
+        nuevo, clave = d.datos()
+        if eq and eq.get("recordar") and not nuevo["recordar"]:
+            Llavero.borrar(self, nuevo["id"])
+        self.equipos.poner(nuevo)
+        if clave and nuevo["recordar"]:
+            self.recordar_clave(nuevo, clave)
+        self.pagina.llenar()
+        self.tabs.setCurrentIndex(0)
+
+    def recordar_clave(self, eq, clave):
+        def hecho(bien):
+            if not bien:
+                eq["recordar"] = False
+                self.equipos.poner(eq)
+                QMessageBox.warning(self, "Llavero", "No se ha podido guardar la contraseña en el llavero. "
+                                                     "Se pedirá cada vez.")
+        Llavero.guardar(self, eq, clave, hecho)
+
+    def usado(self, eq):
+        if any(e["id"] == eq["id"] for e in self.equipos.lista):     # pudo borrarse con la sesión abierta
+            eq["usado"] = int(time.time())
+            self.equipos.poner(eq)
+            self.pagina.llenar()
+
+    def menu_equipo(self, eq, punto):
+        m = QMenu(self)
+        m.addAction("Conectar", lambda: self.conectar(eq))
+        m.addAction("Editar…", lambda: self._dialogo(eq))
+        m.addAction("Duplicar", lambda: self._duplicar(eq))
+        m.addSeparator()
+        m.addAction("Eliminar", lambda: self._eliminar(eq))
+        m.exec(punto)
+
+    def _duplicar(self, eq):
+        self.equipos.poner(dict(eq, id=uuid.uuid4().hex, nombre=eq["nombre"] + " (copia)", usado=0, recordar=False))
+        self.pagina.llenar()
+
+    def _eliminar(self, eq):
+        m = QMessageBox(QMessageBox.Question, "Eliminar", f"¿Eliminar la conexión «{eq['nombre']}»?",
+                        parent=self)
+        m.setInformativeText("También se borra su contraseña del llavero." if eq.get("recordar") else "")
+        si = m.addButton("Eliminar", QMessageBox.AcceptRole)
+        m.addButton("Cancelar", QMessageBox.RejectRole)
+        m.exec()
+        if m.clickedButton() is si:
+            if eq.get("recordar"):
+                Llavero.borrar(self, eq["id"])
+            self.equipos.quitar(eq)
+            self.pagina.llenar()
+
+    # ------------------------------------------------------------ sesiones
+    def conectar(self, eq):
+        for i in range(1, self.tabs.count()):           # ya abierta: se va a ella
+            if self.tabs.widget(i).ident() == eq["id"]:
+                self.tabs.setCurrentIndex(i)
+                return
+        s = (SesionSSH if eq["tipo"] == "ssh" else SesionPantalla)(self, dict(eq))
+        s.cerrar.connect(lambda: self.quitar_sesion(s))
+        s.cambia.connect(self._refrescar)
+        self.tabs.setCurrentIndex(self.tabs.addTab(s, theme_icon(TIPOS[eq["tipo"]][1]), eq["nombre"]))
+        s.empezar()
+
+    def quitar_sesion(self, s):
+        self.salir_de_completa(s)
+        s.acabar()
+        i = self.tabs.indexOf(s)
+        if i >= 0:
+            self.tabs.removeTab(i)
+        s.deleteLater()
+
+    def cerrar_pestana(self, i):
+        s = self.tabs.widget(i)
+        if isinstance(s, Sesion):
+            self.quitar_sesion(s)
+
+    def sesion(self):
+        s = self.tabs.currentWidget()
+        return s if isinstance(s, Sesion) else None
+
+    def _otra_pestana(self, *_):
+        self._refrescar()
+        s = self.sesion()
+        if s:
+            s.entrar()
+
+    def _refrescar(self):
+        s = self.sesion()
+        self.extremo.setVisible(bool(s and s.activa()))
+        self.b_mas.setVisible(isinstance(s, SesionPantalla))
+
+    def menu_sesion(self, donde):
+        s = self.sesion()
+        if not isinstance(s, SesionPantalla) or not s.activa():
+            return
+        p = s.pantalla
+        CTRL, ALT, SUPR, SUPER, TAB = (29, 0xFFE3), (56, 0xFFE9), (111, 0xFFFF), (125, 0xFFEB), (15, 0xFF09)
+        m = QMenu(self)
+        m.addAction("Enviar Ctrl+Alt+Supr", lambda: p.enviar_combinacion(CTRL, ALT, SUPR))
+        m.addAction("Enviar tecla Windows (Super)", lambda: p.enviar_combinacion(SUPER))
+        m.addAction("Enviar Alt+Tab", lambda: p.enviar_combinacion(ALT, TAB))
+        m.addSeparator()
+
+        def opcion(texto, clave, si, fn):
+            def cambiar(v):
+                fn(v)
+                s.eq[clave] = v
+                if any(e["id"] == s.eq["id"] for e in self.equipos.lista):
+                    self.equipos.poner(s.eq)
+            a = m.addAction(texto)
+            a.setCheckable(True)
+            a.setChecked(si)
+            a.toggled.connect(cambiar)
+        opcion("Adaptar la pantalla del otro equipo", "seguir", p.seguir_tamano, p.poner_seguir_tamano)
+        opcion("Agrandar la imagen hasta llenar la ventana", "ampliar", p.ampliar,
+               lambda v: (setattr(p, "ampliar", v), p.update()))
+        m.addSeparator()
+        m.addAction("Desconectar", s.cerrar.emit)
+        punto = donde.mapToGlobal(donde.rect().bottomRight())
+        punto.setX(punto.x() - m.sizeHint().width())
+        m.exec(punto)
+        s.entrar()
+
+    # ------------------------------------------------------------ pantalla completa
+    def alternar_completa(self):
+        s = self.sesion()
+        if self.isFullScreen():
+            self.atajos.soltar()
+            self.flotante.hide()
+            self.tabs.tabBar().show()
+            self.showNormal()
+        elif s and s.activa():
+            self.tabs.tabBar().hide()
+            self.showFullScreen()
+            if isinstance(s, SesionPantalla):           # en la terminal los atajos siguen siendo del escritorio
+                self.atajos.capturar(self.windowHandle())
+            self.flotante.nombre.setText(s.eq["nombre"])
+            self.flotante.mas.setVisible(isinstance(s, SesionPantalla))
+            QTimer.singleShot(250, self, lambda: self.isFullScreen() and self.flotante.ensenar(3500))
+        if s:
+            s.entrar()
+
+    def salir_de_completa(self, s):
+        if self.isFullScreen() and self.sesion() is s:
+            self.alternar_completa()
+
+    def raton_en_borde(self, y):
+        if self.isFullScreen() and y <= 2 and self.flotante.isHidden():
+            self.flotante.ensenar(1200)
+
+    def closeEvent(self, e):
+        n = sum(self.tabs.widget(i).activa() for i in range(1, self.tabs.count()))
+        if n:
+            m = QMessageBox(QMessageBox.Question, "Cerrar", "¿Cerrar la sesión abierta?" if n == 1 else
+                            f"¿Cerrar las {n} sesiones abiertas?", parent=self)
+            m.setInformativeText("Los programas abiertos en Windows o por VNC siguen allí. Lo que esté en marcha en "
+                                 "una terminal se detendrá.")
+            si = m.addButton("Cerrar", QMessageBox.AcceptRole)
+            m.addButton("Cancelar", QMessageBox.RejectRole)
+            m.exec()
+            if m.clickedButton() is not si:
+                e.ignore()
+                return
+        self.atajos.soltar()
+        for i in range(1, self.tabs.count()):
+            self.tabs.widget(i).acabar()
+        e.accept()
+
+
+def main():
+    app = QApplication(sys.argv)
+    init_app(app, APP, APP)
+    if not instancia_unica(APP, sys.argv[1:]):
+        return 0
+    v = Ventana()
+    v.show()
+    return app.exec()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

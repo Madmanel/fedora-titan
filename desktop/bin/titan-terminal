@@ -12,6 +12,8 @@ import subprocess
 import sys
 import termios
 import time
+from collections import deque
+from functools import lru_cache
 
 from PySide6.QtCore import Qt, QSize, QPointF, QRect, QRectF, QSocketNotifier, QTimer, QSettings, QSignalBlocker, Signal, QUrl
 from PySide6.QtGui import (QAction, QColor, QDesktopServices, QFont, QFontMetricsF, QIcon, QKeySequence,
@@ -38,9 +40,11 @@ DEFAULT_BG = QColor(SCHEMES["Oscuro"]["bg"])
 CURSOR_COLOR = QColor(SCHEMES["Oscuro"]["cursor"])
 BASE16 = list(SCHEMES["Oscuro"]["base16"])
 
+HISTORIAL = 10000   # líneas; compactadas ocupan poco (véase compactar)
+
 TERM_CONFIG = {
     "font_family": "Adwaita Sans Mono", "font_size": 11, "scheme": "Oscuro",
-    "scrollback": 1500, "shell": os.environ.get("SHELL") or "/bin/bash",
+    "scrollback": HISTORIAL, "shell": os.environ.get("SHELL") or "/bin/bash",
     "start_dir": HOME,
 }
 
@@ -135,30 +139,87 @@ def drawn_icon(kind, color, size=32):
     return QIcon(pm)
 
 
+@lru_cache(maxsize=4096)
+def color_de(*spec):
+    """Un solo QColor por color: el historial guarda referencias, no copias."""
+    return QColor(*spec)
+
+
 def color_256(n):
     if 0 <= n < 16:
-        return QColor(BASE16[n])
+        return color_de(BASE16[n])
     if 16 <= n < 232:
         n -= 16
         r, g, b = n // 36, (n % 36) // 6, n % 6
         steps = [0, 95, 135, 175, 215, 255]
-        return QColor(steps[r], steps[g], steps[b])
+        return color_de(steps[r], steps[g], steps[b])
     if 232 <= n < 256:
         v = 8 + (n - 232) * 10
-        return QColor(v, v, v)
+        return color_de(v, v, v)
     return DEFAULT_FG
+
+
+def _sesion_propia():
+    """En el proceso hijo: sesión nueva con este terminal como suyo. bash lo consigue solo, pero
+    con «-e ssh …» ssh no podía pedir la contraseña."""
+    os.setsid()
+    fcntl.ioctl(0, termios.TIOCSCTTY, 0)
 
 
 def blank_cell():
     return [" ", None, None, False, False, False]
 
 
+SIN_ESTILO = blank_cell()[1:]
+
+
+def compactar(fila):
+    """Fila que pasa al historial: su texto y los tramos con color o estilo, sin el blanco final.
+    Con una lista por celda, 1500 líneas ocupaban 23 MB; así, 10 000 ocupan 5."""
+    n = len(fila)
+    while n:
+        ch, fg, bg, bold, underline, reverse = fila[n - 1]
+        if ch != " " or bg is not None or underline or reverse:
+            break
+        n -= 1
+    tramos = []
+    ini, previo = 0, None
+    for c in range(n):
+        estilo = fila[c][1:]
+        if estilo != previo:
+            if previo is not None and previo != SIN_ESTILO:
+                tramos.append((ini, c, *previo))
+            ini, previo = c, estilo
+    if previo is not None and previo != SIN_ESTILO:
+        tramos.append((ini, n, *previo))
+    return "".join([celda[0] for celda in fila[:n]]), tuple(tramos)
+
+
+def expandir(linea, cols):
+    """Celdas de una línea del historial, con al menos cols columnas."""
+    texto, tramos = linea
+    celdas = [[ch, None, None, False, False, False] for ch in texto]
+    for ini, fin, *estilo in tramos:
+        for c in range(ini, fin):
+            celdas[c][1:] = estilo
+    celdas.extend(blank_cell() for _ in range(cols - len(celdas)))
+    return celdas
+
+
 class Screen:
     def __init__(self, rows=24, cols=80):
         self.rows, self.cols = rows, cols
         self.grid = [[blank_cell() for _ in range(cols)] for _ in range(rows)]
-        self.scrollback = []
-        self.max_scroll = 1500
+        self.scrollback = deque()   # líneas compactadas, de la más antigua a la más nueva
+        self.max_scroll = HISTORIAL
+        self.entradas = 0           # líneas que han entrado en el historial desde el principio
+        self.descartadas = 0        # líneas antiguas tiradas por llegar al límite
+        self.borrados = 0           # veces que un programa ha vaciado el historial
+        self.pendiente = ""         # secuencia de escape cortada entre dos lecturas
+        self.raton = set()          # modos de ratón pedidos por el programa (1000, 1002, 1003)
+        self.raton_sgr = False
+        self.rueda_flechas = True   # modo 1007: rueda = flechas en la pantalla alternativa
+        self.cursor_app = False
         self.r = self.c = 0
         self.fg = None
         self.bg = None
@@ -188,27 +249,51 @@ class Screen:
             return
 
         def fit(grid):
+            """Ajusta el ancho y, si sobran filas por abajo, las recorta."""
             new = [[blank_cell() for _ in range(cols)] for _ in range(rows)]
             for r in range(min(rows, len(grid))):
                 for c in range(min(cols, len(grid[r]))):
                     new[r][c] = grid[r][c]
             return new
 
-        self.grid = fit(self.grid)
+        def alto(grid, r):
+            """Al encoger, lo de arriba pasa al historial; al agrandar, vuelve de él."""
+            if len(grid) > rows:
+                fuera = max(0, r - (rows - 1))
+                for fila in grid[:fuera]:
+                    self.guardar(fila)
+                return grid[fuera:], r - fuera
+            vuelven = min(rows - len(grid), len(self.scrollback))
+            arriba = [expandir(self.scrollback.pop(), cols) for _ in range(vuelven)][::-1]
+            self.entradas -= vuelven
+            return arriba + grid, r + vuelven
+
         if self.saved_main is not None:
             sg, sr, sc, stop, sbottom = self.saved_main
+            sg, sr = alto(sg, sr)
             self.saved_main = (fit(sg), min(sr, rows - 1), min(sc, cols - 1), 0, rows - 1)
+        else:
+            self.grid, self.r = alto(self.grid, self.r)
+        self.grid = fit(self.grid)
         self.rows, self.cols = rows, cols
         self.top, self.bottom = 0, rows - 1
         self.clamp_cursor()
+
+    def guardar(self, fila):
+        self.scrollback.append(compactar(fila))
+        self.entradas += 1
+        self.recortar()
+
+    def recortar(self):
+        while len(self.scrollback) > self.max_scroll:
+            self.scrollback.popleft()
+            self.descartadas += 1
 
     def scroll_up(self, n=1):
         for _ in range(max(1, n)):
             removed = self.grid.pop(self.top)
             if self.top == 0 and not self.alt_screen:
-                self.scrollback.append(removed)
-                if len(self.scrollback) > self.max_scroll:
-                    self.scrollback = self.scrollback[-self.max_scroll:]
+                self.guardar(removed)
             self.grid.insert(self.bottom, [blank_cell() for _ in range(self.cols)])
 
     def scroll_down(self, n=1):
@@ -264,17 +349,17 @@ class Screen:
             elif p == 27:
                 self.reverse = False
             elif 30 <= p <= 37:
-                self.fg = QColor(BASE16[p - 30])
+                self.fg = color_de(BASE16[p - 30])
             elif p == 39:
                 self.fg = None
             elif 40 <= p <= 47:
-                self.bg = QColor(BASE16[p - 40])
+                self.bg = color_de(BASE16[p - 40])
             elif p == 49:
                 self.bg = None
             elif 90 <= p <= 97:
-                self.fg = QColor(BASE16[p - 90 + 8])
+                self.fg = color_de(BASE16[p - 90 + 8])
             elif 100 <= p <= 107:
-                self.bg = QColor(BASE16[p - 100 + 8])
+                self.bg = color_de(BASE16[p - 100 + 8])
             elif p in (38, 48) and i + 1 < len(params):
                 target = "fg" if p == 38 else "bg"
                 mode = params[i + 1]
@@ -282,7 +367,7 @@ class Screen:
                     setattr(self, target, color_256(params[i + 2]))
                     i += 2
                 elif mode == 2 and i + 4 < len(params):
-                    setattr(self, target, QColor(params[i + 2], params[i + 3], params[i + 4]))
+                    setattr(self, target, color_de(params[i + 2], params[i + 3], params[i + 4]))
                     i += 4
             i += 1
 
@@ -302,6 +387,7 @@ class Screen:
                 self.grid[r] = [blank_cell() for _ in range(self.cols)]
             if mode == 3:
                 self.scrollback.clear()
+                self.borrados += 1
             if mode == 2:
                 self.r = self.c = 0
         elif mode == 1:
@@ -314,12 +400,16 @@ class Screen:
                 self.grid[r] = [blank_cell() for _ in range(self.cols)]
 
     def feed(self, text, title_cb=None):
+        # El pty entrega la salida a trozos y puede partir una secuencia por la mitad
+        text = self.pendiente + text
+        self.pendiente = ""
         i = 0
         n = len(text)
         while i < n:
             ch = text[i]
             if ch == "\x1b":
                 if i + 1 >= n:
+                    self.pendiente = text[i:]
                     break
                 nxt = text[i + 1]
                 if nxt == "[":
@@ -327,22 +417,27 @@ class Screen:
                     while j < n and not ("@" <= text[j] <= "~"):
                         j += 1
                     if j >= n:
+                        self.pendiente = text[i:]
                         break
                     seq = text[i + 2:j]
                     final = text[j]
                     i = j + 1
                     self._csi(seq, final)
                     continue
-                elif nxt == "]":
+                elif nxt in "]P_^X":
+                    # OSC y cadenas DCS, APC, PM y SOS: acaban en BEL o en ESC \
                     j = i + 2
                     while j < n and text[j] not in ("\x07", "\x1b"):
                         j += 1
+                    if (j >= n or (text[j] == "\x1b" and j + 1 >= n)) and n - i < 65536:
+                        self.pendiente = text[i:]
+                        break
                     seq = text[i + 2:j]
                     if text.startswith("\x1b\\", j):
                         i = j + 2
                     else:
                         i = j + 1
-                    if ";" in seq:
+                    if nxt == "]" and ";" in seq:
                         code, val = seq.split(";", 1)
                         if code in ("0", "2"):
                             self.title = val
@@ -350,6 +445,9 @@ class Screen:
                                 title_cb(val)
                     continue
                 elif nxt in "()":
+                    if i + 2 >= n:
+                        self.pendiente = text[i:]
+                        break
                     i += 3
                     continue
                 elif nxt == "M":
@@ -381,6 +479,9 @@ class Screen:
                     self.grid = [[blank_cell() for _ in range(self.cols)] for _ in range(self.rows)]
                     self.r = self.c = 0
                     self.reset_attr()
+                    self.raton.clear()
+                    self.raton_sgr = self.cursor_app = False
+                    self.rueda_flechas = True
                     i += 2
                     continue
                 else:
@@ -404,6 +505,9 @@ class Screen:
             i += 1
 
     def _csi(self, seq, final):
+        # Consultas y modos que no tenemos (p. ej. «CSI > 1 u»): no son las órdenes sin prefijo
+        if seq[:1] in ("<", "=", ">") or (seq[:1] == "?" and final not in "hlJK"):
+            return
         private = seq.startswith("?")
         if private:
             seq = seq[1:]
@@ -487,6 +591,15 @@ class Screen:
         elif final in ("h", "l") and private:
             if 25 in params:
                 self.cursor_visible = (final == "h")
+            if 1 in params:
+                self.cursor_app = (final == "h")
+            if 1006 in params:
+                self.raton_sgr = (final == "h")
+            if 1007 in params:
+                self.rueda_flechas = (final == "h")
+            for modo in (1000, 1002, 1003):
+                if modo in params:
+                    (self.raton.add if final == "h" else self.raton.discard)(modo)
             if any(m in params for m in (47, 1047, 1049)):
                 if final == "h":
                     if not self.alt_screen:
@@ -512,14 +625,27 @@ class Screen:
         elif final == "n":
             pass
 
+    def total(self):
+        return len(self.scrollback) + len(self.grid)
+
+    def linea(self, n):
+        """Celdas de la línea n contando desde la más antigua, con al menos cols columnas."""
+        sb = len(self.scrollback)
+        if 0 <= n < sb:
+            return expandir(self.scrollback[n], self.cols)
+        if sb <= n < sb + len(self.grid):
+            return self.grid[n - sb]
+        return [blank_cell() for _ in range(self.cols)]
+
+    def texto_linea(self, n):
+        sb = len(self.scrollback)
+        if 0 <= n < sb:
+            return self.scrollback[n][0].rstrip()
+        return "".join([celda[0] for celda in self.linea(n)]).rstrip()
+
     def visible_lines(self, scroll_offset=0):
-        total = self.scrollback + self.grid
-        end = len(total) - scroll_offset
-        start = max(0, end - self.rows)
-        lines = total[start:end]
-        if len(lines) < self.rows:
-            lines = [[blank_cell() for _ in range(self.cols)] for _ in range(self.rows - len(lines))] + lines
-        return lines
+        primera = max(0, len(self.scrollback) - scroll_offset)
+        return [self.linea(primera + i) for i in range(self.rows)]
 
     def text(self):
         out = []
@@ -543,7 +669,9 @@ class TerminalView(QWidget):
         self.screen = Screen(24, 80)
         self.screen.max_scroll = int(TERM_CONFIG["scrollback"])
         self.setCursor(Qt.IBeamCursor)
-        self.scroll_offset = 0
+        self.scroll_offset = 0          # líneas por encima del final; 0 = abajo del todo
+        self._rueda = 0.0
+        self._repintado = (0, 0.0)      # posición que recuperar mientras un programa redibuja todo
         self.master_fd = None
         self.pid = None
         self.notifier = None
@@ -600,7 +728,7 @@ class TerminalView(QWidget):
         try:
             self.pid = subprocess.Popen(
                 self.command or [shell], stdin=slave, stdout=slave, stderr=slave, cwd=cwd, env=env,
-                preexec_fn=os.setsid, close_fds=True).pid
+                preexec_fn=_sesion_propia, close_fds=True).pid
         finally:
             os.close(slave)
         self.master_fd = master
@@ -613,25 +741,63 @@ class TerminalView(QWidget):
     # ------------------------------------------------------------ scrollbar
     def set_scrollbar(self, bar):
         self.vbar = bar
+        # Que aparezca o no la barra no debe cambiar el ancho del terminal
+        politica = bar.sizePolicy()
+        politica.setRetainSizeWhenHidden(True)
+        bar.setSizePolicy(politica)
         bar.valueChanged.connect(self._scrollbar_moved)
         self._sync_scrollbar()
 
+    def _max_offset(self):
+        return 0 if self.screen.alt_screen else len(self.screen.scrollback)
+
     def _sync_scrollbar(self):
+        """La barra cuenta desde el principio: arriba lo más antiguo, abajo lo último."""
+        max_off = self._max_offset()
+        self.scroll_offset = max(0, min(max_off, self.scroll_offset))
         if self.vbar is None:
             return
-        max_off = len(self.screen.scrollback)
         self.vbar.blockSignals(True)
         self.vbar.setRange(0, max_off)
         self.vbar.setPageStep(max(1, self.screen.rows))
-        self.vbar.setSingleStep(1)
-        self.vbar.setValue(max(0, min(max_off, self.scroll_offset)))
+        self.vbar.setSingleStep(3)
+        self.vbar.setValue(max_off - self.scroll_offset)
         self.vbar.setVisible(max_off > 0)
         self.vbar.blockSignals(False)
 
     def _scrollbar_moved(self, value):
-        if int(value) != self.scroll_offset:
-            self.scroll_offset = int(value)
-            self.update()
+        self.scroll_to(self.vbar.maximum() - int(value))
+
+    def scroll_to(self, offset):
+        self._repintado = (0, 0.0)
+        self.scroll_offset = offset
+        self._sync_scrollbar()
+        self.update()
+
+    def _seguir_salida(self, entradas, descartadas, borrados):
+        """Tras una salida nueva: quien está abajo sigue abajo; quien ha subido a leer no se mueve."""
+        scr = self.screen
+        tiradas = scr.descartadas - descartadas
+        if scr.borrados != borrados:
+            self.clear_selection()
+        elif tiradas:
+            if self.sel_start is not None and self.sel_end is not None:
+                self.sel_start = (self.sel_start[0] - tiradas, self.sel_start[1])
+                self.sel_end = (self.sel_end[0] - tiradas, self.sel_end[1])
+                if max(self.sel_start, self.sel_end)[0] < 0:
+                    self.clear_selection()
+            self.search_matches = [(ar - tiradas, sc, ec) for ar, sc, ec in self.search_matches]
+        destino, hasta = self._repintado
+        ahora = time.monotonic()
+        if scr.borrados != borrados and (self.scroll_offset or ahora < hasta):
+            # Vacía el historial y lo vuelve a escribir (Claude Code): se conserva la distancia al final
+            destino = max(destino if ahora < hasta else 0, self.scroll_offset)
+            hasta = ahora + 0.2
+        if ahora < hasta:
+            self._repintado = (destino, ahora + 0.2)
+            self.scroll_offset = destino
+        elif self.scroll_offset:
+            self.scroll_offset += scr.entradas - entradas
 
     # ------------------------------------------------------------ PTY
     def _read_pty(self, *_):
@@ -648,17 +814,13 @@ class TerminalView(QWidget):
             return
         text = self.decoder.decode(data)
         if text:
-            old_sb = len(self.screen.scrollback)
+            antes = (self.screen.entradas, self.screen.descartadas, self.screen.borrados)
             self.screen.feed(text, self.title_callback)
-            grew = len(self.screen.scrollback) - old_sb
-            if grew > 0 and self.sel_start is not None and self.sel_end is not None:
-                self.sel_start = (self.sel_start[0] + grew, self.sel_start[1])
-                self.sel_end = (self.sel_end[0] + grew, self.sel_end[1])
+            self._seguir_salida(*antes)
             if self.screen.bell_count != self._last_bell:
                 self._last_bell = self.screen.bell_count
                 self._bell_until = time.time() + 0.35
                 QTimer.singleShot(380, self.update)
-            self.scroll_offset = 0
             if self.search_query:
                 self._compute_search(keep_index=True)
             self._sync_scrollbar()
@@ -684,16 +846,18 @@ class TerminalView(QWidget):
             os.write(self.master_fd, data)
         except OSError:
             pass
-        if self.scroll_offset:
-            self.scroll_offset = 0
-            self._sync_scrollbar()
+        if self.scroll_offset or self._repintado[0]:
+            self.scroll_to(0)
 
     def resizeEvent(self, event):
         if event is not None:
             super().resizeEvent(event)
         cols, rows = self._cols_rows()
         if cols != self.screen.cols or rows != self.screen.rows:
+            antes = self.screen.entradas
             self.screen.resize(rows, cols)
+            if self.scroll_offset:
+                self.scroll_offset = max(0, self.scroll_offset + self.screen.entradas - antes)
             self._set_winsize()
             if self.search_query:
                 self._compute_search(keep_index=True)
@@ -702,10 +866,7 @@ class TerminalView(QWidget):
 
     # ------------------------------------------------------------ selección / enlaces
     def _line_at(self, abs_row):
-        total = self.screen.scrollback + self.screen.grid
-        if 0 <= abs_row < len(total):
-            return total[abs_row]
-        return [blank_cell() for _ in range(self.screen.cols)]
+        return self.screen.linea(abs_row)
 
     def _abs_pos(self, pos):
         sb = len(self.screen.scrollback)
@@ -716,7 +877,7 @@ class TerminalView(QWidget):
         return (sb - self.scroll_offset + row, col)
 
     def _line_string(self, abs_row):
-        return "".join(c[0] for c in self._line_at(abs_row)).rstrip()
+        return self.screen.texto_linea(abs_row)
 
     def _url_at(self, abs_row, col):
         text = self._line_string(abs_row)
@@ -798,8 +959,9 @@ class TerminalView(QWidget):
         low = q.lower()
         qlen = len(low)
         matches = []
-        for ar, cells in enumerate(self._total_lines()):
-            text = "".join(c[0] for c in cells).rstrip()
+        textos = [linea[0] for linea in self.screen.scrollback]
+        textos += ["".join([c[0] for c in fila]).rstrip() for fila in self.screen.grid]
+        for ar, text in enumerate(textos):
             if not text:
                 continue
             lowtext = text.lower()
@@ -817,9 +979,6 @@ class TerminalView(QWidget):
                 self.search_index = min(self.search_index, len(matches) - 1)
         else:
             self.search_index = -1
-
-    def _total_lines(self):
-        return self.screen.scrollback + self.screen.grid
 
     def search_step(self, delta):
         n = len(self.search_matches)
@@ -848,7 +1007,14 @@ class TerminalView(QWidget):
 
     # ------------------------------------------------------------ pintado
     def paintEvent(self, event):
+        # Una excepción con el QPainter abierto puede tumbar la app entera
         p = QPainter(self)
+        try:
+            self._pintar(p)
+        finally:
+            p.end()
+
+    def _pintar(self, p):
         p.fillRect(self.rect(), DEFAULT_BG)
         p.setFont(self.font_mono)
         lines = self.screen.visible_lines(self.scroll_offset)
@@ -941,7 +1107,6 @@ class TerminalView(QWidget):
             p.setPen(QPen(QColor("#e06c75"), 2))
             p.setBrush(Qt.NoBrush)
             p.drawRect(self.rect().adjusted(1, 1, -2, -2))
-        p.end()
 
     # ------------------------------------------------------------ ratón
     def mousePressEvent(self, event):
@@ -1008,14 +1173,36 @@ class TerminalView(QWidget):
         self.update()
 
     def wheelEvent(self, event):
-        delta = event.angleDelta().y()
-        max_off = len(self.screen.scrollback)
-        if delta > 0:
-            self.scroll_offset = min(max_off, self.scroll_offset + 3)
+        # 120 = una muesca de ratón = 3 líneas; los paneles táctiles mandan fracciones
+        self._rueda += event.angleDelta().y() * 3 / 120
+        lineas = int(self._rueda)
+        self._rueda -= lineas
+        event.accept()
+        if not lineas:
+            return
+        scr = self.screen
+        local = bool(event.modifiers() & Qt.ShiftModifier)
+        if scr.raton and not local:
+            self._rueda_al_programa(lineas, event.position())
+        elif scr.alt_screen:
+            # less, man, nano…: no hay historial, el que se desplaza es el programa
+            if scr.rueda_flechas and not local:
+                flecha = ("\x1bO" if scr.cursor_app else "\x1b[") + ("A" if lineas > 0 else "B")
+                self.write_input((flecha * abs(lineas)).encode())
         else:
-            self.scroll_offset = max(0, self.scroll_offset - 3)
-        self._sync_scrollbar()
-        self.update()
+            self.scroll_to(self.scroll_offset + lineas)
+
+    def _rueda_al_programa(self, lineas, pos):
+        scr = self.screen
+        col = max(0, min(scr.cols - 1, int(pos.x() // self.cell_w))) + 1
+        fila = max(0, min(scr.rows - 1, int(pos.y() // self.cell_h))) + 1
+        boton = 64 if lineas > 0 else 65
+        if scr.raton_sgr:
+            aviso = f"\x1b[<{boton};{col};{fila}M".encode()
+        else:
+            aviso = b"\x1b[M" + bytes((32 + boton, 32 + min(col, 223), 32 + min(fila, 223)))
+        # Un aviso por muesca: el programa decide cuántas líneas baja
+        self.write_input(aviso * max(1, abs(lineas) // 3))
 
     # ------------------------------------------------------------ teclado
     def _key_seq(self, event):
@@ -1033,7 +1220,10 @@ class TerminalView(QWidget):
             Qt.Key_F9: "\x1b[20~", Qt.Key_F10: "\x1b[21~", Qt.Key_F11: "\x1b[23~", Qt.Key_F12: "\x1b[24~",
         }
         if key in app_map and not (ctrl or alt):
-            return app_map[key]
+            seq = app_map[key]
+            if self.screen.cursor_app and len(seq) == 3:
+                seq = "\x1bO" + seq[2]
+            return seq
         if key == Qt.Key_Return or key == Qt.Key_Enter:
             return "\r"
         if key == Qt.Key_Backspace:
@@ -1065,24 +1255,16 @@ class TerminalView(QWidget):
             self.write_input(clipboard_get().encode("utf-8"))
             return
         if shift and event.key() == Qt.Key_PageUp:
-            self.scroll_offset = min(len(self.screen.scrollback), self.scroll_offset + self.screen.rows)
-            self._sync_scrollbar()
-            self.update()
+            self.scroll_to(self.scroll_offset + self.screen.rows)
             return
         if shift and event.key() == Qt.Key_PageDown:
-            self.scroll_offset = max(0, self.scroll_offset - self.screen.rows)
-            self._sync_scrollbar()
-            self.update()
+            self.scroll_to(self.scroll_offset - self.screen.rows)
             return
         if ctrl and shift and event.key() == Qt.Key_Home:
-            self.scroll_offset = len(self.screen.scrollback)
-            self._sync_scrollbar()
-            self.update()
+            self.scroll_to(self._max_offset())
             return
         if ctrl and shift and event.key() == Qt.Key_End:
-            self.scroll_offset = 0
-            self._sync_scrollbar()
-            self.update()
+            self.scroll_to(0)
             return
         seq = self._key_seq(event)
         if seq is not None:
@@ -1294,9 +1476,13 @@ class TerminalWindow(QMainWindow):
         except Exception:
             fs = 11
         try:
-            hist = int(self.settings.value("scrollback", 1500))
+            hist = int(self.settings.value("scrollback", HISTORIAL))
         except Exception:
-            hist = 1500
+            hist = HISTORIAL
+        # 1500 era el valor de fábrica y quedaba guardado al cerrar: se sube una sola vez
+        if hist == 1500 and not self.settings.contains("historial_ampliado"):
+            hist = HISTORIAL
+        self.settings.setValue("historial_ampliado", 1)
         try:
             op = float(self.settings.value("opacity", 1.0))
         except Exception:
@@ -1701,8 +1887,7 @@ class TerminalWindow(QMainWindow):
             v = self._view_at(i)
             if v:
                 v.screen.max_scroll = self.cfg["scrollback"]
-                if len(v.screen.scrollback) > v.screen.max_scroll:
-                    v.screen.scrollback = v.screen.scrollback[-v.screen.max_scroll:]
+                v.screen.recortar()
                 v._compute_search(keep_index=True)
                 v._sync_scrollbar()
         self._apply_fonts()
@@ -1717,7 +1902,7 @@ class TerminalWindow(QMainWindow):
             "Ctrl+Shift+C / Ctrl+Insert  Copiar selección (Ctrl+C si hay selección)\nCtrl+Shift+V / Shift+Insert  Pegar\nCtrl+Shift+A  Seleccionar todo\n"
             "Ctrl+Shift+F  Buscar\nIntro / Mayús+Intro  Siguiente / anterior coincidencia (en búsqueda)\n"
             "Ctrl++ / Ctrl+- / Ctrl+0  Zoom\nF11  Pantalla completa\n"
-            "Mayús+RePág / Mayús+AvPág  Desplazar historial\nCtrl+clic  Abrir enlace")
+            "Mayús+RePág / Mayús+AvPág  Desplazar historial\nCtrl+Mayús+Inicio / Ctrl+Mayús+Fin  Ir al principio / al final\nCtrl+clic  Abrir enlace")
 
     def closeEvent(self, event):
         try:

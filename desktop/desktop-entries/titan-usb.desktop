@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=USB de arranque
+Comment=Grabar una imagen ISO en un USB para instalar o probar un sistema
+Exec=/usr/bin/titan-usb %f
+Icon=titan-usb
+Terminal=false
+Categories=System;Utility;
+Keywords=usb;iso;imagen;grabar;arranque;pendrive;instalar;windows;linux;etcher;media writer;
+MimeType=application/vnd.efi.iso;application/x-cd-image;application/x-raw-disk-image;
+StartupNotify=true
