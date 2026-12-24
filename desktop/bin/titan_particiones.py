@@ -133,7 +133,8 @@ def leer_discos(pruebas=False):
         if not ptuuid.strip("0"):
             ptuuid = ""
         disco = {"ruta": d["path"], "dev": d["name"], "tamano": int(d["size"]), "sector": int(d["log-sec"]),
-                 "nombre": " ".join((d.get("model") or d.get("vendor") or "Disco").replace("_", " ").split()),
+                 "nombre": " ".join(re.sub(r"^0x[0-9a-f]+$", "", d.get("model") or d.get("vendor") or "")
+                                    .replace("_", " ").split()) or "Disco",
                  "tipo": "Memoria USB" if d.get("tran") == "usb" and (not d["rota"] or _sys(d["name"], "removable")) else
                          "Disco USB" if d.get("tran") == "usb" else "Disco duro" if d["rota"] else "SSD",
                  "externo": bool(d.get("hotplug")) or d.get("tran") == "usb", "solo_lectura": bool(d["ro"]),
@@ -441,7 +442,7 @@ def copiar_bloques(origen, desde, destino, hasta, n, avance, hecho=0, asegurar=N
     finally:
         os.close(a)
         os.close(b)
-        buf.close()
+        del buf         # sin close(): un error en curso aún puede apuntar a él y taparía ese error
 
 
 # ------------------------------------------------------------------ diario de movimientos
@@ -518,19 +519,32 @@ class Motor:
     def releer(self, ruta):
         """Avisa al núcleo sin molestar a las otras particiones, que pueden estar montadas."""
         for _i in range(10):
-            # «partx -u» no quita las que ya no existen: se quitan antes una a una
-            hay = {p.get("node") for p in self._tabla(ruta).get("partitions", [])}
-            for p in self.disco(ruta)["partes"]:
-                if p["ruta"] not in hay:
-                    subprocess.run(["partx", "-d", "--nr", str(p["num"]), ruta], capture_output=True, stdin=subprocess.DEVNULL, env=ENTORNO)
-            if hay:
-                subprocess.run(["partx", "-u", ruta], capture_output=True, stdin=subprocess.DEVNULL, env=ENTORNO)
+            # una a una y solo las que cambian: «partx -u» a secas quita y pone las demás, y si hay huecos en la
+            # numeración se deja las últimas
+            t = self._tabla(ruta)
+            s = t.get("sectorsize", 512)
+            tabla = {p["node"]: p for p in t.get("partitions", [])}
+            nucleo = {p["ruta"]: p for p in self.disco(ruta)["partes"]}
+            for nodo, p in nucleo.items():
+                if nodo not in tabla:
+                    self._partx("-d", p["num"], ruta)
+            for nodo, p in tabla.items():
+                num = int(re.search(r"\d+$", nodo).group())
+                if nodo not in nucleo:
+                    self._partx("-a", num, ruta)
+                elif not nucleo[nodo]["extendida"] and \
+                        (nucleo[nodo]["inicio"], nucleo[nodo]["tamano"]) != (p["start"] * s, p["size"] * s):
+                    self._partx("-u", num, ruta)
             if shutil.which("udevadm"):
                 subprocess.run(["udevadm", "settle", "-t", "10"], capture_output=True, stdin=subprocess.DEVNULL, env=ENTORNO)
             if self._nucleo_al_dia(ruta):
                 return
             time.sleep(0.3)
         raise Fallo("El sistema no ha aceptado la nueva tabla de particiones. Reinicia antes de seguir.")
+
+    @staticmethod
+    def _partx(que, num, ruta):
+        subprocess.run(["partx", que, "--nr", str(num), ruta], capture_output=True, stdin=subprocess.DEVNULL, env=ENTORNO)
 
     @staticmethod
     def _tabla(ruta):

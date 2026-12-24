@@ -140,6 +140,32 @@ def main():
         r._decir(fase, 25, 100, [], time.monotonic() - 100, True)
         assert abs(dicho[0]["queda"] - seg) < 2, (fase, dicho)
 
+    # una caja USB que se cuelga pasa al modo de siempre sin perder lo que ya hubiera puesto
+    raiz = sys_de("sda", idVendor="0bda", idProduct="9201")
+    assert ts.usb_uas("sda", raiz) == ""
+    os.makedirs(raiz + "/drivers/uas")
+    os.symlink(raiz + "/drivers/uas", raiz + "/devices/puerto/disco/driver")
+    assert ts.usb_uas("sda", raiz) == "0bda:9201"
+    q = os.path.join(tp.ESTADO, "quirks")
+    for antes, luego in (("\n", "0bda:9201:u"), ("1:2:u\n", "1:2:u,0bda:9201:u"), ("0bda:9201:u\n", "0bda:9201:u\n")):
+        with open(q, "w", encoding="ascii") as fh:
+            fh.write(antes)
+        assert ts.sin_uas("0bda:9201", q)
+        with open(q, encoding="ascii") as fh:
+            assert fh.read() == luego
+    assert not ts.sin_uas("0bda:9201", "/no/existe/quirks")
+
+    # el aviso de desconexión tiene que llegar entero, con el bloque a medio escribir
+    def sin_disco(x, p):
+        raise OSError(errno.ENODEV, "sin disco")
+    try:
+        with ts.Recorrido(q, 512, None, None) as r:
+            r._uno(sin_disco, 0, MIB)
+    except ts.Desconectado:
+        pass
+    else:
+        raise AssertionError("no se ha notado la desconexión")
+
     motor = tp.Motor(pruebas=True)
     nunca = lambda: False  # noqa: E731
     lecturas = []
@@ -166,6 +192,65 @@ def main():
             d = motor.disco(dev)
             assert not d["partes"] and not d["tabla"], d
             print("BIEN ", len(zonas), "zonas malas:", r["vale"], "-", r["por"])
+
+    # pararla o que se desconecte, y seguir donde se quedó aunque cambie de nombre
+    ts.identidad, ts.ANOTAR, ts.REPASO = lambda d: "prueba", 0, 8 * MIB
+    pasar, uno = ts.Recorrido.pasar, ts.Recorrido._uno
+    for zonas, fase, corte, vale in (([], "escribir", "parar", "si"), ([], "comprobar", "parar", "si"),
+                                     ([], "escribir", "cable", "ojo"), ([], "comprobar", "cable", "ojo"),
+                                     ([[20 * MIB, 20 * MIB + 4096, "fija"]], "escribir", "parar", "no"),
+                                     ([[20 * MIB, 20 * MIB + 4096, "fija"]], "comprobar", "cable", "no")):
+        with Malo(zonas) as dev:
+            subprocess.run(["sfdisk", "-q", dev], input="label: gpt\nstart=2048\n", text=True, check=True)
+            subprocess.run(["partx", "-u", dev])
+            lecturas[:] = [bien, bien]
+            ahora, sitios = [""], []
+
+            def pasar_(self, tamano, f, **k):
+                ahora[0] = f
+                return pasar(self, tamano, f, **k)
+
+            def uno_(self, fn, pos, n):
+                sitios.append((ahora[0], pos))
+                if corte == "cable" and ahora[0] == fase and pos >= 100 * MIB:
+                    raise ts.Desconectado("se ha desconectado")
+                return uno(self, fn, pos, n)
+            ts.Recorrido.pasar, ts.Recorrido._uno = pasar_, uno_
+            try:
+                ts.recuperar(motor, dev, motor.disco(dev)["huella"],
+                             lambda: corte == "parar" and ahora[0] == fase and sitios[-1:] == [(fase, 100 * MIB)])
+            except (ts.Parado, ts.Desconectado) as e:
+                assert corte == "parar" or "seguir donde se quedó" in str(e), e
+            else:
+                raise AssertionError("no se ha cortado")
+            finally:
+                ts.Recorrido._uno = uno
+            for p in motor.disco(dev)["partes"]:       # al volver a conectarlo, el núcleo ya no las ve
+                subprocess.run(["partx", "-d", "--nr", str(p["num"]), dev])
+            m = ts.resumen(ts.a_medias(motor.disco(dev)))
+            assert m["paso"] == (1 if fase == "escribir" else 2) and 48 <= m["avance"] <= 52, m
+            corte, sitios[:] = "", []
+            ts.Recorrido._uno = uno_
+            r = ts.recuperar(motor, dev, motor.disco(dev)["huella"], nunca, seguir=True)
+            ts.Recorrido.pasar, ts.Recorrido._uno = pasar, uno
+            assert sitios[0][0] == fase and 88 * MIB <= sitios[0][1] <= 96 * MIB, sitios[0]
+            assert r["vale"] == vale and r["malo"] == (ts.TROZO if zonas else 0), r
+            assert ts.a_medias(motor.disco(dev)) is None and not motor.disco(dev)["tabla"]
+            with open(dev, "rb") as fh:
+                assert zonas or not any(fh.read()), "tiene que haber quedado todo a cero"
+            print("BIEN  seguir:", fase, vale)
+    with Malo([]) as dev:                                 # si después se ha usado para otra cosa, no se toca
+        ts._guardar("prueba", {"fase": "escribir", "pos": 100 * MIB, "tamano": 200 * MIB, "cortes": 0, "malas": []})
+        assert ts.a_medias(motor.disco(dev))
+        subprocess.run(["mkfs.ext4", "-q", dev], check=True)
+        assert ts.a_medias(motor.disco(dev)) is None
+        try:
+            ts.recuperar(motor, dev, motor.disco(dev)["huella"], nunca, seguir=True)
+        except tp.Fallo as e:
+            assert "empezar de cero" in str(e), e
+        else:
+            raise AssertionError("no podía seguir")
+    os.unlink(ts._apunte("prueba"))
 
     # lo que no se puede hacer
     def falla(fn, texto):

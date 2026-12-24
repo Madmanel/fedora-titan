@@ -1,0 +1,85 @@
+#!/usr/bin/python3 -I
+"""Ayudante del instalador: lo único que escribe en los discos. Lo abre la ventana con pkexec.
+
+Recibe una orden JSON por línea y responde con avisos de avance y una línea final con «fin».
+Solo funciona en la sesión en vivo. Una vez empezada, la instalación acaba aunque la ventana desaparezca."""
+import fcntl
+import json
+import os
+import signal
+import subprocess
+import sys
+
+import titan_instalador as ti
+import titan_particiones as tp
+
+
+def decir(**k):
+    try:
+        sys.stdout.write(json.dumps(k) + "\n")
+        sys.stdout.flush()
+    except OSError:          # la ventana ya no está
+        pass
+
+
+def sin_dormir():
+    try:
+        return subprocess.Popen(["systemd-inhibit", "--what=sleep:shutdown:idle:handle-lid-switch", "--mode=block",
+                                 "--who=Instalador", "--why=Instalando el sistema", "cat"],
+                                stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                env=tp.ENTORNO)
+    except OSError:
+        return None
+
+
+def atender(m):
+    if m["orden"] == "mirar":
+        return {"discos": ti.mirar(), "reservados": ti.nombres_reservados(ti.origen())}
+    if m["orden"] != "instalar":
+        raise tp.Fallo("Orden desconocida.")
+    motor, vela = ti.Instalacion(decir), sin_dormir()
+    try:
+        return {"avisos": motor.instalar(m["disco"], m["huella"], m["modo"], m["cuenta"], m.get("tamano"),
+                                           m.get("sitio"), m.get("casa"))}
+    except tp.Fallo as e:
+        return {"error": str(e), "empezado": motor.empezado}
+    except Exception as e:                      # que la ventana sepa si el disco se ha tocado
+        return {"error": f"Error inesperado: {type(e).__name__}: {e}", "empezado": motor.empezado}
+    finally:
+        if vela:
+            vela.stdin.close()
+            vela.wait()
+
+
+def main():
+    if os.geteuid() != 0:
+        sys.exit("Este programa lo abre el instalador con permisos de administrador.")
+    if not ti.en_vivo():
+        sys.exit("El instalador solo funciona al arrancar desde el USB de instalación.")
+    for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP, signal.SIGPIPE):
+        signal.signal(s, signal.SIG_IGN)
+    os.umask(0o022)
+    os.chdir("/")
+    cerrojos = [open("/run/titan-instalador.lock", "w"), open("/run/titan-particiones.lock", "w")]
+    # montajes temporales invisibles para el resto del sistema
+    os.unshare(os.CLONE_NEWNS)
+    subprocess.run(["mount", "--make-rslave", "/"], check=True, env=tp.ENTORNO)
+    for linea in sys.stdin:
+        try:
+            for c in cerrojos:
+                try:
+                    fcntl.flock(c, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except OSError:
+                    raise tp.Fallo("Otro programa está cambiando los discos. Cierra «Particiones» y vuelve a probar.")
+            r = atender(json.loads(linea))
+        except tp.Fallo as e:
+            r = {"error": str(e)}
+        except Exception as e:
+            r = {"error": f"Error inesperado: {type(e).__name__}: {e}"}
+        for c in cerrojos:                      # entre orden y orden, «Particiones» puede trabajar
+            fcntl.flock(c, fcntl.LOCK_UN)
+        decir(fin=True, **r)
+
+
+if __name__ == "__main__":
+    main()
