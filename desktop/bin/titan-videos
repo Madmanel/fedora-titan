@@ -1,4 +1,4 @@
-#!/usr/bin/python3
+#!/usr/bin/python3 -s
 """Vídeos: reproductor de vídeo. Lo abre todo, como VLC, pero sin nada que configurar.
 
 El motor (libmpv) está en titan_mpv.py; aquí solo está la ventana."""

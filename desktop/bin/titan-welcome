@@ -1,4 +1,4 @@
-#!/usr/bin/python3
+#!/usr/bin/python3 -s
 """Primeros pasos: la primera vez que se entra ofrece lo que la ISO no puede llevar (códecs y Chrome).
 
 Esta ventana corre sin permisos; instala /usr/libexec/titan-welcome-helper, que se abre con pkexec.

@@ -1,4 +1,4 @@
-#!/usr/bin/python3
+#!/usr/bin/python3 -s
 """Particiones: editor de particiones.
 
 Se conserva la forma de trabajar de GParted: la barra del disco a escala, la cola de cambios

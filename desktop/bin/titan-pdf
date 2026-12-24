@@ -1,4 +1,4 @@
-#!/usr/bin/python3
+#!/usr/bin/python3 -s
 """Visor de PDF de Titan: miniaturas, índice, búsqueda, zoom, impresión y metadatos."""
 import hashlib
 import json

@@ -1,4 +1,4 @@
-#!/usr/bin/python3
+#!/usr/bin/python3 -s
 """Sonido de Titan: dispositivos, perfiles, micrófono y mezclador de aplicaciones (PipeWire / wpctl)."""
 import json
 import math

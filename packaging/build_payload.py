@@ -156,7 +156,7 @@ copy_file(os.path.join(REPO, "desktop/session/titan-nasa-carousel"), "usr/bin/ti
 write("usr/bin/lxstore", """#!/bin/sh
 # Lanzador de la Tienda (lxstore)
 export PYTHONPATH="/usr/share/lxstore${PYTHONPATH:+:$PYTHONPATH}"
-exec /usr/bin/python3 -m lxstore "$@"
+exec /usr/bin/python3 -s -m lxstore "$@"
 """, 0o755)
 copy_tree(os.path.join(REPO, "lxstore/lxstore"), "usr/share/lxstore/lxstore",
           ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
@@ -380,7 +380,7 @@ panel)
 msg)
     shift; exec quickshell -p "$SHELL_DIR" ipc call shell "$@" ;;
 modo)
-    exec /usr/bin/python3 "$BASE/modo.py" "$2" ;;
+    exec /usr/bin/python3 -s "$BASE/modo.py" "$2" ;;
 bloquear)
     f="${XDG_RUNTIME_DIR:?}/titan-bloqueada"
     exec 9>"$f.lock"
@@ -453,7 +453,7 @@ done
 CONF="${XDG_RUNTIME_DIR:?}/titan-labwc"
 rm -rf "$CONF"; cp -r "$BASE/config" "$CONF"
 trap 'rm -rf "$CONF"' EXIT
-/usr/bin/python3 "$BASE/modo.py" actual >/dev/null 2>&1 || true
+/usr/bin/python3 -s "$BASE/modo.py" actual >/dev/null 2>&1 || true
 labwc -C "$CONF" >"$LOG" 2>&1
 ''', 0o755)
 

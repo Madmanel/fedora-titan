@@ -1,4 +1,4 @@
-#!/usr/bin/python3
+#!/usr/bin/python3 -s
 """Captura de pantalla de Titan (Super+Shift+S): selección de zona, pantalla completa y copia al portapapeles."""
 import os
 import subprocess

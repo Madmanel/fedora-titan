@@ -1,4 +1,4 @@
-#!/usr/bin/python3
+#!/usr/bin/python3 -s
 """Red de Titan — conexiones Wi-Fi, cableadas y VPN (NetworkManager / nmcli)."""
 import os
 import shutil

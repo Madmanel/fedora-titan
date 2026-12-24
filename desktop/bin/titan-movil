@@ -1,4 +1,4 @@
-#!/usr/bin/python3
+#!/usr/bin/python3 -s
 """Móvil — tu teléfono Android en el escritorio: avisos, mensajes, archivos, pantalla y llamadas."""
 import os
 import subprocess

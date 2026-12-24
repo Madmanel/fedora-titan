@@ -1,4 +1,4 @@
-#!/usr/bin/python3
+#!/usr/bin/python3 -s
 """
 qt-appearance — Ajustes de apariencia unificados para todo el escritorio Qt.
 Un único sitio para: tema/paleta/fuente/iconos Qt, ventanas y panel de Qt Shell,

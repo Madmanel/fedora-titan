@@ -1,4 +1,4 @@
-#!/usr/bin/python3
+#!/usr/bin/python3 -s
 """Bluetooth de Titan — gestor de dispositivos Bluetooth (BlueZ / bluetoothctl)."""
 import os
 import re

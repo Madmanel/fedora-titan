@@ -1,4 +1,4 @@
-#!/usr/bin/python3
+#!/usr/bin/python3 -s
 """Gestor de archivos comprimidos de Titan (basado en 7-Zip)."""
 import os
 import re

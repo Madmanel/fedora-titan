@@ -1,4 +1,4 @@
-#!/usr/bin/python3
+#!/usr/bin/python3 -s
 """Calculadora de Titan: modo básico y científico, historial, memoria y copiar/pegar."""
 import ast
 import json

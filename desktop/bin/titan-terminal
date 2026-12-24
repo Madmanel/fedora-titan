@@ -1,4 +1,4 @@
-#!/usr/bin/python3
+#!/usr/bin/python3 -s
 """Terminal — emulador de terminal de Titan inspirado en GNOME Terminal."""
 import codecs
 import fcntl

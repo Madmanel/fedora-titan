@@ -1,4 +1,4 @@
-#!/usr/bin/python3
+#!/usr/bin/python3 -s
 """Escribe el CSS de GTK 3 y GTK 4 con los colores de Titan y avisa a gsettings.
 
 Lee ~/.config/qt-shell/theme.json (modo claro/oscuro y color de acento), deja
