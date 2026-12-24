@@ -441,7 +441,7 @@ def copiar_bloques(origen, desde, destino, hasta, n, avance, hecho=0, asegurar=N
     finally:
         os.close(a)
         os.close(b)
-        buf.close()
+        del buf         # sin close(): un error en curso aún puede apuntar a él y taparía ese error
 
 
 # ------------------------------------------------------------------ diario de movimientos

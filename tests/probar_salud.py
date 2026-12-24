@@ -155,6 +155,17 @@ def main():
             assert fh.read() == luego
     assert not ts.sin_uas("0bda:9201", "/no/existe/quirks")
 
+    # el aviso de desconexión tiene que llegar entero, con el bloque a medio escribir
+    def sin_disco(x, p):
+        raise OSError(errno.ENODEV, "sin disco")
+    try:
+        with ts.Recorrido(q, 512, None, None) as r:
+            r._uno(sin_disco, 0, MIB)
+    except ts.Desconectado:
+        pass
+    else:
+        raise AssertionError("no se ha notado la desconexión")
+
     motor = tp.Motor(pruebas=True)
     nunca = lambda: False  # noqa: E731
     lecturas = []
