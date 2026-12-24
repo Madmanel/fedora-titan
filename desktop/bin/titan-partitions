@@ -9,12 +9,14 @@ pasa al ayudante (titan-partitions-helper), que se abre con la contraseña de ad
 vez que hace falta. El motor está en titan_particiones.py."""
 import copy
 import json
+import math
 import os
 import subprocess
 import sys
 
 from PySide6.QtCore import (
-    QEvent, QFileSystemWatcher, QLocale, QPointF, QProcess, QRectF, QSize, QSocketNotifier, Qt, QTimer, Signal)
+    QEasingCurve, QEvent, QFileSystemWatcher, QLocale, QPointF, QProcess, QRectF, QSize, QSocketNotifier, Qt, QTimer,
+    QVariantAnimation, Signal)
 from PySide6.QtGui import QAction, QColor, QFont, QIcon, QKeySequence, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import (
     QAbstractItemView, QApplication, QComboBox, QDialog, QFrame, QGridLayout, QHBoxLayout,
@@ -746,42 +748,206 @@ def ritmo(b):
     return f"{n(m / 1000, 'f', 1)} GB/s" if m >= 1000 else f"{n(m, 'f', 0 if m >= 10 else 1)} MB/s"
 
 
-class BarrasVelocidad(QWidget):
-    """Una barra por medida: el fondo es lo que permite la conexión y lo lleno, lo que da el disco."""
-    FILA = 24
+class GraficoVelocidad(QWidget):
+    """La curva de lectura a lo largo del disco y, a trazos, lo que permite la conexión."""
+    ALTO, IZQ = 112, 72          # del gráfico y de los números del eje
 
-    def poner(self, conexion, lectura, escritura):
-        tope = conexion["limite"] if conexion else max(lectura, escritura or 0)
-        self.filas = [(n, v, min(1.0, v / tope), f"{v / tope * 100:.0f} %" if conexion else "")
-                      for n, v in (("Lectura", lectura), ("Escritura", escritura)) if v]
-        self.teorica = f"Teórica: {ritmo(tope)} · {conexion['nombre']}" if conexion else ""
-        self.setFixedHeight(self.FILA * (len(self.filas) + bool(conexion)))
-        self.setAccessibleName(". ".join([self.teorica] + [f"{n}: {ritmo(v)}" for n, v, _, _ in self.filas]))
+    def __init__(self):
+        super().__init__()
+        self.setFixedHeight(self.ALTO)
+        self.setMouseTracking(True)
+        self.empezar()
+
+    def empezar(self, conexion=None):
+        self.conexion, self.lecturas, self.de, self.raton = conexion, [], 0, None
+        self.update()
+
+    def punto(self, v, de):
+        self.lecturas.append(v)
+        self.de = de
+        self.update()
+
+    def terminar(self, x):
+        self.conexion, self.lecturas, self.de = x["conexion"], x["lecturas"], len(x["lecturas"])
+        self.update()
+
+    def _x(self, i):
+        return self.IZQ + (self.width() - self.IZQ - 4) * i / max(1, self.de - 1)
+
+    def mouseMoveEvent(self, e):
+        x = e.position().x()
+        n = len(self.lecturas)
+        self.raton = min(range(n), key=lambda i: abs(self._x(i) - x)) if n and x >= self.IZQ - 6 else None
+        self.setToolTip("" if self.raton is None else
+                        f"{ritmo(self.lecturas[self.raton])} al {self.raton / max(1, self.de - 1) * 100:.0f} % del disco")
+        self.update()
+
+    def leaveEvent(self, _):
+        self.raton = None
         self.update()
 
     def paintEvent(self, _):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
-        c, w, y = colores(), self.width(), 0
-        izq, der = 70, 122
-        centro = Qt.AlignVCenter
-        if self.teorica:
-            p.setPen(QColor(c["dim"]))
-            p.drawText(QRectF(0, y, w, self.FILA), Qt.AlignLeft | centro, self.teorica)
-            y += self.FILA
-        for nombre, v, lleno, parte in self.filas:
-            p.setPen(QColor(c["fg"]))
-            p.drawText(QRectF(0, y, izq, self.FILA), Qt.AlignLeft | centro, nombre)
-            p.drawText(QRectF(w - der, y, der - 44, self.FILA), Qt.AlignRight | centro, ritmo(v))
-            p.setPen(QColor(c["dim"]))
-            p.drawText(QRectF(w - 44, y, 44, self.FILA), Qt.AlignRight | centro, parte)
-            r = QRectF(izq, y + self.FILA / 2 - 4, w - izq - der - 4, 8)
-            p.setPen(Qt.NoPen)
-            p.setBrush(QColor(c["line"]))
-            p.drawRoundedRect(r, 4, 4)
-            p.setBrush(QColor(c["acento"]))
-            p.drawRoundedRect(QRectF(r.left(), r.top(), max(8.0, r.width() * lleno), 8), 4, 4)
-            y += self.FILA
+        c, w = colores(), self.width()
+        dim, tope = QColor(c["dim"]), self.conexion["limite"] if self.conexion else 0
+        techo = max([tope] + self.lecturas) or 100e6
+        arriba, abajo = 10, self.ALTO - 20
+
+        def y(v):
+            return abajo - (abajo - arriba) * v / techo
+        for v in (0, techo / 2, techo):
+            p.setPen(QPen(QColor(c["line"]), 1))
+            p.drawLine(QPointF(self.IZQ, y(v)), QPointF(w - 4, y(v)))
+            p.setPen(dim)
+            p.drawText(QRectF(0, y(v) - 9, self.IZQ - 8, 18), Qt.AlignRight | Qt.AlignVCenter, ritmo(v) if v else "0")
+        p.drawText(QRectF(self.IZQ, abajo + 2, 200, 18), Qt.AlignLeft | Qt.AlignVCenter, "Principio del disco")
+        p.drawText(QRectF(w - 204, abajo + 2, 200, 18), Qt.AlignRight | Qt.AlignVCenter, "Final")
+        if tope:
+            p.setPen(QPen(dim, 2, Qt.DashLine))
+            p.drawLine(QPointF(self.IZQ, y(tope)), QPointF(w - 4, y(tope)))
+        if self.lecturas:
+            pts = [QPointF(self._x(i), y(v)) for i, v in enumerate(self.lecturas)]
+            relleno = QPainterPath(QPointF(pts[0].x(), abajo))
+            for q in pts + [QPointF(pts[-1].x(), abajo)]:
+                relleno.lineTo(q)
+            suave = QColor(accent())
+            suave.setAlpha(36)
+            p.fillPath(relleno, suave)
+            p.setPen(QPen(accent(), 2, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+            p.drawPolyline(pts)
+            i = self.raton if self.raton is not None else len(pts) - 1 if len(pts) < self.de else None
+            if i is not None:                  # el punto del ratón, o por dónde va la medida
+                if self.raton is not None:
+                    p.setPen(QPen(dim, 1))
+                    p.drawLine(QPointF(pts[i].x(), arriba), QPointF(pts[i].x(), abajo))
+                p.setPen(QPen(QColor(c["card"]), 2))
+                p.setBrush(accent())
+                p.drawEllipse(pts[i], 5, 5)
+        if tope:
+            p.setPen(dim)
+            p.drawText(QRectF(self.IZQ + 6, arriba + 3, w, 18), Qt.AlignLeft | Qt.AlignVCenter,
+                       f"Teórica: {self.conexion['nombre']}")
+
+
+class Reloj(QWidget):
+    """Un cuentarrevoluciones: el final de la escala es la velocidad teórica y la aguja, la real."""
+    DESDE, GIRO = 210, 240          # grados: empieza abajo a la izquierda y recorre dos tercios
+
+    def __init__(self, nombre):
+        super().__init__()
+        self.nombre, self.real, self.aguja, self.tope, self.teorica, self.maximo, self.nota = nombre, None, 0.0, 100e6, False, 0, ""
+        self.setFixedHeight(162)
+        self.anim = QVariantAnimation(self, duration=260)
+        self.anim.setEasingCurve(QEasingCurve.OutCubic)
+        self.anim.valueChanged.connect(self._mover)
+
+    def _mover(self, v):
+        self.aguja = v
+        self.update()
+
+    def empezar(self, limite=None):
+        self.anim.stop()
+        self.real, self.aguja, self.maximo, self.nota = None, 0.0, 0, ""
+        self.tope, self.teorica = limite or 100e6, bool(limite)
+        self.update()
+
+    def poner(self, v, nota=""):
+        """v en bytes por segundo, o None si no se ha podido medir."""
+        self.real, self.nota, self.maximo = v, nota, max(self.maximo, v or 0)
+        if v and v > self.tope:                    # sin límite conocido, la escala crece a números redondos
+            self.tope = next(m * 10 ** e for e in range(6, 12) for m in (1, 2, 5) if m * 10 ** e >= v)
+        self.anim.stop()
+        self.anim.setStartValue(float(self.aguja))
+        self.anim.setEndValue(float(v or 0))
+        self.anim.start()
+        self.setAccessibleName(f"{self.nombre}: {ritmo(v)}" if v else f"{self.nombre}: sin medir")
+
+    def paintEvent(self, _):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        c, r = colores(), 74.0
+        cx, cy = self.width() / 2, r + 12
+        dim, gris = QColor(c["dim"]), QColor(c["line"])
+
+        def en(parte, radio):
+            a = math.radians(self.DESDE - self.GIRO * parte)
+            return QPointF(cx + radio * math.cos(a), cy - radio * math.sin(a))
+        arco = QRectF(cx - r, cy - r, 2 * r, 2 * r)
+        lleno = min(1.0, self.aguja / self.tope)
+        p.setPen(QPen(gris, 9, Qt.SolidLine, Qt.RoundCap))
+        p.drawArc(arco, self.DESDE * 16, -self.GIRO * 16)
+        if lleno > 0.005:
+            p.setPen(QPen(accent(), 9, Qt.SolidLine, Qt.RoundCap))
+            p.drawArc(arco, self.DESDE * 16, int(-self.GIRO * 16 * lleno))
+        for i in range(11):
+            p.setPen(QPen(dim, 1.6 if i % 5 == 0 else 1))
+            p.drawLine(en(i / 10, r - 9), en(i / 10, r - (16 if i % 5 == 0 else 13)))
+        if self.maximo and self.real:              # hasta dónde llegó la aguja
+            t = min(1.0, self.maximo / self.tope)
+            p.setPen(QPen(QColor(c["fg"]), 2.5))
+            p.drawLine(en(t, r - 5), en(t, r + 5))
+        if self.real is not None or not self.nota:
+            p.setPen(QPen(QColor(c["fg"]), 3, Qt.SolidLine, Qt.RoundCap))
+            p.drawLine(en(lleno, r - 40), en(lleno, r - 19))
+        chica, grande, media = QFont(self.font()), QFont(self.font()), QFont(self.font())
+        chica.setPointSizeF(self.font().pointSizeF() * 0.85)
+        grande.setPointSizeF(self.font().pointSizeF() * 1.7)
+        grande.setWeight(QFont.DemiBold)
+        media.setWeight(QFont.DemiBold)
+
+        def texto(y, alto, fuente, color, t, x=None, ancho=None):
+            p.setFont(fuente)
+            p.setPen(QColor(color))
+            ancho = ancho or self.width()
+            p.drawText(QRectF((cx if x is None else x) - ancho / 2, y, ancho, alto), Qt.AlignCenter, t)
+        if self.real is None and self.nota:
+            texto(cy - 14, 28, chica, dim, self.nota)
+        else:
+            numero, unidad = ritmo(self.aguja).split(" ") if self.aguja >= 1e5 else ("0", "MB/s")
+            texto(cy - 14, 28, grande, c["fg"], numero)
+            texto(cy + 12, 16, chica, dim, unidad)
+        texto(cy + 28, 18, media, c["fg"], self.nombre)
+        a, b = en(0, r), en(1, r)
+        texto(a.y() + 7, 16, chica, dim, "0", a.x(), 60)
+        texto(b.y() + 7, 16, chica, dim, ritmo(self.tope), b.x(), 90)
+        if self.teorica and self.real:
+            texto(self.height() - 18, 18, chica, dim, f"{self.real / self.tope * 100:.0f} % de la teórica")
+
+
+class Medidor(QWidget):
+    """Los dos relojes y, debajo, la curva de lectura."""
+
+    def __init__(self):
+        super().__init__()
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(8)
+        h = QHBoxLayout()
+        self.lectura, self.escritura, self.curva = Reloj("Lectura"), Reloj("Escritura"), GraficoVelocidad()
+        h.addWidget(self.lectura)
+        h.addWidget(self.escritura)
+        lay.addLayout(h)
+        lay.addWidget(self.curva)
+
+    def empezar(self, conexion=None):
+        for r in (self.lectura, self.escritura):
+            r.empezar(conexion["limite"] if conexion else None)
+        self.curva.empezar(conexion)
+
+    def avisar(self, m):
+        if "conexion" in m:
+            self.empezar(m["conexion"])
+        if "lectura" in m:
+            self.lectura.poner(m["lectura"])
+            self.curva.punto(m["lectura"], m["de"])
+        if "escritura" in m:
+            self.escritura.poner(m["escritura"])
+
+    def terminar(self, x):
+        self.lectura.poner(x["lectura"])
+        self.escritura.poner(x["escritura"], "" if x["escritura"] else "Sin medir")
+        self.curva.terminar(x)
 
 
 class DialogoSalud(QDialog):
@@ -815,9 +981,9 @@ class DialogoSalud(QDialog):
         self.detalle.setWordWrap(True)
         g.addWidget(self.ic, 0, 0)
         g.addWidget(self.estado, 0, 1)
-        self.barras = BarrasVelocidad()
-        self.barras.hide()
-        g.addWidget(self.barras, 1, 1)
+        self.grafico = Medidor()
+        self.grafico.hide()
+        g.addWidget(self.grafico, 1, 0, 1, 2)
         g.addWidget(self.detalle, 2, 1)
         lay.addWidget(tar)
         self.filas = QWidget()
@@ -850,6 +1016,10 @@ class DialogoSalud(QDialog):
             w.hide()
             lay.addWidget(w)
         pie = QHBoxLayout()
+        self.b_volver, self.estado_disco = boton("Volver"), None
+        self.b_volver.clicked.connect(self.volver)
+        self.b_volver.hide()
+        pie.addWidget(self.b_volver)
         pie.addStretch(1)
         self.b_cerrar = boton("Cerrar", True)
         self.b_cerrar.clicked.connect(self.cerrar)
@@ -859,7 +1029,7 @@ class DialogoSalud(QDialog):
         v.pedir({"orden": "salud", "disco": d.ruta}, self.salud)
 
     def poner(self, tipo, titulo, lineas):
-        self.barras.hide()
+        self.grafico.hide()
         self.ic.setPixmap(marca(tipo, self.devicePixelRatioF()))
         self.estado.setText(titulo)
         self.detalle.setText("\n".join(lineas))
@@ -887,7 +1057,13 @@ class DialogoSalud(QDialog):
         self.b_recup.setEnabled(si and not no)
         self.x_recup.setText(no or self.t_recup)
 
+    def volver(self):
+        self.b_volver.hide()
+        self.filas.show()
+        self.salud(self.estado_disco)
+
     def salud(self, r):
+        self.estado_disco = r
         self.botones(r is not None)
         if not r or "error" in r:
             self.poner("fallo", "No se ha podido leer el estado", [r["error"] if r else "No se ha dado permiso."])
@@ -912,7 +1088,12 @@ class DialogoSalud(QDialog):
     def lanzar(self, orden):
         self.trabajando, self.orden = True, orden["orden"]
         self.filas.hide()
-        self.tarjeta.hide()                    # lo que ponía era de antes de empezar
+        if self.orden == "velocidad":          # el gráfico se va dibujando mientras mide
+            self.poner("curso", "Velocidad teórica y real", [])
+            self.grafico.empezar()
+            self.grafico.show()
+        else:
+            self.tarjeta.hide()                # lo que ponía era de antes de empezar
         for w in (self.fase, self.barra, self.marcha):
             w.show()
         self.fase.setText(self.FASES[self.PRIMERA[self.orden]])
@@ -925,7 +1106,9 @@ class DialogoSalud(QDialog):
     def avance(self, m):
         self.fase.setText(self.FASES[m["fase"]])
         self.barra.setValue(int(m["avance"] * 10))
-        t = [QLocale(QLocale.Spanish).toString(m["avance"], "f", 1) + " %"]
+        if self.orden == "velocidad":
+            self.grafico.avisar(m)
+        t = [QLocale(QLocale.Spanish).toString(float(m["avance"]), "f", 1) + " %"]
         if m.get("queda"):
             t.append(duracion(m["queda"]))
         if "malo" in m:
@@ -982,10 +1165,8 @@ class DialogoSalud(QDialog):
             self.poner("aviso" if x["lentos"] else "hecho", "No hay sectores dañados", self.lento(x))
 
     def velocidad(self, x):
-        """Barras de lectura y escritura sobre lo que permite la conexión, y qué significa."""
+        """El gráfico terminado y qué significa."""
         c, t = x["conexion"], []
-        if x["final"] < x["principio"] * 0.8:            # lo normal en un disco duro
-            t.append(f"Al principio lee a {ritmo(x['principio'])} y al final a {ritmo(x['final'])}.")
         if not x["escritura"]:
             t.append("Para medir la escritura hace falta una partición montada con 2 GB libres.")
         t.append(f"Tiempo de respuesta: {QLocale(QLocale.Spanish).toString(x['respuesta'], 'f', 2 if x['respuesta'] < 1 else 1)} ms.")
@@ -996,9 +1177,11 @@ class DialogoSalud(QDialog):
             t.append("Un disco duro no llega al límite de la conexión: lo normal es entre 80 y 250 MB/s.")
         if c and c["aviso"]:
             t.append(c["aviso"])
-        self.poner("hecho", "Velocidad real y teórica" if c else "Velocidad del disco", t)
-        self.barras.poner(c, x["lectura"], x["escritura"])
-        self.barras.show()
+        self.poner("hecho", "Velocidad teórica y real" if c else "Velocidad del disco", t)
+        self.grafico.terminar(x)
+        self.grafico.show()
+        self.filas.hide()                      # que la ventana no crezca más que la pantalla
+        self.b_volver.show()
 
     def medir(self):
         self.lanzar({"orden": "velocidad", "disco": self.d.ruta})

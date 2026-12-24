@@ -190,8 +190,9 @@ def superficie(motor, ruta, parar):
 
 # ------------------------------------------------------------------ velocidad
 
-PUNTOS = 5                    # sitios del disco donde se mide la lectura, del principio al final
-SEGUNDOS = 1.5                # en cada sitio
+PUNTOS = 40                   # sitios del disco donde se mide la lectura, del principio al final
+SEGUNDOS = 0.25               # en cada sitio
+OTRAS = 3.0                   # segundos para el tiempo de respuesta, y otros tantos para la escritura
 PRUEBA = 1024 * tp.MIB        # lo que ocupa como mucho el archivo de la prueba de escritura
 
 
@@ -199,22 +200,27 @@ def velocidad(motor, ruta, parar):
     """Mide el disco sin borrar nada: la lectura, en el propio disco; la escritura, en un archivo
     temporal de una partición montada. Todo sin caché (O_DIRECT)."""
     d = motor.disco(ruta)
-    total = PUNTOS * SEGUNDOS + 2 * 2 * SEGUNDOS
+    puntos = min(PUNTOS, d["tamano"] // BLOQUE)
+    if puntos < 2:
+        raise tp.Fallo("El disco es demasiado pequeño para medirlo.")
+    total = puntos * SEGUNDOS + 2 * OTRAS
+    con = conexion(d["dev"], _smartctl(ruta, "-i"))
+    motor.avisar(fase="v_leer", avance=0, conexion=con)
     buf = mmap.mmap(-1, BLOQUE)
     ultimo = [0.0]
 
-    def paso(fase, antes, t):
+    def paso(fase, antes, t, **mas):
         if parar():
             raise Parado()
         if time.monotonic() - ultimo[0] >= 0.2:
             ultimo[0] = time.monotonic()
-            motor.avisar(fase=fase, avance=round(min(100, (antes + t) / total * 100), 1))
+            motor.avisar(fase=fase, avance=round(min(100, (antes + t) / total * 100), 1), **mas)
 
     def ritmo(fn, seg, fase, antes, tope):
         """Bytes por segundo repitiendo fn(posición) durante seg segundos o hasta tope bytes."""
         t0, hecho = time.monotonic(), 0
         while (t := time.monotonic() - t0) < seg and hecho + BLOQUE <= tope:
-            paso(fase, antes, t)
+            paso(fase, antes, t, **({"escritura": hecho / t} if fase == "v_escribir" and hecho else {}))
             fn(hecho)
             hecho += BLOQUE
         return hecho / max(time.monotonic() - t0, 1e-6)
@@ -224,20 +230,20 @@ def velocidad(motor, ruta, parar):
             with memoryview(buf)[:n] as v:
                 tp._todo(lambda x, p: os.preadv(fd, x, p), v, pos)
         lecturas = []
-        tramo = min(d["tamano"] // PUNTOS, 4096 * tp.MIB) // BLOQUE * BLOQUE
-        if not tramo:
-            raise tp.Fallo("El disco es demasiado pequeño para medirlo.")
-        for i in range(PUNTOS):
-            ini = (d["tamano"] - tramo) * i // (PUNTOS - 1) // BLOQUE * BLOQUE
+        tramo = d["tamano"] // puntos // BLOQUE * BLOQUE
+        for i in range(puntos):
+            ini = (d["tamano"] - tramo) * i // (puntos - 1) // BLOQUE * BLOQUE
+            leer(ini, 4096)                     # llevar la cabeza hasta aquí no cuenta como lectura
             lecturas.append(ritmo(lambda h: leer(ini + h, BLOQUE), SEGUNDOS, "v_leer", i * SEGUNDOS, tramo))
+            motor.avisar(fase="v_leer", avance=round((i + 1) * SEGUNDOS / total * 100, 1), lectura=lecturas[-1],
+                         de=puntos)
         k, t0, veces = max(4096, d["sector"]), time.monotonic(), 0
-        while (t := time.monotonic() - t0) < 2 * SEGUNDOS:
-            paso("v_azar", PUNTOS * SEGUNDOS, t)
+        while (t := time.monotonic() - t0) < OTRAS:
+            paso("v_azar", puntos * SEGUNDOS, t)
             leer(random.randrange(d["tamano"] // k) * k, k)
             veces += 1
-        r = {"lectura": sum(lecturas) / PUNTOS, "principio": lecturas[0], "final": lecturas[-1],
-             "respuesta": t / veces * 1000, "escritura": None,
-             "mecanico": bool(tp._sys(d["dev"], "queue/rotational")), "conexion": conexion(d["dev"], _smartctl(ruta, "-i"))}
+        r = {"lectura": sum(lecturas) / puntos, "lecturas": lecturas, "respuesta": t / veces * 1000, "escritura": None,
+             "mecanico": bool(tp._sys(d["dev"], "queue/rotational")), "conexion": con}
     except OSError as e:
         if e.errno in (errno.EIO, errno.EREMOTEIO, errno.ENODATA, errno.EILSEQ, errno.ETIMEDOUT):
             raise tp.Fallo("El disco ha dado errores al leer y no se puede medir. Busca antes los sectores dañados.")
@@ -257,7 +263,7 @@ def velocidad(motor, ruta, parar):
                 with memoryview(buf) as v:
                     tp._todo(lambda x, p: os.pwritev(fw, x, p), v, pos)
                 os.fdatasync(fw)                # que esté en el disco, no en su memoria
-            r["escritura"] = ritmo(escribir, 2 * SEGUNDOS, "v_escribir", (PUNTOS + 2) * SEGUNDOS, PRUEBA)
+            r["escritura"] = ritmo(escribir, OTRAS, "v_escribir", puntos * SEGUNDOS + OTRAS, PRUEBA)
         except OSError as e:
             if e.errno in (errno.EIO, errno.EREMOTEIO):
                 raise tp.Fallo("El disco ha dado errores al escribir. No te fíes de él.")
