@@ -280,9 +280,10 @@ copy_file(os.path.join(SRC, "backgrounds/Cupertino-Dark.png"),
           "usr/share/backgrounds/titan/Cupertino-Dark.png")
 copy_tree(os.path.join(REPO, "desktop/backgrounds/nasa"), "usr/share/titan/backgrounds/nasa",
           ignore=shutil.ignore_patterns("*.tmp"))
-# Imágenes de ejemplo del usuario (se copian al home en el primer inicio si faltan)
+# Imágenes de ejemplo (se copian al home en el primer inicio si faltan). Las capturas de
+# pantalla son personales: no se empaquetan aunque se cuelen en la carpeta.
 copy_tree(os.path.join(REPO, "desktop/backgrounds/imagenes"), "usr/share/titan/backgrounds/imagenes",
-          ignore=shutil.ignore_patterns("*.tmp", "__pycache__"))
+          ignore=shutil.ignore_patterns("*.tmp", "__pycache__", "Capturas", "Captura *"))
 idx = d("usr/share/titan/backgrounds/nasa/index.json")
 if os.path.isfile(idx):
     write("usr/share/titan/backgrounds/nasa/index.json",
