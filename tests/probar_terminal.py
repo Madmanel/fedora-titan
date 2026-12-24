@@ -1,6 +1,7 @@
 #!/usr/bin/python3
 """Pruebas del historial y el desplazamiento de Terminal, con órdenes de verdad en un pty."""
 import os
+import random
 import sys
 import tempfile
 import time
@@ -193,8 +194,76 @@ def secuencias():
     assert fila[5][2] == mod.QColor(mod.BASE16[4]) and fila[5][3] and fila[9][2] is None
 
 
+def estrechar():
+    """Las líneas largas se reparten al estrechar y se unen al ensanchar, sin perder nada."""
+    def contenido(s):
+        out, trozo = [], ""
+        for i in range(s.total()):
+            fila = s.linea(i)
+            trozo += "".join(c[0] for c in fila)
+            if not fila.sigue:
+                out.append(trozo.rstrip())
+                trozo = ""
+        return [x for x in out if x]
+
+    largas = [f"{i}:" + " ".join(f"p{i}-{j}" for j in range(i % 60)) for i in range(300)]
+    s = mod.Screen(24, 100)
+    s.feed("".join(f"\x1b[31m{x[:9]}\x1b[0m{x[9:]}\r\n" for x in largas) + "$ ")
+    azar = random.Random(1)
+    for _ in range(200):
+        s.resize(azar.randint(2, 60), azar.randint(10, 200))
+        assert len(s.grid) == s.rows and all(len(f) == s.cols for f in s.grid)
+        assert "".join(c[0] for c in s.grid[s.r]).startswith("$") and s.c == 2
+    assert contenido(s) == [x.rstrip() for x in largas] + ["$"]
+    rojas = sum(c[1] is not None for i in range(s.total()) for c in s.linea(i))
+    assert rojas == sum(len(x[:9]) for x in largas), "los colores no siguen al texto"
+    # Pantalla alternativa: al salir, lo de antes está repartido
+    s = mod.Screen(10, 40)
+    s.feed("x" * 40 + "y" * 20 + "\r\n$ \x1b[?1049hnano")
+    s.resize(10, 20)
+    s.feed("\x1b[?1049l")
+    assert [s.texto_linea(i) for i in range(4)] == ["x" * 20, "x" * 20, "y" * 20, "$"], s.text()
+    # Justo en el borde: el cursor sigue detrás de la última letra
+    for ancho in (10, 20, 30, 40):
+        s = mod.Screen(5, 60)
+        s.feed("z" * 40)
+        s.resize(5, ancho)
+        s.feed("Z")
+        s.resize(5, 60)
+        assert s.texto_linea(0) == "z" * 40 + "Z", (ancho, s.text())
+
+
+def estrechar_ventana():
+    """Con bash de verdad: la vista y la selección siguen sobre el mismo texto y se copia entero."""
+    v, t = abrir("for i in $(seq 400); do echo \"$i $(printf 'palabra%s ' {1..12})fin$i\"; done; exec bash --norc -i")
+    esperar(ultimo(t, "bash"), "no arranca")
+    t.scroll_to(200)
+    primera = lineas(t)[0].split()[0]
+    entera = lambda n: f"{n} " + " ".join(f"palabra{i}" for i in range(1, 13)) + f" fin{n}"  # noqa: E731
+    fila = next(i for i in range(t.screen.total()) if t.screen.texto_linea(i).startswith("300 "))
+    while t.screen.linea(fila).sigue:
+        fila += 1
+    ini = next(i for i in range(t.screen.total()) if t.screen.texto_linea(i).startswith("300 "))
+    t.sel_start, t.sel_end = (ini, 0), (fila, len(t.screen.texto_linea(fila)) - 1)
+    for ancho in (540, 1500, 700, 560, 1200, 920):
+        v.resize(ancho, 580)
+        pausa(0.15)
+        t.grab()
+        assert t.selected_text() == entera(300), (ancho, t.selected_text())
+        assert primera in "".join(lineas(t)[:4]), (ancho, primera, lineas(t)[:3])
+        i = next(i for i in range(t.screen.total()) if t.screen.texto_linea(i).startswith("7 "))
+        t.scroll_to(len(t.screen.scrollback) - i)
+        junto = "".join("".join(c[0] for c in f) for f in t.screen.visible_lines(t.scroll_offset)[:4])
+        assert entera(7) in junto, (ancho, junto)
+        primera = "7"
+    t.write_input(b"echo hola-$((40+2))\n")
+    esperar(ultimo(t, "hola-42"), "bash no responde")
+    v.close()
+
+
 if __name__ == "__main__":
-    for prueba in (principio, leyendo, agrandar, limite, programas, redibujado, secuencias):
+    for prueba in (principio, leyendo, agrandar, limite, programas, redibujado, secuencias,
+                   estrechar, estrechar_ventana):
         prueba()
         assert not fallos, fallos
         print("bien:", prueba.__name__)

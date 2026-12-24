@@ -173,11 +173,20 @@ def blank_cell():
 SIN_ESTILO = blank_cell()[1:]
 
 
+class Fila(list):
+    """Fila de celdas. «sigue» indica que el texto continúa en la fila de abajo por falta de ancho."""
+    __slots__ = ("sigue",)
+
+    def __init__(self, cols):
+        super().__init__(blank_cell() for _ in range(cols))
+        self.sigue = False
+
+
 def compactar(fila):
     """Fila que pasa al historial: su texto y los tramos con color o estilo, sin el blanco final.
     Con una lista por celda, 1500 líneas ocupaban 23 MB; así, 10 000 ocupan 5."""
     n = len(fila)
-    while n:
+    while n and not fila.sigue:
         ch, fg, bg, bold, underline, reverse = fila[n - 1]
         if ch != " " or bg is not None or underline or reverse:
             break
@@ -192,13 +201,15 @@ def compactar(fila):
             ini, previo = c, estilo
     if previo is not None and previo != SIN_ESTILO:
         tramos.append((ini, n, *previo))
-    return "".join([celda[0] for celda in fila[:n]]), tuple(tramos)
+    return "".join([celda[0] for celda in fila[:n]]), tuple(tramos), fila.sigue
 
 
 def expandir(linea, cols):
     """Celdas de una línea del historial, con al menos cols columnas."""
-    texto, tramos = linea
-    celdas = [[ch, None, None, False, False, False] for ch in texto]
+    texto, tramos, sigue = linea
+    celdas = Fila(0)
+    celdas.sigue = sigue
+    celdas.extend([ch, None, None, False, False, False] for ch in texto)
     for ini, fin, *estilo in tramos:
         for c in range(ini, fin):
             celdas[c][1:] = estilo
@@ -206,10 +217,45 @@ def expandir(linea, cols):
     return celdas
 
 
+def refluir(lineas, cols, marcas):
+    """Reparte las líneas compactadas en cols columnas: une las que se partieron por falta de ancho
+    y parte las que ya no caben. marcas son posiciones (línea, columna) que hay que seguir; devuelve
+    las líneas nuevas y un diccionario con la posición nueva de cada marca."""
+    por_linea = {}
+    for i, c in marcas:
+        por_linea.setdefault(i, []).append(c)
+    nuevas, donde = [], {}
+    textos, tramos, largo, dentro = [], [], 0, []
+    ultima = len(lineas) - 1
+    for i, linea in enumerate(lineas):
+        texto, estilos, sigue = linea
+        if not sigue and not textos and i not in por_linea and len(texto) <= cols:
+            nuevas.append(linea)   # el caso normal, sin copiar nada
+            continue
+        dentro += [(i, c, largo + c) for c in por_linea.get(i, ())]
+        tramos += [(ini + largo, fin + largo, *e) for ini, fin, *e in estilos]
+        textos.append(texto)
+        largo += len(texto)
+        if sigue and i < ultima:
+            continue
+        todo = "".join(textos)
+        base = len(nuevas)
+        trozos = max(1, -(-largo // cols))
+        for k in range(trozos):
+            a, b = k * cols, (k + 1) * cols
+            nuevas.append((todo[a:b], tuple([(max(ini, a) - a, min(fin, b) - a, *e) for ini, fin, *e in tramos
+                                             if ini < b and fin > a]), k < trozos - 1))
+        for i0, c0, pos in dentro:
+            k = min(pos // cols, trozos - 1)
+            donde[i0, c0] = (base + k, pos - k * cols)
+        textos, tramos, largo, dentro = [], [], 0, []
+    return nuevas, donde
+
+
 class Screen:
     def __init__(self, rows=24, cols=80):
         self.rows, self.cols = rows, cols
-        self.grid = [[blank_cell() for _ in range(cols)] for _ in range(rows)]
+        self.grid = [Fila(cols) for _ in range(rows)]
         self.scrollback = deque()   # líneas compactadas, de la más antigua a la más nueva
         self.max_scroll = HISTORIAL
         self.entradas = 0           # líneas que han entrado en el historial desde el principio
@@ -243,41 +289,55 @@ class Screen:
         self.r = max(0, min(self.rows - 1, self.r))
         self.c = max(0, min(self.cols - 1, self.c))
 
-    def resize(self, rows, cols):
+    def resize(self, rows, cols, marcas=()):
+        """Cambia el tamaño. Devuelve la posición nueva de cada marca (línea, columna)."""
         rows, cols = max(2, rows), max(10, cols)
         if rows == self.rows and cols == self.cols:
-            return
-
-        def fit(grid):
-            """Ajusta el ancho y, si sobran filas por abajo, las recorta."""
-            new = [[blank_cell() for _ in range(cols)] for _ in range(rows)]
-            for r in range(min(rows, len(grid))):
-                for c in range(min(cols, len(grid[r]))):
-                    new[r][c] = grid[r][c]
-            return new
-
-        def alto(grid, r):
-            """Al encoger, lo de arriba pasa al historial; al agrandar, vuelve de él."""
-            if len(grid) > rows:
-                fuera = max(0, r - (rows - 1))
-                for fila in grid[:fuera]:
-                    self.guardar(fila)
-                return grid[fuera:], r - fuera
-            vuelven = min(rows - len(grid), len(self.scrollback))
-            arriba = [expandir(self.scrollback.pop(), cols) for _ in range(vuelven)][::-1]
-            self.entradas -= vuelven
-            return arriba + grid, r + vuelven
-
+            return {m: m for m in marcas}
+        # La pantalla normal se reparte; la alternativa (less, nano…) la vuelve a pintar el programa
         if self.saved_main is not None:
-            sg, sr, sc, stop, sbottom = self.saved_main
-            sg, sr = alto(sg, sr)
-            self.saved_main = (fit(sg), min(sr, rows - 1), min(sc, cols - 1), 0, rows - 1)
+            grid, r, c = self.saved_main[:3]
+            pendiente = False
+            alternativa = [Fila(cols) for _ in range(rows)]
+            for nueva, vieja in zip(alternativa, self.grid):
+                n = min(cols, len(vieja))
+                nueva[:n] = vieja[:n]
         else:
-            self.grid, self.r = alto(self.grid, self.r)
-        self.grid = fit(self.grid)
+            grid, r, c, pendiente = self.grid, self.r, self.c, self.wrap_pending
+        sb = len(self.scrollback)
+        filas = [compactar(f) for f in grid]
+        usadas = len(filas)
+        while usadas > r + 1 and not filas[usadas - 1][0]:
+            usadas -= 1
+        # El cursor puede estar más allá del texto guardado (el espacio de «$ »)
+        col = c + 1 if pendiente else c
+        texto, tramos, sigue = filas[r]
+        filas[r] = (texto.ljust(col), tramos, sigue)
+        cursor, arriba = (sb + r, col), (sb, 0)
+        lineas, donde = refluir([*self.scrollback, *filas[:usadas]], cols, {cursor, arriba, *marcas})
+        r, c = donde[cursor]
+        # Con la pantalla llena, lo último sigue abajo; si no, lo de arriba no se mueve y al
+        # agrandar vuelve del historial lo que quepa
+        primera = max(0, len(lineas) - rows)
+        if usadas < len(grid):
+            primera = max(primera, donde[arriba][0] - max(0, rows - len(grid)))
+        primera = min(primera, r)
+        self.scrollback = deque(lineas[:primera])
+        grid = [expandir(x, cols) for x in lineas[primera:primera + rows]]
+        grid += [Fila(cols) for _ in range(rows - len(grid))]
+        r -= primera
+        pendiente = c >= cols
+        c = min(c, cols - 1)
         self.rows, self.cols = rows, cols
         self.top, self.bottom = 0, rows - 1
+        if self.saved_main is not None:
+            self.saved_main = (grid, r, c, 0, rows - 1)
+            self.grid = alternativa
+            self.wrap_pending = False
+        else:
+            self.grid, self.r, self.c, self.wrap_pending = grid, r, c, pendiente
         self.clamp_cursor()
+        return donde
 
     def guardar(self, fila):
         self.scrollback.append(compactar(fila))
@@ -294,12 +354,12 @@ class Screen:
             removed = self.grid.pop(self.top)
             if self.top == 0 and not self.alt_screen:
                 self.guardar(removed)
-            self.grid.insert(self.bottom, [blank_cell() for _ in range(self.cols)])
+            self.grid.insert(self.bottom, Fila(self.cols))
 
     def scroll_down(self, n=1):
         for _ in range(max(1, n)):
             self.grid.pop(self.bottom)
-            self.grid.insert(self.top, [blank_cell() for _ in range(self.cols)])
+            self.grid.insert(self.top, Fila(self.cols))
 
     def linefeed(self):
         if self.r == self.bottom:
@@ -311,6 +371,7 @@ class Screen:
     def put(self, ch):
         if self.wrap_pending:
             self.wrap_pending = False
+            self.grid[self.r].sigue = True
             self.c = 0
             self.linefeed()
         if self.c >= self.cols:
@@ -319,6 +380,7 @@ class Screen:
         self.grid[self.r][self.c] = self.attr_cell(ch)
         if self.c == self.cols - 1:
             self.wrap_pending = True
+            self.grid[self.r].sigue = False
         else:
             self.c += 1
 
@@ -378,13 +440,15 @@ class Screen:
             rng = range(0, self.cols)
         else:
             rng = range(self.c, self.cols)
+        if mode != 1:
+            self.grid[self.r].sigue = False
         for c in rng:
             self.grid[self.r][c] = blank_cell()
 
     def erase_display(self, mode):
         if mode == 2 or mode == 3:
             for r in range(self.rows):
-                self.grid[r] = [blank_cell() for _ in range(self.cols)]
+                self.grid[r] = Fila(self.cols)
             if mode == 3:
                 self.scrollback.clear()
                 self.borrados += 1
@@ -392,12 +456,12 @@ class Screen:
                 self.r = self.c = 0
         elif mode == 1:
             for r in range(0, self.r):
-                self.grid[r] = [blank_cell() for _ in range(self.cols)]
+                self.grid[r] = Fila(self.cols)
             self.erase_line(1)
         else:
             self.erase_line(0)
             for r in range(self.r + 1, self.rows):
-                self.grid[r] = [blank_cell() for _ in range(self.cols)]
+                self.grid[r] = Fila(self.cols)
 
     def feed(self, text, title_cb=None):
         # El pty entrega la salida a trozos y puede partir una secuencia por la mitad
@@ -476,7 +540,7 @@ class Screen:
                     i += 2
                     continue
                 elif nxt == "c":
-                    self.grid = [[blank_cell() for _ in range(self.cols)] for _ in range(self.rows)]
+                    self.grid = [Fila(self.cols) for _ in range(self.rows)]
                     self.r = self.c = 0
                     self.reset_attr()
                     self.raton.clear()
@@ -552,12 +616,12 @@ class Screen:
             n = pval()
             for _ in range(n):
                 self.grid.pop(self.bottom)
-                self.grid.insert(self.r, [blank_cell() for _ in range(self.cols)])
+                self.grid.insert(self.r, Fila(self.cols))
         elif final == "M":
             n = pval()
             for _ in range(n):
                 self.grid.pop(self.r)
-                self.grid.insert(self.bottom, [blank_cell() for _ in range(self.cols)])
+                self.grid.insert(self.bottom, Fila(self.cols))
         elif final == "P":
             n = pval()
             row = self.grid[self.r]
@@ -605,7 +669,7 @@ class Screen:
                     if not self.alt_screen:
                         self.saved_main = (self.grid, self.r, self.c, self.top, self.bottom)
                         self.alt_screen = True
-                        self.grid = [[blank_cell() for _ in range(self.cols)] for _ in range(self.rows)]
+                        self.grid = [Fila(self.cols) for _ in range(self.rows)]
                         self.r = self.c = 0
                         self.top, self.bottom = 0, self.rows - 1
                         self.wrap_pending = False
@@ -635,7 +699,7 @@ class Screen:
             return expandir(self.scrollback[n], self.cols)
         if sb <= n < sb + len(self.grid):
             return self.grid[n - sb]
-        return [blank_cell() for _ in range(self.cols)]
+        return Fila(self.cols)
 
     def texto_linea(self, n):
         sb = len(self.scrollback)
@@ -854,10 +918,20 @@ class TerminalView(QWidget):
             super().resizeEvent(event)
         cols, rows = self._cols_rows()
         if cols != self.screen.cols or rows != self.screen.rows:
-            antes = self.screen.entradas
-            self.screen.resize(rows, cols)
+            # La primera línea que se ve y la selección siguen sobre el mismo texto
+            scr = self.screen
+            vista = (len(scr.scrollback) - self.scroll_offset, 0)
+            marcas = {vista}
+            if self.sel_start is not None and self.sel_end is not None:
+                marcas |= {self.sel_start, self.sel_end}
+            donde = scr.resize(rows, cols, marcas)
             if self.scroll_offset:
-                self.scroll_offset = max(0, self.scroll_offset + self.screen.entradas - antes)
+                self.scroll_offset = max(0, len(scr.scrollback) - donde.get(vista, vista)[0])
+            if self.sel_start is not None and self.sel_end is not None:
+                if self.sel_start in donde and self.sel_end in donde:
+                    self.sel_start, self.sel_end = donde[self.sel_start], donde[self.sel_end]
+                else:
+                    self.clear_selection()
             self._set_winsize()
             if self.search_query:
                 self._compute_search(keep_index=True)
@@ -919,16 +993,15 @@ class TerminalView(QWidget):
         if not bounds:
             return ""
         (r1, c1), (r2, c2) = bounds
-        out = []
+        out = ""
         for ar in range(max(0, r1), r2 + 1):
             cells = self._line_at(ar)
             sc = c1 if ar == r1 else 0
             ec = c2 if ar == r2 else self.screen.cols - 1
-            if ec < sc or sc >= len(cells):
-                out.append("")
-                continue
-            out.append("".join(c[0] for c in cells[sc:ec + 1]).rstrip())
-        return "\n".join(out).rstrip()
+            trozo = "".join(c[0] for c in cells[sc:ec + 1])
+            # Una línea partida solo por el ancho de la ventana se copia entera, sin saltos
+            out += trozo if cells.sigue and ar < r2 else trozo.rstrip() + "\n"
+        return out.rstrip()
 
     def select_all(self):
         total = len(self.screen.scrollback) + self.screen.rows
