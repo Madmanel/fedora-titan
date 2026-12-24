@@ -1,0 +1,8 @@
+[Plymouth Theme]
+Name=Linux Titan
+Description=Titan girando alrededor de Saturno
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/linux-titan
+ScriptFile=/usr/share/plymouth/themes/linux-titan/linux-titan.script

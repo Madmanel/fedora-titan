@@ -476,7 +476,7 @@ def test_system():
     # Arranque sin logo Lenovo: Plymouth con tema Titan
     try:
         pconf = open("/etc/plymouth/plymouthd.conf", encoding="utf-8").read()
-        if "Theme=titan" in pconf and os.path.isfile("/usr/share/plymouth/themes/titan/titan.plymouth"):
+        if any(f"Theme={t}" in pconf and os.path.isfile(f"/usr/share/plymouth/themes/{t}/{t}.plymouth") for t in ("linux-titan", "titan")):
             ok("Plymouth con tema Titan")
         else:
             fail("Plymouth con tema Titan", pconf.strip()[:100])

@@ -14,11 +14,11 @@ from PySide6.QtPdfWidgets import QPdfView
 from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QToolBar, QFileDialog,
     QMessageBox, QLabel, QLineEdit, QSpinBox, QListWidget, QListWidgetItem, QTreeView,
-    QSplitter, QTabWidget, QDialog, QFormLayout, QDialogButtonBox, QToolButton, QMenu,
+    QSplitter, QDialog, QFormLayout, QDialogButtonBox, QToolButton, QMenu,
     QInputDialog, QListView, QAbstractItemView,
 )
 
-from titan_common import HOME, init_app, human_size, theme_icon, instancia_unica, seguir_modo, estilo, vivo
+from titan_common import HOME, init_app, human_size, theme_icon, instancia_unica, seguir_modo, estilo, vivo, Pestanas
 
 THEME_FILE = os.path.join(HOME, ".config/qt-shell/theme.json")
 THUMB_SIZE = QSize(108, 146)
@@ -150,8 +150,7 @@ class PdfWindow(QMainWindow):
         tb.addWidget(self.btn_menu)
 
         # ------------------------------------------------------------ lateral
-        self.side_tabs = QTabWidget()
-        self.side_tabs.setDocumentMode(True)
+        self.side_tabs = Pestanas(colores=lambda: (self.side_bg, self.fg, self.dim))
         self.pages_list = QListWidget()
         self.pages_list.setViewMode(QListView.IconMode)
         self.pages_list.setFlow(QListView.TopToBottom)
@@ -275,8 +274,6 @@ class PdfWindow(QMainWindow):
             f"QSpinBox {{ background: {self.card}; color: {self.fg}; border: 1px solid {self.line};"
             f" border-radius: 8px; padding: 4px 6px; }}"
             f"QTabWidget::pane {{ border: none; background: {self.side_bg}; }}"
-            f"QTabBar::tab {{ background: transparent; color: {self.dim}; padding: 7px 14px; border: none; }}"
-            f"QTabBar::tab:selected {{ color: {self.fg}; border-bottom: 2px solid {accent}; }}"
             f"QListWidget, QTreeView {{ background: {self.side_bg}; color: {self.fg}; border: none; outline: none; }}"
             f"QListWidget::item {{ border-radius: 8px; padding: 3px; }}"
             f"QListWidget::item:selected {{ background: {accent}; color: white; }}"

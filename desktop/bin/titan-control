@@ -20,13 +20,13 @@ from PySide6.QtCore import Qt, QSize, QRectF, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QPixmap, QIcon, QPalette, QPainter, QLinearGradient, QPainterPath, QPen
 from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QFormLayout,
-    QLabel, QComboBox, QFontComboBox, QSpinBox, QDoubleSpinBox, QPushButton, QTabWidget,
+    QLabel, QComboBox, QFontComboBox, QSpinBox, QDoubleSpinBox, QPushButton,
     QLineEdit, QFileDialog, QColorDialog, QMessageBox, QFrame, QCheckBox,
     QDialogButtonBox, QGroupBox, QScrollArea, QSlider, QListWidget, QListWidgetItem,
     QTreeWidget, QTreeWidgetItem, QInputDialog, QStackedWidget, QGridLayout, QSizePolicy,
 )
 
-from titan_common import aplicar_estilo_dialogos, setup_icon_theme, instancia_unica, seguir_modo, estilo, vivo
+from titan_common import aplicar_estilo_dialogos, setup_icon_theme, instancia_unica, seguir_modo, estilo, vivo, Pestanas
 
 HOME = os.path.expanduser("~")
 LXQT_CONF = os.path.join(HOME, ".config/lxqt/lxqt.conf")
@@ -1300,10 +1300,6 @@ class AppearanceWindow(QMainWindow):
             f"QScrollArea > QWidget > QWidget {{ background: transparent; }}"
             # Pestañas
             f"QTabWidget::pane {{ border: none; }}"
-            f"QTabBar::tab {{ background: transparent; color: {self._dim}; padding: 7px 14px; border: none;"
-            f" border-bottom: 2px solid transparent; }}"
-            f"QTabBar::tab:hover {{ color: {self._fg}; }}"
-            f"QTabBar::tab:selected {{ color: {self._fg}; border-bottom: 2px solid {acc_css}; }}"
             # Interruptores en lugar de casillas
             f"QCheckBox {{ color: {self._fg}; spacing: 10px; background: transparent; }}"
             f"QCheckBox::indicator {{ width: 36px; height: 20px; border: none; background: transparent;"
@@ -1572,8 +1568,9 @@ class AppearanceWindow(QMainWindow):
             f" border: 1px solid {self._hero_line}; border-radius: 14px; }}")
         hl = QHBoxLayout(hero)
         hl.setContentsMargins(18, 16, 18, 16)
+        hl.setSpacing(16)
         ic = QLabel()
-        ic.setPixmap(theme_icon("titan-control").pixmap(48, 48))
+        ic.setPixmap(theme_icon("linux-titan", "titan-control").pixmap(64, 64))
         hl.addWidget(ic)
         col = QVBoxLayout()
         t = QLabel("Titan")
@@ -2365,8 +2362,7 @@ class AppearanceWindow(QMainWindow):
         self.wf_plugin_checks = {}
         titles = {pl: t for pl, t, d in WF_PLUGINS}
 
-        tabs = QTabWidget()
-        tabs.setDocumentMode(True)
+        tabs = Pestanas(colores=lambda: (self._bg, self._fg, self._dim))
         groups = [
             ("Decoración", ["decoration", "rounded-corners"]),
             ("Mover y redimensionar", ["move", "resize"]),

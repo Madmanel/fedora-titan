@@ -1,26 +1,32 @@
 #!/usr/bin/python3
 """Monitor de procesos y rendimiento de Titan."""
+import json
 import os
 import pwd
+import re
 import shlex
 import shutil
 import signal
+import socket
+import struct
 import subprocess
 import sys
 import time
 from collections import deque
 
 import psutil
-from PySide6.QtCore import Qt, QTimer, QSize, QRectF, QSettings
-from PySide6.QtGui import QAction, QColor, QPainter, QPen, QLinearGradient, QPainterPath, QFont
+from PySide6.QtCore import Qt, QTimer, QSize, QRectF, QSettings, Signal
+from PySide6.QtGui import QIcon, QAction, QColor, QPainter, QPen, QLinearGradient, QPainterPath, QFont, QShortcut, QKeySequence
 from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit,
     QPushButton, QTreeWidget, QTreeWidgetItem, QHeaderView, QFrame, QMessageBox,
     QComboBox, QAbstractItemView, QMenu, QDialog, QFormLayout, QDialogButtonBox,
-    QInputDialog, QTabWidget, QScrollArea, QGridLayout, QSizePolicy,
+    QInputDialog, QScrollArea, QGridLayout, QSizePolicy,
 )
 
+from titan_common import Pestanas
 from titan_common import HOME, accent, fmt_duration, human_size, init_app, is_dark, theme_icon, instancia_unica, seguir_modo, estilo
+from titan_common import _colores_dialogos as colores   # paleta de Titan del modo actual
 
 
 class Sparkline(QWidget):
@@ -101,12 +107,10 @@ class StatCard(QFrame):
 
     def _tema(self):
         dark = is_dark()
-        bg = "#20232c" if dark else "#ffffff"
-        bd = "#343a48" if dark else "#d8e0eb"
-        fg = "#f1f4fa" if dark else "#1d1d1f"
-        dim = "#9aa5b8" if dark else "#6e7681"
+        c = colores()
+        bg, bd, fg, dim = c["card"], c["line"], c["text"], c["dim"]
         self.setStyleSheet(
-            f"QFrame#statCard {{ background: {bg}; border: 1px solid {bd}; border-radius: 14px; }}")
+            f"QFrame#statCard {{ background: {bg}; border: 1px solid {bd}; border-radius: 12px; }}")
         self.lbl_title.setStyleSheet(f"color: {dim}; font-size: 10pt;")
         self.lbl_value.setStyleSheet(f"color: {fg};")
         self.lbl_sub.setStyleSheet(f"color: {dim}; font-size: 9pt;")
@@ -179,10 +183,8 @@ class ResourceGraph(QWidget):
 
     def _colores(self):
         self.dark = is_dark()
-        self.bg = QColor("#20232c" if self.dark else "#ffffff")
-        self.fg = QColor("#eef2fa" if self.dark else "#1d1d1f")
-        self.dim = QColor("#98a3b8" if self.dark else "#6f7785")
-        self.line = QColor("#2c3240" if self.dark else "#d9e1ec")
+        c = colores()
+        self.bg, self.fg, self.dim, self.line = (QColor(c[k]) for k in ("card", "text", "dim", "line"))
 
     def add(self, idx, value):
         if 0 <= idx < len(self.series):
@@ -269,6 +271,185 @@ class ResourceGraph(QWidget):
         p.end()
 
 
+def wayfire(metodo, **datos):
+    """Llama al socket de Wayfire. None si no hay (sesión labwc) o no contesta."""
+    ruta = os.environ.get("WAYFIRE_SOCKET")
+    if not ruta:
+        return None
+
+    def leer(s, n):
+        b = b""
+        while len(b) < n:
+            t = s.recv(n - len(b))
+            if not t:
+                raise OSError("conexión cerrada")
+            b += t
+        return b
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+            s.settimeout(1)
+            s.connect(ruta)
+            msg = json.dumps({"method": metodo, "data": datos}).encode()
+            s.sendall(struct.pack("<I", len(msg)) + msg)
+            return json.loads(leer(s, struct.unpack("<I", leer(s, 4))[0]))
+    except (OSError, ValueError):
+        return None
+
+
+class Atasco:
+    """Detecta apps que no responden: las que dejan sin atender lo que les manda el compositor.
+    - En general: una app sana vacía su conexión al momento. Está colgada si en tres medidas
+      seguidas lo pendiente no baja.
+    - Qt 6 lee la conexión en un hilo aparte (WaylandEventThread), que se queda esperando en un
+      futex hasta que el hilo principal recoge lo leído: si sigue ahí tres medidas, está colgada.
+    Se puede escapar alguna (Qt sobre X11 lo lee todo en otro hilo, o a la app aún no se le ha
+    enviado nada); por eso solo se avisa de las colgadas y nunca se dice que las demás respondan."""
+    MEDIDAS = 3
+
+    def __init__(self):
+        self.antes = {}            # pid -> (bytes pendientes, medidas seguidas)
+
+    @staticmethod
+    def _qt_esperando(pid):
+        try:
+            for hilo in os.listdir(f"/proc/{pid}/task"):
+                with open(f"/proc/{pid}/task/{hilo}/comm", encoding="utf-8", errors="ignore") as fh:
+                    if not fh.read().startswith("WaylandEventThr"):
+                        continue
+                with open(f"/proc/{pid}/task/{hilo}/wchan", encoding="utf-8") as fh:
+                    if "futex" in fh.read():
+                        return True
+        except OSError:
+            pass
+        return False
+
+    def medir(self, ventanas):
+        """PID de las apps colgadas; ventanas: los que tienen ventana (para mirar los de Qt)."""
+        try:
+            sal = subprocess.run(["ss", "-xpnH", "state", "connected"], capture_output=True, text=True,
+                                 timeout=2).stdout
+        except (OSError, subprocess.SubprocessError):
+            sal = ""
+        servidor, clientes = set(), []
+        for linea in sal.splitlines():
+            m = re.match(r"\S+\s+\S+\s+(\d+)\s+\d+\s+(.*?)\s+(\d+)\s+\S+\s+(\d+)(.*)", linea)
+            if not m:
+                continue
+            cola, direccion, nodo, otro, uso = m.groups()
+            if re.search(r"/wayland-[^/]*$|\.X11-unix/", direccion):
+                servidor.add(nodo)
+            else:
+                clientes.append((int(cola), otro, {int(p) for p in re.findall(r"pid=(\d+)", uso)}))
+        ahora = {}
+        for cola, otro, pids in clientes:
+            if cola and otro in servidor:
+                for pid in pids:
+                    antes, veces = self.antes.get(pid, (0, 0))
+                    ahora[pid] = max(ahora.get(pid, (0, 0)), (cola, veces + 1 if cola >= antes else 1))
+        for pid in ventanas:
+            if pid not in ahora and self._qt_esperando(pid):
+                ahora[pid] = (0, self.antes.get(pid, (0, 0))[1] + 1)
+        self.antes = ahora
+        return {pid for pid, (_, veces) in ahora.items() if veces >= self.MEDIDAS}
+
+
+_APPS = {}
+
+
+def datos_app(app_id):
+    """(nombre, icono) de una ventana según su .desktop; si no tiene, su propio app_id."""
+    if app_id in _APPS:
+        return _APPS[app_id]
+    datos = os.environ.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share"
+    dirs = [os.path.join(HOME, ".local/share"), os.path.join(HOME, ".local/share/flatpak/exports/share"),
+            *datos.split(":"), "/var/lib/flatpak/exports/share"]
+    buscado, res = app_id.lower(), None
+    for d in dirs:
+        d = os.path.join(d, "applications")
+        for f in sorted(os.listdir(d)) if buscado and os.path.isdir(d) else ():
+            if not f.endswith(".desktop"):
+                continue
+            kv = {}
+            try:
+                with open(os.path.join(d, f), encoding="utf-8", errors="ignore") as fh:
+                    for linea in fh:
+                        if linea.startswith("[") and kv:
+                            break
+                        k, igual, v = linea.partition("=")
+                        if igual:
+                            kv.setdefault(k.strip(), v.strip())
+            except OSError:
+                continue
+            if buscado in (f[:-8].lower(), kv.get("StartupWMClass", "").lower()):
+                res = (kv.get("Name[es]") or kv.get("Name") or app_id, kv.get("Icon", ""))
+                break
+        if res:
+            break
+    _APPS[app_id] = res or (app_id or "Aplicación sin nombre", app_id)
+    return _APPS[app_id]
+
+
+class AppRow(QFrame):
+    """Tarjeta de una aplicación abierta, con su botón para cerrarla a la fuerza."""
+    cerrar = Signal(int)
+
+    def __init__(self, pid, escritorio=False, parent=None):
+        super().__init__(parent)
+        self.pid, self.escritorio, self.icono, self.estado = pid, escritorio, None, None
+        self.setObjectName("appRow")
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(16, 10, 16, 10)
+        lay.setSpacing(14)
+        self.lbl_icono = QLabel()
+        self.lbl_icono.setFixedSize(36, 36)
+        lay.addWidget(self.lbl_icono)
+        textos = QVBoxLayout()
+        textos.setSpacing(2)
+        self.lbl_nombre = QLabel()
+        self.lbl_titulo = QLabel()
+        for lbl in (self.lbl_nombre, self.lbl_titulo):
+            lbl.setTextFormat(Qt.PlainText)
+            lbl.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+            textos.addWidget(lbl)
+        lay.addLayout(textos, 1)
+        self.lbl_estado = QLabel()
+        lay.addWidget(self.lbl_estado)
+        self.lbl_mem = QLabel()
+        self.lbl_mem.setMinimumWidth(80)
+        self.lbl_mem.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        lay.addWidget(self.lbl_mem)
+        self.btn = QPushButton("Reiniciar" if escritorio else "Forzar cierre")
+        self.btn.clicked.connect(lambda: self.cerrar.emit(self.pid))
+        lay.addWidget(self.btn)
+        estilo(self, self._hoja)
+
+    def _hoja(self):
+        c = colores()
+        mal = self.estado == "No responde"
+        self.lbl_nombre.setStyleSheet("font-size: 11pt;")
+        self.lbl_titulo.setStyleSheet(f"color: {c['dim']}; font-size: 9pt;")
+        self.lbl_mem.setStyleSheet(f"color: {c['dim']};")
+        self.lbl_estado.setStyleSheet(f"color: {c['err'] if mal else c['dim']};")
+        # El botón rojo solo para la que está colgada
+        self.btn.setStyleSheet("QPushButton { background: #e5484d; border: 1px solid #e5484d; color: #ffffff; }"
+                               "QPushButton:hover { background: #d13c41; }" if mal else "")
+        if self.icono is not None:
+            ic = QIcon(self.icono) if self.icono.startswith("/") else theme_icon(self.icono, "application-x-executable")
+            self.lbl_icono.setPixmap(ic.pixmap(36, 36))
+        return (f"QFrame#appRow {{ background: {c['card']}; border: 1px solid {c['err'] if mal else c['line']};"
+                f" border-radius: 12px; }}")
+
+    def poner(self, nombre, icono, titulo, mem, estado):
+        self.lbl_nombre.setText(nombre)
+        self.lbl_titulo.setText(titulo)
+        self.lbl_titulo.setToolTip(titulo)
+        self.lbl_mem.setText(human_size(mem) if mem else "")
+        self.lbl_estado.setText(estado)
+        if (icono, estado) != (self.icono, self.estado):
+            self.icono, self.estado = icono, estado
+            self.setStyleSheet(self._hoja())
+
+
 class MonitorWindow(QMainWindow):
     def __init__(self):
         super().__init__()
@@ -283,10 +464,11 @@ class MonitorWindow(QMainWindow):
         central = QWidget()
         self.setCentralWidget(central)
         root = QVBoxLayout(central)
-        root.setContentsMargins(16, 12, 16, 10)
+        root.setContentsMargins(0, 12, 0, 10)
         root.setSpacing(12)
 
         header = QHBoxLayout()
+        header.setContentsMargins(16, 0, 16, 0)
         title = QLabel("Monitor de procesos")
         f = QFont(); f.setPointSize(17)
         title.setFont(f)
@@ -311,8 +493,9 @@ class MonitorWindow(QMainWindow):
         header.addWidget(self.cmb_interval)
         root.addLayout(header)
 
-        self.tabs = QTabWidget()
+        self.tabs = Pestanas(colores=lambda: (self._bg, self._fg, self._dim), margen=(16, 4, 16, 0))
         self.tabs.setDocumentMode(True)
+        self.tabs.tabBar().setDrawBase(False)   # sin la línea clara de Qt en modo oscuro
         self.proc_tab = QWidget()
         pv = QVBoxLayout(self.proc_tab)
         pv.setContentsMargins(0, 8, 0, 0)
@@ -341,6 +524,11 @@ class MonitorWindow(QMainWindow):
         self.btn_tree.setToolTip("Mostrar los procesos en árbol (padre → hijos)")
         self.btn_tree.toggled.connect(self.toggle_tree)
         bar.addWidget(self.btn_tree)
+        self.btn_kill = QPushButton("Forzar cierre")
+        self.btn_kill.setToolTip("Cerrar a la fuerza el proceso seleccionado (Supr)")
+        self.btn_kill.setEnabled(False)
+        self.btn_kill.clicked.connect(lambda: self.signal_process(True))
+        bar.addWidget(self.btn_kill)
         self.btn_pause = QPushButton("Pausar")
         self.btn_pause.setCheckable(True)
         self.btn_pause.setToolTip("Pausar o reanudar la actualización automática")
@@ -360,6 +548,11 @@ class MonitorWindow(QMainWindow):
         self.table.setContextMenuPolicy(Qt.CustomContextMenu)
         self.table.customContextMenuRequested.connect(self.process_menu)
         self.table.itemDoubleClicked.connect(lambda *_: self.show_details())
+        self.table.itemSelectionChanged.connect(
+            lambda: self.btn_kill.setEnabled(bool(self.table.selectedItems())))
+        supr = QShortcut(QKeySequence(Qt.Key_Delete), self.table)
+        supr.setContext(Qt.WidgetShortcut)
+        supr.activated.connect(lambda: self.signal_process(True))
         hdr = self.table.header()
         for col in (0, 2, 3, 4, 5, 6, 7, 8, 9, 10):
             hdr.setSectionResizeMode(col, QHeaderView.ResizeToContents)
@@ -368,6 +561,9 @@ class MonitorWindow(QMainWindow):
         pv.addWidget(self.table, 1)
         self.tabs.addTab(self.proc_tab, "Procesos")
         self.tabs.addTab(self._build_resources_tab(), "Recursos")
+        self.tabs.insertTab(0, self._build_apps_tab(), "Aplicaciones")
+        self.tabs.setCurrentWidget(self.proc_tab)
+        self.tabs.currentChanged.connect(self._tab_changed)
         root.addWidget(self.tabs, 1)
 
         # ---------------- estado guardado
@@ -427,17 +623,16 @@ class MonitorWindow(QMainWindow):
         self.accent = accent()
         self.acc_name = self.accent.name()
         self.dark = is_dark()
-        bg = "#15171e" if self.dark else "#f4f6fa"
-        fg = "#eef2fa" if self.dark else "#1d1d1f"
-        dim = "#98a3b8" if self.dark else "#6f7785"
-        card = "#20232c" if self.dark else "#ffffff"
-        line = "#2c3240" if self.dark else "#d9e1ec"
+        c = colores()
+        bg, fg, dim, card, line = c["bg"], c["text"], c["dim"], c["card"], c["line"]
         self._dim = dim
+        self._bg, self._fg = bg, fg
         self.setStyleSheet(
             f"QMainWindow {{ background: {bg}; }}"
             f"QWidget {{ color: {fg}; }}"
             f"QLineEdit, QComboBox {{ background: {card}; border: 1px solid {line}; border-radius: 8px; padding: 6px 8px; }}"
-            f"QPushButton {{ background: {card}; border: 1px solid {line}; border-radius: 8px; padding: 6px 12px; }}"
+            f"QPushButton {{ background: {card}; border: 1px solid {line}; border-radius: 8px; padding: 6px 14px; }}"
+            f"QPushButton:disabled {{ color: {dim}; background: {bg}; }}"
             f"QPushButton:hover {{ border-color: {self.acc_name}; }}"
             f"QTreeWidget {{ background: {card}; alternate-background-color: {'#1b1e26' if self.dark else '#f7f9fc'};"
             f" border: 1px solid {line}; border-radius: 12px; outline: none; }}"
@@ -445,9 +640,6 @@ class MonitorWindow(QMainWindow):
             f"QTreeWidget::item:selected {{ background: {self.acc_name}; color: white; }}"
             f"QHeaderView::section {{ background: {card}; color: {dim}; border: none; padding: 6px; }}"
             f"QTabWidget::pane {{ border: none; background: transparent; }}"
-            f"QTabBar::tab {{ background: transparent; color: {dim}; padding: 7px 16px; border: none; }}"
-            f"QTabBar::tab:selected {{ color: {fg}; border-bottom: 2px solid {self.acc_name}; }}"
-            f"QTabBar::tab:hover:!selected {{ color: {fg}; }}"
             f"QScrollArea {{ background: transparent; border: none; }}")
 
     def _build_resources_tab(self):
@@ -657,6 +849,8 @@ class MonitorWindow(QMainWindow):
         self.filter_rows()
 
     def filter_rows(self, *_):
+        if self.tabs.currentWidget() is self.apps_tab:
+            return self.refresh_apps()
         q = (self.search.text() or "").strip().lower()
         only_me = self.btn_only_user.isChecked() if hasattr(self, "btn_only_user") else False
         me = getattr(self, "_username", "")
@@ -712,6 +906,150 @@ class MonitorWindow(QMainWindow):
             self.lbl_hint.setText("Clic derecho sobre un proceso para ver acciones")
             self.sample_resources()
             self.refresh()
+
+    # ---------------- aplicaciones (ventanas abiertas)
+    def _build_apps_tab(self):
+        self.apps_tab = QWidget()
+        lay = QVBoxLayout(self.apps_tab)
+        lay.setContentsMargins(0, 8, 0, 0)
+        lay.setSpacing(10)
+        self.lbl_apps = QLabel("")
+        estilo(self.lbl_apps, lambda: f"color: {self._dim};")
+        lay.addWidget(self.lbl_apps)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.NoFrame)
+        cont = QWidget()
+        self.apps_lay = QVBoxLayout(cont)
+        self.apps_lay.setContentsMargins(0, 0, 4, 0)
+        self.apps_lay.setSpacing(8)
+        self.apps_lay.addStretch(1)
+        scroll.setWidget(cont)
+        lay.addWidget(scroll, 1)
+        self.app_rows = {}         # pid -> AppRow
+        self.atasco = Atasco()
+        self.apps_timer = QTimer(self)
+        self.apps_timer.timeout.connect(self.refresh_apps)
+        return self.apps_tab
+
+    def _tab_changed(self, *_):
+        """Cada pestaña refresca solo lo suyo."""
+        apps = self.tabs.currentWidget() is self.apps_tab
+        for w in (self.btn_only_user, self.cmb_interval):
+            w.setVisible(not apps)
+        self.search.setPlaceholderText("Filtrar aplicaciones…" if apps else "Filtrar procesos…")
+        if apps:
+            self.timer.stop()
+            self.refresh_apps()
+            self.apps_timer.start(1000)
+        else:
+            self.apps_timer.stop()
+            if not self.btn_pause.isChecked():
+                self.timer.start(self.interval_ms)
+                self.refresh()
+
+    def ver_aplicaciones(self):
+        """Lo que abre Ctrl+Alt+Supr: las aplicaciones, sin filtros de otra vez."""
+        self.search.clear()
+        self.tabs.setCurrentWidget(self.apps_tab)
+
+    def refresh_apps(self):
+        vistas = wayfire("window-rules/list-views")
+        if vistas is None:
+            self.lbl_apps.setText("No se puede obtener la lista de ventanas. Usa la pestaña «Procesos».")
+            vistas = []
+        else:
+            self.lbl_apps.setText("Forzar el cierre pierde lo que no se haya guardado en esa aplicación.")
+        apps, escritorio = {}, None
+        for v in vistas:
+            pid = v.get("pid", -1)
+            if v.get("type") == "toplevel" and pid > 1 and pid != os.getpid():
+                apps.setdefault(pid, []).append(v)
+            elif v.get("app-id") == "qt-shell-wallpaper" or v.get("title") == "qt-shell-wallpaper":
+                escritorio = pid
+        atascados = self.atasco.medir([*apps, *([escritorio] if escritorio else [])])
+        memoria = self._memoria_apps(apps) if apps else {}
+        filas = []
+        for pid, vs in apps.items():
+            vs.sort(key=lambda v: v.get("last-focus-timestamp", 0), reverse=True)
+            nombre, icono = datos_app(vs[0].get("app-id") or "")
+            titulo = vs[0].get("title") or ""
+            if len(vs) > 1:
+                titulo = f"{len(vs)} ventanas · {titulo}"
+            estado = "No responde" if pid in atascados else ""
+            try:
+                if psutil.Process(pid).status() == psutil.STATUS_STOPPED:
+                    estado = "En pausa"
+            except psutil.Error:
+                continue
+            filas.append((pid, nombre, icono, titulo, memoria.get(pid, 0), estado))
+        # El escritorio solo sale si está colgado: al cerrarlo, la sesión lo vuelve a abrir sola
+        if escritorio and escritorio in atascados:
+            filas.append((escritorio, "Escritorio", "user-desktop",
+                          "Menú de aplicaciones, widget y notificaciones", 0, "No responde"))
+        # Primero las colgadas y después las usadas más recientemente: la que se estaba usando al
+        # pulsar Ctrl+Alt+Supr queda arriba aunque no se detecte que está colgada
+        uso = {pid: vs[0].get("last-focus-timestamp", 0) for pid, vs in apps.items()}
+        filas.sort(key=lambda f: (f[5] != "No responde", -uso.get(f[0], 0), f[0]))
+        for pid in [p for p in self.app_rows if p not in {f[0] for f in filas}]:
+            self.app_rows.pop(pid).deleteLater()
+        q = self.search.text().strip().lower()
+        for i, (pid, nombre, icono, titulo, mem, estado) in enumerate(filas):
+            fila = self.app_rows.get(pid)
+            if fila is None:
+                fila = self.app_rows[pid] = AppRow(pid, pid == escritorio)
+                fila.cerrar.connect(self.cerrar_app)
+            if self.apps_lay.indexOf(fila) != i:
+                self.apps_lay.removeWidget(fila)
+                self.apps_lay.insertWidget(i, fila)
+            fila.poner(nombre, icono, titulo, mem, estado)
+            fila.setVisible(not q or q in f"{nombre} {titulo}".lower())
+        if vistas and not filas:
+            self.lbl_apps.setText("No hay aplicaciones abiertas.")
+
+    def _memoria_apps(self, apps):
+        """RAM de cada aplicación con sus procesos hijos (navegadores, Electron…)."""
+        padre, rss = {}, {}
+        for p in psutil.process_iter(["ppid", "memory_info"]):
+            padre[p.pid] = p.info["ppid"] or 0
+            rss[p.pid] = p.info["memory_info"].rss if p.info["memory_info"] else 0
+        total = dict.fromkeys(apps, 0)
+        for pid, mem in rss.items():
+            a = pid
+            while a > 1 and a not in apps:
+                a = padre.get(a, 0)
+            if a in apps:
+                total[a] += mem
+        return total
+
+    def cerrar_app(self, pid):
+        fila = self.app_rows.get(pid)
+        if fila is None:
+            return
+        try:
+            proc = psutil.Process(pid)     # guarda la hora de inicio: no mata a otro con el mismo PID
+        except psutil.Error:
+            return self.refresh_apps()
+        nombre = fila.lbl_nombre.text()
+        if fila.escritorio:
+            accion, aviso = "Reiniciar", "¿Reiniciar el escritorio? Las aplicaciones abiertas no se cierran."
+        else:
+            accion = "Forzar cierre"
+            aviso = f"¿Forzar el cierre de «{nombre}»?\nSe perderá lo que no hayas guardado."
+        if QMessageBox.question(self, accion, aviso) != QMessageBox.Yes:
+            return
+        try:
+            proc.kill()
+        except psutil.NoSuchProcess:
+            pass
+        except psutil.AccessDenied:
+            QMessageBox.warning(self, accion, "No hay permisos suficientes para cerrar esa aplicación.")
+            return
+        QTimer.singleShot(300, self.refresh_apps)
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self._tab_changed()
 
     def show_details(self, pid=None, name=None):
         if pid is None:
@@ -776,6 +1114,12 @@ class MonitorWindow(QMainWindow):
         if pid == os.getpid():
             QMessageBox.information(self, "Monitor", "Ese proceso es el propio monitor.")
             return False
+        if name in ("wayfire", "labwc"):
+            return QMessageBox.question(
+                self, action,
+                f"«{name}» es la sesión gráfica: se cerrarán todas las aplicaciones abiertas "
+                "y se perderá lo que no hayas guardado.\n¿Cerrarla de todas formas?",
+                QMessageBox.Yes | QMessageBox.No, QMessageBox.No) == QMessageBox.Yes
         if pid <= 1:
             r = QMessageBox.question(
                 self, action,
@@ -948,9 +1292,24 @@ class MonitorWindow(QMainWindow):
 def main():
     app = QApplication(sys.argv)
     init_app(app, "titan-monitor", "titan-monitor")
-    if not instancia_unica("titan-monitor"):
+    ventana = []
+
+    def al_recibir(args, _cwd):
+        if not ventana:
+            return
+        if "--aplicaciones" in args:
+            ventana[0].ver_aplicaciones()
+        # Directamente por Wayfire: si el shell está colgado no podría activar la ventana
+        for v in wayfire("window-rules/list-views") or []:
+            if v.get("pid") == os.getpid() and v.get("type") == "toplevel":
+                wayfire("window-rules/focus-view", id=v["id"])
+                break
+    if not instancia_unica("titan-monitor", sys.argv[1:], al_recibir):
         return 0
     w = MonitorWindow()
+    ventana.append(w)
+    if "--aplicaciones" in sys.argv[1:]:
+        w.ver_aplicaciones()
     w.show()
     return app.exec()
 

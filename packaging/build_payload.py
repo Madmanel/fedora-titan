@@ -82,9 +82,9 @@ ensure_dir(P)
 
 # 1. Aplicaciones Python y Qt -> /usr/bin
 for name in ("titan-archive", "titan-calculator", "titan-control", "titan-files",
-             "titan-monitor", "titan-movil", "titan-movil-llamada", "titan-notes", "titan-pdf",
+             "titan-monitor", "titan-movil", "titan-movil-llamada", "titan-notes", "titan-partitions", "titan-pdf",
              "titan-screenshot", "titan-stats", "titan-terminal", "titan-volume", "titan-bluetooth",
-             "titan-app-remove", "titan-polkit-agent", "titan-gtk-theme", "qt-firewall", "qt-net-tray", "qt-webapp"):
+             "titan-mail", "titan-mail-check", "titan-app-remove", "titan-polkit-agent", "titan-gtk-theme", "qt-firewall", "qt-net-tray", "qt-webapp"):
     copy_file(os.path.join(SRC, "bin", name), f"usr/bin/{name}", 0o755)
 copy_file(os.path.join(SRC, "bin", "titan_common.py"), f"{PY_SITE}/titan_common.py", 0o644)
 copy_file(os.path.join(SRC, "bin", "titan_cuentas.py"), f"{PY_SITE}/titan_cuentas.py", 0o644)
@@ -103,7 +103,13 @@ if _sec:
 else:
     print("AVISO: sin secreto de cliente de Google: las cuentas de Google no funcionarán")
 copy_file(os.path.join(SRC, "bin", "titan_cuentas_ui.py"), f"{PY_SITE}/titan_cuentas_ui.py", 0o644)
+copy_file(os.path.join(SRC, "bin", "titan_mail_motor.py"), f"{PY_SITE}/titan_mail_motor.py", 0o644)
 copy_file(os.path.join(SRC, "bin", "titan_drive.py"), f"{PY_SITE}/titan_drive.py", 0o644)
+# Particiones: motor compartido y ayudante con permisos (solo se abre a través de pkexec)
+copy_file(os.path.join(SRC, "bin", "titan_particiones.py"), f"{PY_SITE}/titan_particiones.py", 0o644)
+copy_file(os.path.join(SRC, "bin", "titan-partitions-helper"), "usr/libexec/titan-partitions-helper", 0o755)
+copy_file(os.path.join(SRC, "polkit", "org.titan.partitions.policy"),
+          "usr/share/polkit-1/actions/org.titan.partitions.policy", 0o644)
 print("apps copiadas")
 
 # 2. Parches de titan-control
@@ -162,9 +168,6 @@ replace(d(f"{SHELL_REL}/QuickSettings.qml"), [
      'root.run(["titan-volume"])'),
     ('root.run([Quickshell.env("HOME") + "/.local/share/qt-desktop/bin/titan-control"])',
      'root.run(["titan-control"])'),
-])
-replace(d(f"{SHELL_REL}/SessionMenu.qml"), [
-    ('"/home/manel/.local/bin/titan-logout"', '"titan-logout"'),
 ])
 replace(d(f"{SHELL_REL}/TitanConky.qml"), [
     ('command: ["/usr/bin/python3", Quickshell.env("HOME") + "/.local/share/qt-desktop/bin/titan-stats"]',
@@ -227,10 +230,12 @@ EXECS = {
     "titan-calculator.desktop": "/usr/bin/titan-calculator",
     "titan-control.desktop": "/usr/bin/titan-control",
     "titan-files.desktop": "/usr/bin/titan-files %U",
+    "titan-mail.desktop": "/usr/bin/titan-mail %u",
     "titan-monitor.desktop": "/usr/bin/titan-monitor %U",
     "titan-movil.desktop": "/usr/bin/titan-movil %F",
     "titan-notes.desktop": "/usr/bin/titan-notes %F",
     "titan-polkit-agent.desktop": "/usr/bin/titan-polkit-agent",
+    "titan-partitions.desktop": "/usr/bin/titan-partitions",
     "titan-pdf.desktop": "/usr/bin/titan-pdf %U",
     "titan-screenshot.desktop": "/usr/bin/titan-screenshot %U",
     "titan-store.desktop": "/usr/bin/lxstore",
@@ -324,6 +329,7 @@ write("usr/bin/qt-shell-labwc", r'''#!/bin/sh
 #   qt-shell-labwc msg ORDEN    lanzador | ajustes | sesion | calendario | brillo N
 #   qt-shell-labwc captura [zona]
 #   qt-shell-labwc bloquear
+#   qt-shell-labwc emergencia   menú de Ctrl+Alt+Supr
 #   qt-shell-labwc modo claro|oscuro|alternar|actual
 BASE="/usr/lib/titan/labwc"
 SHELL_DIR="$BASE/shell"
@@ -364,6 +370,27 @@ _bloqueo)
         n=$((n + 1)); sleep 0.5
     done
     exec swaylock -c 5b6b8c --indicator-idle-visible ;;
+emergencia)
+    # Menú de Ctrl+Alt+Supr. Lo lanza Wayfire directamente, no el shell: se abre aunque este
+    # se haya colgado, y no queda nada en memoria al cerrarlo. Otra pulsación lo cierra.
+    d="${XDG_RUNTIME_DIR:?}"
+    exec 8>"$d/titan-bloqueada.lock"
+    flock -n 8 || exit 0          # pantalla bloqueada
+    exec 8>&-
+    exec 9>"$d/titan-emergencia.lock"
+    if ! flock -n 9; then
+        kill "$(cat "$d/titan-emergencia.pid" 2>/dev/null)" 2>/dev/null
+        exit 0
+    fi
+    quickshell --no-color -p "$SHELL_DIR/emergencia.qml" 9>&- >/dev/null 2>&1 &
+    pid=$!
+    echo "$pid" >"$d/titan-emergencia.pid"
+    wait "$pid"; r=$?
+    rm -f "$d/titan-emergencia.pid"
+    exec 9>&-
+    # 143: cerrado con otra pulsación. Con cualquier otro fallo, directo al monitor
+    [ "$r" -eq 0 ] || [ "$r" -eq 143 ] || exec titan-monitor --aplicaciones
+    exit 0 ;;
 captura)
     d="$(xdg-user-dir PICTURES 2>/dev/null || echo "$HOME")"
     f="$d/Captura $(date '+%F %H-%M-%S').png"
@@ -488,6 +515,31 @@ RestartSec=20
 WantedBy=titan-session.target
 """)
 
+# Correo: avisos, reglas y envíos programados. Es un temporizador y no un servicio residente:
+# el programa mira y termina, así que entre una vez y otra no ocupa memoria.
+write("usr/lib/systemd/user/titan-mail-check.service", """[Unit]
+Description=Mira si hay correo nuevo (Titan)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/titan-mail-check
+TimeoutStartSec=5min
+Nice=10
+""")
+write("usr/lib/systemd/user/titan-mail-check.timer", """[Unit]
+Description=Mira el correo cada 5 minutos (Titan)
+PartOf=titan-session.target
+
+[Timer]
+OnActiveSec=1min
+OnUnitInactiveSec=5min
+
+[Install]
+WantedBy=titan-session.target
+""")
+ensure_dir(d("usr/lib/systemd/user/titan-session.target.wants"))
+os.symlink("../titan-mail-check.timer", d("usr/lib/systemd/user/titan-session.target.wants/titan-mail-check.timer"))
+
 write("usr/bin/titan-session", r'''#!/bin/sh
 # Sesión Titan: Wayfire + Quickshell
 export PATH="/usr/bin:/usr/local/bin:$PATH"
@@ -527,6 +579,7 @@ write("usr/bin/titan-setup-user", r'''#!/usr/bin/python3
 """Crea la configuración inicial de Titan en el home del usuario (solo lo que falte)."""
 import json
 import os
+import re
 
 HOME = os.path.expanduser("~")
 SKEL = "/usr/share/titan/skel"
@@ -618,6 +671,29 @@ if not os.path.exists(wf) and os.path.isfile("/usr/share/titan/wayfire.ini"):
         content = fh.read()
     with open(wf, "w", encoding="utf-8") as fh:
         fh.write(content)
+elif os.path.exists(wf):
+    # Atajos añadidos en versiones posteriores: se ponen en la configuración que ya existe,
+    # sin tocar lo demás y solo si ni la orden ni la combinación están ya en uso.
+    with open(wf, encoding="utf-8") as fh:
+        content = fh.read()
+    nuevo = content
+    if "command_emergencia" not in content and "[command]\n" in content \
+            and not re.search(r"<ctrl> *<alt> *KEY_DELETE|<alt> *<ctrl> *KEY_DELETE", content):
+        nuevo = nuevo.replace("[command]\n", "[command]\n"
+                              "binding_emergencia = <ctrl> <alt> KEY_DELETE\n"
+                              "command_emergencia = /usr/bin/qt-shell-labwc emergencia\n"
+                              "always_binding_emergencia = disabled\n"
+                              "release_binding_emergencia = disabled\n"
+                              "repeatable_binding_emergencia = disabled\n", 1)
+        if "[shortcuts-inhibit]" not in content:
+            nuevo = nuevo.rstrip("\n") + ("\n\n[shortcuts-inhibit]\n"
+                                          "break_grab = <ctrl> <alt> KEY_DELETE\n")
+    if nuevo != content:
+        wf = os.path.realpath(wf)       # puede ser un enlace
+        tmp = wf + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as fh:
+            fh.write(nuevo)
+        os.replace(tmp, wf)
 
 # Si el fondo por defecto ya no existe, usar el del sistema
 theme_path = os.path.join(QT, "theme.json")
@@ -641,6 +717,15 @@ try:
 except Exception:
     pass
 ''', 0o755)
+
+# 12. Ajustes del núcleo
+# Swappiness baja por decisión de diseño: las aplicaciones se quedan en la RAM y abren antes.
+# Prefijo 40: systemd ordena por nombre de archivo sin mirar la carpeta, así que cualquier
+# archivo posterior de /etc/sysctl.d (p. ej. 99-swappiness.conf) manda sobre este.
+write("usr/lib/sysctl.d/40-titan.conf", """# Titan: valores del núcleo por defecto.
+# Para cambiarlos, no edites este archivo: crea /etc/sysctl.d/99-local.conf
+vm.swappiness = 10
+""")
 
 print("scripts de sesión escritos")
 print("PAYLOAD LISTO en", P)

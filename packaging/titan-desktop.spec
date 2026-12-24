@@ -34,6 +34,7 @@ Requires:       lxqt-qtplugin
 Requires:       xdg-desktop-portal-wlr
 Requires:       xdg-desktop-portal-gtk
 Requires:       libnotify
+Requires:       iproute
 Requires:       xdg-user-dirs
 Requires:       xdg-utils
 Requires:       python3-dbus
@@ -51,12 +52,21 @@ Requires:       kcd
 Requires:       scrcpy
 Requires:       android-tools
 Requires:       fuse-sshfs
+# Particiones
+Requires:       polkit
+Requires:       util-linux
+Requires:       e2fsprogs
+Requires:       btrfs-progs
+Requires:       xfsprogs
+Requires:       dosfstools
+Requires:       exfatprogs
+Requires:       ntfsprogs
 
 %description
 Escritorio Titan: shell Quickshell (panel, lanzador, widget nativo, notificaciones,
 pantalla de bloqueo), aplicaciones propias (Archivos, Terminal, Calculadora, Bloc de
 notas, Visor de imágenes, Visor de PDF, Compresor, Captura, Monitor, Volumen, Tienda,
-Centro de control, Red, Cortafuegos, Bluetooth y sesión Wayfire con esquinas redondeadas y efectos.
+Centro de control, Correo, Red, Cortafuegos, Bluetooth y sesión Wayfire con esquinas redondeadas y efectos.
 
 %install
 mkdir -p %{buildroot}

@@ -1,0 +1,70 @@
+#!/usr/bin/python3
+"""Avisa del correo nuevo, aplica las reglas y envía lo programado.
+
+Lo lanza un temporizador de systemd cada pocos minutos y termina enseguida: entre una vez y otra no
+ocupa memoria. Por eso no usa Qt.
+"""
+import fcntl
+import json
+import os
+import subprocess
+import sys
+
+GOA = os.path.expanduser("~/.config/goa-1.0/accounts.conf")
+ESTADO = os.path.expanduser("~/.local/state/titan-mail/avisos.json")
+
+
+def avisar(titulo, texto):
+    subprocess.run(["notify-send", "-a", "Correo", "-i", "titan-mail", titulo, texto], check=False)
+
+
+def main():
+    # Sin cuentas no se despierta al servicio de cuentas, que se quedaría en memoria
+    if not os.path.exists(GOA) or os.path.getsize(GOA) < 10:
+        return 0
+    os.makedirs(os.path.dirname(ESTADO), mode=0o700, exist_ok=True)
+    cerrojo = open(ESTADO + ".lock", "w")
+    try:
+        fcntl.flock(cerrojo, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return 0
+    from html import escape
+
+    from titan_mail_motor import ErrorCorreo, cuentas, enviar_programados
+    try:
+        with open(ESTADO, encoding="utf-8") as f:
+            estado = json.load(f)
+    except (OSError, ValueError):
+        estado = {}
+    try:
+        cs = cuentas()
+    except ErrorCorreo as e:
+        print(e, file=sys.stderr)
+        return 1
+    nuevos = []
+    for fallo in enviar_programados(cs):
+        avisar("Correo sin enviar", escape(fallo))
+    for c in cs:
+        try:
+            c.aplicar_reglas()
+            antes = estado.get(c.correo)
+            ms, ultimo = c.nuevos(antes["uid"] if antes else 0)
+            # La primera vez, o si el servidor ha renumerado el buzón, solo se toma nota
+            if antes and antes.get("validez") == c.validez:
+                nuevos += ms
+            estado[c.correo] = {"uid": ultimo, "validez": c.validez}
+        except (ErrorCorreo, OSError) as e:   # sin conexión: ya se mirará la próxima vez
+            print(e, file=sys.stderr)
+    with open(ESTADO + ".tmp", "w", encoding="utf-8") as f:
+        json.dump(estado, f)
+    os.replace(ESTADO + ".tmp", ESTADO)
+    if len(nuevos) > 3:
+        avisar(f"{len(nuevos)} mensajes nuevos", escape(", ".join(dict.fromkeys(m.de for m in nuevos))[:200]))
+    else:
+        for m in nuevos:
+            avisar(escape(m.de), escape(m.asunto))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
