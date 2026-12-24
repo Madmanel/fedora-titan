@@ -26,6 +26,10 @@ INCOMPATIBLE = ("El driver todavía no es compatible con esta versión del siste
 # ---- Debian
 NVIDIA_DEBIAN = ("nvidia-driver", "nvidia-kernel-dkms", "nvidia-suspend-common", "firmware-nvidia-gsp",
                  "libnvidia-egl-gbm1", "libnvidia-encode1", "nvidia-vaapi-driver")
+# apt conserva estas otras aunque ya nadie las use, y seguirían eligiendo las bibliotecas gráficas de NVIDIA
+NVIDIA_RESTOS = ("nvidia-alternative", "glx-alternative-nvidia", "xserver-xorg-video-nvidia", "nvidia-vdpau-driver",
+                 "nvidia-support", "nvidia-legacy-check", "nvidia-installer-cleanup", "nvidia-kernel-common",
+                 "nvidia-kernel-support")
 WL_DEBIAN = ("broadcom-sta-dkms",)
 NUCLEO_DEBIAN = ("linux-image-amd64", "linux-headers-amd64", "openssl", "mokutil")
 # Debian trae apagado el modo que necesita Wayland, y bloquea el driver libre: sin esto no habría escritorio.
@@ -284,14 +288,14 @@ class HardwareDebian(InstaladorApt, Hardware):
         hay = [k for k in os.listdir("/lib/modules") if os.path.exists("/boot/vmlinuz-" + k)]
         return max(hay, key=lambda k: [int(n) for n in re.findall(r"\d+", k)], default=os.uname().release)
 
-    def poner(self, modulo, driver, *otros):
+    def poner(self, modulo, driver, restos=()):
         """Instala un driver que se compila. Si no se puede, lo quita: el equipo queda como estaba."""
         atras = "No ha salido bien. Dejándolo como estaba…"
         try:
-            self.instalar(*NUCLEO_DEBIAN, *driver, *otros)
+            self.instalar(*NUCLEO_DEBIAN, *driver)
         except (Fallo, Cancelado) as e:
-            if self.puestos(driver):         # se había descargado: lo que falló fue compilarlo o el disco lleno
-                self.quitar(driver, atras)
+            if self.puestos((*driver, *restos)):     # ya descargado: falló al compilarlo, o por el disco lleno
+                self.quitar((*driver, *restos), atras)
                 if "espacio" not in str(e):
                     raise Fallo(INCOMPATIBLE) from e
             raise
@@ -300,7 +304,7 @@ class HardwareDebian(InstaladorApt, Hardware):
         self.salida("dkms", "autoinstall", "-k", k, espera=3600)      # si ya está hecho, no hace nada
         if self.salida("modinfo", "-k", k, "-n", modulo)[0] == 0:
             return k
-        self.quitar(driver, atras)
+        self.quitar((*driver, *restos), atras)
         raise Fallo(INCOMPATIBLE)
 
     def nvidia(self):
@@ -311,7 +315,7 @@ class HardwareDebian(InstaladorApt, Hardware):
         with open(self.ajustes, "w", encoding="utf-8") as fh:
             fh.write(AJUSTES_NVIDIA)
         try:
-            self.poner("nvidia-current", NVIDIA_DEBIAN)
+            self.poner("nvidia-current", NVIDIA_DEBIAN, NVIDIA_RESTOS)
         except (Fallo, Cancelado):
             os.unlink(self.ajustes)
             raise
@@ -319,7 +323,7 @@ class HardwareDebian(InstaladorApt, Hardware):
         self.clave()
 
     def libre(self):
-        if self.quitar(NVIDIA_DEBIAN, "Volviendo al driver libre…"):
+        if self.quitar(NVIDIA_DEBIAN + NVIDIA_RESTOS, "Volviendo al driver libre…"):
             raise Fallo("No se ha podido quitar el driver de NVIDIA. Vuelve a intentarlo.")
         if os.path.exists(self.ajustes):
             os.unlink(self.ajustes)
