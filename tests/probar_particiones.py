@@ -4,6 +4,7 @@
 Crea archivos temporales, los conecta como discos y los borra al acabar. El motor se envuelve para
 que se niegue a usar cualquier ruta que no sea uno de esos discos."""
 import hashlib
+import json
 import os
 import random
 import re
@@ -45,7 +46,7 @@ def disco(mib, sector=512):
         fh.truncate(mib * MIB)
     dev = sh("losetup", "-f", "--show", "-P", "-b", str(sector), f)
     LOOPS.append(dev)
-    motor().aplicar([{"op": "tabla", "disco": dev}], {dev: ver(dev)["huella"]})
+    motor().aplicar([{"op": "tabla", "disco": dev}], {dev: huella_ventana(dev)})
     return dev
 
 
@@ -57,9 +58,32 @@ def ver(dev):
     return next(d for d in tp.leer_discos(True) if d["ruta"] == dev)
 
 
+def como_udev(args, *a, **k):
+    """lsblk sin permisos saca los datos de la tabla de udev, y udev de blkid. Aquí puede no haber udev."""
+    r = _orden(args, *a, **k)
+    if args[0] == "lsblk":
+        datos = json.loads(r.stdout)
+        for d in datos["blockdevices"]:
+            if d["path"] in LOOPS:
+                b = subprocess.run(["blkid", "-p", "-o", "export", d["path"]], capture_output=True, text=True).stdout
+                b = dict(x.split("=", 1) for x in b.splitlines() if "=" in x)
+                d["pttype"], d["ptuuid"] = b.get("PTTYPE"), b.get("PTUUID")
+        r.stdout = json.dumps(datos)
+    return r
+
+
+def huella_ventana(dev):
+    """La huella tal como la calcula la ventana, que lee los discos sin permisos de administrador."""
+    antes, os.geteuid, tp.orden = (os.geteuid, tp.orden), lambda: 1000, como_udev
+    try:
+        return ver(dev)["huella"]
+    finally:
+        os.geteuid, tp.orden = antes
+
+
 def hacer(dev, *ops, avisos=None):
     ops = [dict(o, disco=o.get("disco", dev)) for o in ops]
-    h = {x: ver(x)["huella"] for x in {o["disco"] for o in ops} | {o["origen_disco"] for o in ops if "origen_disco" in o}}
+    h = {x: huella_ventana(x) for x in {o["disco"] for o in ops} | {o["origen_disco"] for o in ops if "origen_disco" in o}}
     motor(avisos).aplicar(ops, h)
 
 

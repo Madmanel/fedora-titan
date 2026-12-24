@@ -127,12 +127,17 @@ def leer_discos(pruebas=False):
             t = json.loads(r.stdout)["partitiontable"] if r.returncode == 0 and r.stdout.strip() else {}
             tabla, ptuuid = t.get("label"), t.get("id")
             tipos = {p["node"]: p.get("type", "") for p in t.get("partitions", [])}
+        # sfdisk escribe el identificador MBR como 0x19b9e532 y lsblk como 19b9e532: la huella que calcula
+        # la ventana (lsblk) tiene que ser la misma que la del ayudante (sfdisk).
+        ptuuid = (ptuuid or "").lower().removeprefix("0x")
+        if not ptuuid.strip("0"):
+            ptuuid = ""
         disco = {"ruta": d["path"], "dev": d["name"], "tamano": int(d["size"]), "sector": int(d["log-sec"]),
                  "nombre": " ".join((d.get("model") or d.get("vendor") or "Disco").replace("_", " ").split()),
                  "tipo": "Memoria USB" if d.get("tran") == "usb" and not d["rota"] else
                          "Disco USB" if d.get("tran") == "usb" else "Disco duro" if d["rota"] else "SSD",
                  "externo": bool(d.get("hotplug")) or d.get("tran") == "usb", "solo_lectura": bool(d["ro"]),
-                 "tabla": tabla or "", "ptuuid": (ptuuid or "").lower(), "partes": [],
+                 "tabla": tabla or "", "ptuuid": ptuuid, "partes": [],
                  "sin_tabla": (d.get("fstype") or "") if not tabla else "", "usos": []}
         for p in d.get("children") or []:
             if p["type"] != "part":
