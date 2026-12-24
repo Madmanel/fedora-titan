@@ -1,4 +1,4 @@
-#!/usr/bin/python3
+#!/usr/bin/python3 -s
 """Modo claro u oscuro en todo el escritorio: panel, ventanas, apps Qt, GTK y web.
 
 Uso: modo.py claro | oscuro | alternar | actual

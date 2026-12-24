@@ -1,4 +1,4 @@
-#!/usr/bin/python3
+#!/usr/bin/python3 -s
 """
 qt-webapp — small Qt WebEngine wrapper used to run AI chat web apps as native Qt windows.
 Replaces Electron/Chromium based desktop wrappers (e.g. Claude Desktop) with a Qt app.

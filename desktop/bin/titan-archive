@@ -1,4 +1,4 @@
-#!/usr/bin/python3
+#!/usr/bin/python3 -s
 """Gestor de archivos comprimidos de Titan (basado en 7-Zip)."""
 import os
 import re
@@ -21,7 +21,7 @@ class ArchiveWindow(QMainWindow):
         super().__init__()
         self.setWindowTitle("Compresor")
         self.setWindowIcon(theme_icon("titan-archive", "package-x-generic"))
-        self.resize(960, 620)
+        self.resize(780, 440)
         self.settings = QSettings("Titan", "Archive")
         self.archive = None
         self._proc = None
@@ -36,7 +36,7 @@ class ArchiveWindow(QMainWindow):
 
         tb = QToolBar("Archivo")
         tb.setMovable(False)
-        tb.setIconSize(QSize(18, 18))
+        tb.setIconSize(QSize(16, 16))
         tb.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
         self.addToolBar(tb)
         def act(icon, text, shortcut, slot, toolbar=True):
@@ -58,7 +58,7 @@ class ArchiveWindow(QMainWindow):
         act("document-open-recent", "Probar", None, self.test_archive)
 
         self.title = QLabel("Ningún archivo abierto")
-        self.title.setStyleSheet("padding: 7px 12px; font-size: 11pt;")
+        self.title.setStyleSheet("padding: 5px 10px; font-size: 10.5pt;")
         root.addWidget(self.title)
 
         self.tree = QTreeWidget()
@@ -67,9 +67,9 @@ class ArchiveWindow(QMainWindow):
         self.tree.setAlternatingRowColors(True)
         self.tree.setRootIsDecorated(True)
         self.tree.setSelectionMode(QTreeWidget.ExtendedSelection)
-        self.tree.setColumnWidth(0, 430)
-        self.tree.setColumnWidth(1, 110)
-        self.tree.setColumnWidth(2, 150)
+        self.tree.setColumnWidth(0, 370)
+        self.tree.setColumnWidth(1, 90)
+        self.tree.setColumnWidth(2, 140)
         self.tree.setContextMenuPolicy(Qt.CustomContextMenu)
         self.tree.customContextMenuRequested.connect(self.context_menu)
         self.tree.itemDoubleClicked.connect(self.item_double_clicked)
@@ -87,7 +87,7 @@ QHeaderView::section {{ background: {card}; color: {dim}; border: none; border-b
         self.statusBar().setSizeGripEnabled(False)
         self.statusBar().addWidget(self.info, 1)
 
-        geo = self.settings.value("geometry")
+        geo = self.settings.value("ventana")
         if geo:
             self.restoreGeometry(geo)
         if path and os.path.isfile(path):
@@ -358,7 +358,7 @@ QHeaderView::section {{ background: {card}; color: {dim}; border: none; border-b
                 self._proc.kill()
             except Exception:
                 pass
-        self.settings.setValue("geometry", self.saveGeometry())
+        self.settings.setValue("ventana", self.saveGeometry())
         event.accept()
 
 

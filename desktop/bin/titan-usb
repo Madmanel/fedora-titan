@@ -1,4 +1,4 @@
-#!/usr/bin/python3
+#!/usr/bin/python3 -s
 """USB de arranque: graba una imagen ISO en un USB y comprueba que ha quedado bien.
 
 Esta ventana corre sin permisos. El motor está en titan_usb.py y trabaja en otro hilo."""

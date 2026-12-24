@@ -1,4 +1,4 @@
-#!/usr/bin/python3
+#!/usr/bin/python3 -s
 """Desinstala una aplicación del menú de Titan (local, Flatpak o RPM)."""
 import json
 import os

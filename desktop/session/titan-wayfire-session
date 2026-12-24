@@ -31,4 +31,7 @@ if systemd-detect-virt --vm --quiet 2>/dev/null; then set --
 else set -- timeout 610 'wlopm --off "*"' resume 'wlopm --on "*"'; fi
 swayidle -w timeout 600 "$LOCK" "$@" before-sleep "$LOCK" lock "$LOCK" >/dev/null 2>&1 &
 "$HOME/.local/bin/titan-nasa-carousel" --daemon >/dev/null 2>&1 &
+# Primeros pasos (códecs y Chrome): solo hasta que se atiende la primera vez
+[ -e "${XDG_STATE_HOME:-$HOME/.local/state}/titan/primeros-pasos" ] ||
+    (sleep 3; exec "$HOME/.local/share/qt-desktop/bin/titan-welcome" --inicio >/dev/null 2>&1) &
 exit 0

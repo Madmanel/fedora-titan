@@ -30,6 +30,7 @@ de Wayfire, sin negritas, Adwaita Sans, datos en `~/.local/share/<app>`) y const
 - `12i_musica_archivos.py`: Música abre los archivos y carpetas que se le pasan y declara los tipos de audio.
 - `connorai_sobria.py` (lo aplica `16_connorai.py`): la conversación en una columna centrada, sin marco ni colores de más,
   y una sola caja de escritura con el proveedor y el modelo dentro.
+- `12j_ventanas_compactas.py`: Radio en ventana compacta.
 - PdfParade y Taskora ya vienen compiladas: solo se adapta su lanzador. PdfParade toma el modo al abrirse.
 - `connorai_sesiones.py` (lo aplica `16_connorai.py`): los avisos de Codex ya no cortan la respuesta, y los errores de
   Claude, ChatGPT y Gemini dicen qué hacer (límite de uso, sesión caducada, modelo sin uso gratuito).
@@ -37,6 +38,8 @@ de Wayfire, sin negritas, Adwaita Sans, datos en `~/.local/share/<app>`) y const
   cierra sesión en Claude y ChatGPT. La sesión es propia de ConnorAi (`Datos/Cuentas`), aparte de Claude Code y Codex.
 - `connorai_proyectos.py`, `proyectos.py` y `proyectos_ui.py`: pestaña Proyectos de ConnorAi. Instrucciones, memoria y
   archivos comunes a varias conversaciones, que llegan a cualquier proveedor.
+- `connorai_limites.py`, `limites.py` y `limites_ui.py`: lo que queda en cada proveedor de ConnorAi (límites de Claude y
+  ChatGPT, saldo de DeepSeek y OpenRouter, peticiones de Groq), con consultas oficiales que no gastan.
 - `16_connorai.py` hace el RPM de ConnorAi con una copia adaptada; `Proyectos/ConnorAi` no se toca.
 
 ## Reconstruir

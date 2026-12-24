@@ -1,4 +1,4 @@
-#!/usr/bin/python3
+#!/usr/bin/python3 -s
 """Carrusel de fondos de pantalla de Titan con las imágenes de ~/Imágenes."""
 import fcntl
 import json

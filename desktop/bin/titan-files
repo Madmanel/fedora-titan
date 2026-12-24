@@ -1,4 +1,4 @@
-#!/usr/bin/python3
+#!/usr/bin/python3 -s
 """Archivos — gestor de archivos de Titan, inspirado en GNOME Files (Nautilus)."""
 import json
 import os

@@ -1,4 +1,4 @@
-#!/usr/bin/python3
+#!/usr/bin/python3 -s
 """Correo: lee y envía el correo de las cuentas dadas de alta en Ajustes → Cuentas."""
 import datetime
 import html

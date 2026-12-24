@@ -1,4 +1,4 @@
-#!/usr/bin/python3
+#!/usr/bin/python3 -s
 """Sonido de Titan: dispositivos, perfiles, micrófono y mezclador de aplicaciones (PipeWire / wpctl)."""
 import json
 import math
@@ -156,8 +156,8 @@ class VolumeWindow(QMainWindow):
         self.settings = QSettings("Titan", "Sound")
         self.setWindowTitle("Sonido")
         self.setWindowIcon(theme_icon("titan-volume", "audio-volume-high"))
-        self.resize(570, 440)
-        self.setMinimumSize(450, 380)
+        self.resize(440, 290)
+        self.setMinimumSize(400, 270)
         self._updating = True
         self._dragging_out = False
         self._dragging_in = False
@@ -172,7 +172,7 @@ class VolumeWindow(QMainWindow):
         self.dark = is_dark()
         self.accent = accent()
         self._build_ui()
-        geo = self.settings.value("geometry")
+        geo = self.settings.value("ventana")
         if geo:
             try:
                 self.restoreGeometry(geo)
@@ -196,13 +196,13 @@ class VolumeWindow(QMainWindow):
         root.setSpacing(8)
 
         self.tabs = Pestanas(colores=lambda: (self._bg, self._fg, self._dim),
-                             margen=(14, 2, 14, 0))
+                             margen=(10, 2, 10, 0))
         root.addWidget(self.tabs, 1)
 
         # ---------------- Salida
         tab_out = QWidget()
         lo = QVBoxLayout(tab_out)
-        lo.setContentsMargins(2, 12, 2, 2)
+        lo.setContentsMargins(0, 8, 0, 0)
         lo.setSpacing(10)
         card_out, co = self._card("Dispositivo de salida")
         self.cmb_out = QComboBox()
@@ -212,8 +212,8 @@ class VolumeWindow(QMainWindow):
         row.setSpacing(10)
         self.btn_out_mute = QPushButton()
         self.btn_out_mute.setObjectName("mute")
-        self.btn_out_mute.setFixedSize(54, 44)
-        self.btn_out_mute.setIconSize(QSize(22, 22))
+        self.btn_out_mute.setFixedSize(42, 34)
+        self.btn_out_mute.setIconSize(QSize(20, 20))
         self.btn_out_mute.clicked.connect(self.toggle_out_mute)
         row.addWidget(self.btn_out_mute)
         self.slider_out = Slider()
@@ -246,7 +246,7 @@ class VolumeWindow(QMainWindow):
         # ---------------- Entrada
         tab_in = QWidget()
         li = QVBoxLayout(tab_in)
-        li.setContentsMargins(2, 12, 2, 2)
+        li.setContentsMargins(0, 8, 0, 0)
         li.setSpacing(10)
         card_in, ci = self._card("Dispositivo de entrada (micrófono)")
         self.cmb_in = QComboBox()
@@ -256,8 +256,8 @@ class VolumeWindow(QMainWindow):
         row2.setSpacing(10)
         self.btn_in_mute = QPushButton()
         self.btn_in_mute.setObjectName("mute")
-        self.btn_in_mute.setFixedSize(54, 44)
-        self.btn_in_mute.setIconSize(QSize(22, 22))
+        self.btn_in_mute.setFixedSize(42, 34)
+        self.btn_in_mute.setIconSize(QSize(20, 20))
         self.btn_in_mute.clicked.connect(self.toggle_in_mute)
         row2.addWidget(self.btn_in_mute)
         self.slider_in = Slider()
@@ -300,7 +300,7 @@ class VolumeWindow(QMainWindow):
         # ---------------- Perfiles
         tab_prof = QWidget()
         lp = QVBoxLayout(tab_prof)
-        lp.setContentsMargins(2, 12, 2, 2)
+        lp.setContentsMargins(0, 8, 0, 0)
         lp.setSpacing(10)
         card_prof, cp = self._card("Dispositivo de audio")
         self.cmb_prof_dev = QComboBox()
@@ -367,8 +367,8 @@ class VolumeWindow(QMainWindow):
         frame = QFrame()
         frame.setObjectName("card")
         lay = QVBoxLayout(frame)
-        lay.setContentsMargins(14, 12, 14, 12)
-        lay.setSpacing(10)
+        lay.setContentsMargins(12, 9, 12, 10)
+        lay.setSpacing(8)
         lbl = QLabel(title)
         lbl.setObjectName("cardTitle")
         lay.addWidget(lbl)
@@ -712,7 +712,7 @@ class VolumeWindow(QMainWindow):
 
     def closeEvent(self, event):
         try:
-            self.settings.setValue("geometry", self.saveGeometry())
+            self.settings.setValue("ventana", self.saveGeometry())
         except Exception:
             pass
         event.accept()

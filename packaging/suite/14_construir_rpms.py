@@ -65,7 +65,7 @@ gtk-update-icon-cache -q -t -f /usr/share/icons/hicolor 2>/dev/null || :
         print("ERROR build", name); print(r.stderr[-1200:]); sys.exit(1)
     print("OK", name)
 
-PUBLICACION = "6"
+PUBLICACION = "7"
 # El primer titan-desktop cuyo titan_common trae BarraPestanas y Pestanas (de ahí salen las pestañas)
 ESCRITORIO = "titan-desktop >= 1.3-27"
 build(COMUN, "1.0", PUBLICACION, "Módulos comunes de las aplicaciones de la suite",

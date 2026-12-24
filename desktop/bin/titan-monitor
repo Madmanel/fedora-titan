@@ -1,4 +1,4 @@
-#!/usr/bin/python3
+#!/usr/bin/python3 -s
 """Monitor de procesos y rendimiento de Titan."""
 import json
 import os
@@ -32,8 +32,8 @@ from titan_common import _colores_dialogos as colores   # paleta de Titan del mo
 class Sparkline(QWidget):
     def __init__(self, color, parent=None):
         super().__init__(parent)
-        self.setMinimumHeight(40)
-        self.setMaximumHeight(48)
+        self.setMinimumHeight(22)
+        self.setMaximumHeight(28)
         self.color = QColor(color)
         self.values = deque([0.0] * 60, maxlen=60)
 
@@ -82,8 +82,8 @@ class StatCard(QFrame):
         super().__init__(parent)
         self.setObjectName("statCard")
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(16, 12, 16, 12)
-        lay.setSpacing(2)
+        lay.setContentsMargins(12, 7, 12, 8)
+        lay.setSpacing(1)
         top = QHBoxLayout()
         dot = QLabel("●")
         dot.setStyleSheet(f"color: {color}; font-size: 11pt;")
@@ -93,10 +93,11 @@ class StatCard(QFrame):
         top.addStretch(1)
         lay.addLayout(top)
         self.lbl_value = QLabel("--")
-        f = QFont(); f.setPointSize(19)
+        f = QFont(); f.setPointSize(15)
         self.lbl_value.setFont(f)
         lay.addWidget(self.lbl_value)
         self.lbl_sub = QLabel("")
+        self.lbl_sub.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)   # el texto no ensancha la ventana
         lay.addWidget(self.lbl_sub)
         self.spark = None
         if show_graph:
@@ -457,8 +458,8 @@ class MonitorWindow(QMainWindow):
         self.settings = QSettings("Titan", "Monitor")
         self.setWindowTitle("Monitor de procesos")
         self.setWindowIcon(theme_icon("titan-monitor", "utilities-system-monitor"))
-        self.resize(1050, 700)
-        self.setMinimumSize(760, 520)
+        self.resize(760, 500)
+        self.setMinimumSize(660, 400)
         self._tema()
         seguir_modo(lambda oscuro: self._tema())
 
@@ -480,7 +481,7 @@ class MonitorWindow(QMainWindow):
         self.search = QLineEdit()
         self.search.setPlaceholderText("Filtrar procesos…")
         self.search.setClearButtonEnabled(True)
-        self.search.setFixedWidth(200)
+        self.search.setFixedWidth(150)
         self.search.textChanged.connect(self.filter_rows)
         header.addWidget(self.search)
         self.cmb_interval = QComboBox()
@@ -491,17 +492,17 @@ class MonitorWindow(QMainWindow):
         self.cmb_interval.setToolTip("Cada cuánto se actualiza")
         header.addWidget(self.cmb_interval)
 
-        self.tabs = Pestanas(colores=lambda: (self._bg, self._fg, self._dim), margen=(16, 4, 16, 0))
+        self.tabs = Pestanas(colores=lambda: (self._bg, self._fg, self._dim), margen=(10, 2, 10, 0))
         self.tabs.setDocumentMode(True)
         self.tabs.tabBar().setDrawBase(False)   # sin la línea clara de Qt en modo oscuro
         self.tabs.tabBar().poner_derecha(filtros)
         self.proc_tab = QWidget()
         pv = QVBoxLayout(self.proc_tab)
-        pv.setContentsMargins(0, 8, 0, 0)
-        pv.setSpacing(10)
+        pv.setContentsMargins(0, 6, 0, 0)
+        pv.setSpacing(7)
 
         cards = QHBoxLayout()
-        cards.setSpacing(10)
+        cards.setSpacing(7)
         self.card_cpu = StatCard("CPU", "#f4aa55")
         self.card_ram = StatCard("Memoria RAM", "#60a5fa")
         self.card_disk = StatCard("Disco (/)", "#a78bfa", show_graph=False)
@@ -515,7 +516,7 @@ class MonitorWindow(QMainWindow):
         estilo(self.lbl_count, lambda: f"color: {self._dim};")
         bar.addWidget(self.lbl_count)
         bar.addStretch(1)
-        self.lbl_hint = QLabel("Clic derecho sobre un proceso para ver acciones")
+        self.lbl_hint = QLabel("")
         estilo(self.lbl_hint, lambda: f"color: {self._dim};")
         bar.addWidget(self.lbl_hint)
         self.btn_tree = QPushButton("Árbol")
@@ -546,6 +547,7 @@ class MonitorWindow(QMainWindow):
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.table.setContextMenuPolicy(Qt.CustomContextMenu)
         self.table.customContextMenuRequested.connect(self.process_menu)
+        self.table.setToolTip("Clic derecho sobre un proceso para ver acciones")
         self.table.itemDoubleClicked.connect(lambda *_: self.show_details())
         self.table.itemSelectionChanged.connect(
             lambda: self.btn_kill.setEnabled(bool(self.table.selectedItems())))
@@ -557,6 +559,11 @@ class MonitorWindow(QMainWindow):
         for col in (0, 2, 3, 4, 5, 6, 7, 8, 9, 10):
             hdr.setSectionResizeMode(col, QHeaderView.ResizeToContents)
         hdr.setSectionResizeMode(1, QHeaderView.Stretch)
+        for col in (4, 7, 8, 10):             # en la ventana compacta no caben todas
+            self.table.setColumnHidden(col, True)
+        hdr.setToolTip("Clic derecho para elegir las columnas")
+        hdr.setContextMenuPolicy(Qt.CustomContextMenu)
+        hdr.customContextMenuRequested.connect(self.menu_columnas)
         self.table.sortByColumn(3, Qt.DescendingOrder)
         pv.addWidget(self.table, 1)
         self.tabs.addTab(self.proc_tab, "Procesos")
@@ -590,14 +597,14 @@ class MonitorWindow(QMainWindow):
             self.search.blockSignals(True)
             self.search.setText(str(saved_search))
             self.search.blockSignals(False)
-        header_state = self.settings.value("header_state")
+        header_state = self.settings.value("columnas")
         if header_state:
             try:
                 self.table.header().restoreState(header_state)
             except Exception:
                 pass
 
-        geo = self.settings.value("geometry")
+        geo = self.settings.value("ventana")
         if geo:
             try:
                 self.restoreGeometry(geo)
@@ -643,6 +650,16 @@ class MonitorWindow(QMainWindow):
             f"QHeaderView::section {{ background: {card}; color: {dim}; border: none; padding: 6px; }}"
             f"QTabWidget::pane {{ border: none; background: transparent; }}"
             f"QScrollArea {{ background: transparent; border: none; }}")
+
+    def menu_columnas(self, pos):
+        m, t = QMenu(self), self.table
+        for col in range(t.columnCount()):
+            if col != 1:                      # el nombre siempre se ve
+                a = m.addAction(t.headerItem().text(col))
+                a.setCheckable(True)
+                a.setChecked(not t.isColumnHidden(col))
+                a.toggled.connect(lambda si, c=col: t.setColumnHidden(c, not si))
+        m.exec(t.header().mapToGlobal(pos))
 
     def _build_resources_tab(self):
         tab = QWidget()
@@ -756,14 +773,16 @@ class MonitorWindow(QMainWindow):
 
         mem = psutil.virtual_memory()
         self.card_ram.lbl_value.setText(f"{mem.percent:.0f} %")
-        self.card_ram.lbl_sub.setText(f"{human_size(mem.used)} de {human_size(mem.total)} · swap {human_size(psutil.swap_memory().used)}")
+        self.card_ram.lbl_sub.setText(f"{human_size(mem.used)} de {human_size(mem.total)}")
+        self.card_ram.setToolTip(f"Intercambio (swap): {human_size(psutil.swap_memory().used)}")
         if self.card_ram.spark:
             self.card_ram.spark.push(mem.percent)
 
         try:
             du = psutil.disk_usage("/")
             self.card_disk.lbl_value.setText(f"{du.percent:.0f} %")
-            self.card_disk.lbl_sub.setText(f"{human_size(du.used)} de {human_size(du.total)} libres {human_size(du.free)}")
+            self.card_disk.lbl_sub.setText(f"{human_size(du.free)} libres")
+            self.card_disk.setToolTip(f"{human_size(du.used)} ocupados de {human_size(du.total)}")
         except Exception:
             pass
         up = time.time() - psutil.boot_time()
@@ -772,7 +791,7 @@ class MonitorWindow(QMainWindow):
         except Exception:
             load = "--"
         self.card_sys.lbl_value.setText(fmt_duration(up))
-        self.card_sys.lbl_sub.setText(f"Carga {load} · {len(psutil.pids())} procesos")
+        self.card_sys.lbl_sub.setText(f"Carga {load}")
 
         selected_pid = None
         cur = self.table.currentItem()
@@ -900,12 +919,12 @@ class MonitorWindow(QMainWindow):
             self.timer.stop()
             self.res_timer.stop()
             self.btn_pause.setText("Reanudar")
-            self.lbl_hint.setText("Actualización en pausa · clic derecho sobre un proceso para acciones")
+            self.lbl_hint.setText("En pausa")
         else:
             self.timer.start(self.interval_ms)
             self.res_timer.start(1000)
             self.btn_pause.setText("Pausar")
-            self.lbl_hint.setText("Clic derecho sobre un proceso para ver acciones")
+            self.lbl_hint.setText("")
             self.sample_resources()
             self.refresh()
 
@@ -1280,8 +1299,8 @@ class MonitorWindow(QMainWindow):
 
     def closeEvent(self, event):
         try:
-            self.settings.setValue("geometry", self.saveGeometry())
-            self.settings.setValue("header_state", self.table.header().saveState())
+            self.settings.setValue("ventana", self.saveGeometry())
+            self.settings.setValue("columnas", self.table.header().saveState())
             self.settings.setValue("interval_ms", int(self.interval_ms))
             self.settings.setValue("only_user", "true" if self.btn_only_user.isChecked() else "false")
             self.settings.setValue("tree_mode", "true" if self.tree_mode else "false")
