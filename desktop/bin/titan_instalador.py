@@ -31,7 +31,6 @@ EFI, BOOT = 512 * MIB, 2048 * MIB
 GPT_BIOS = "21686148-6449-6E6F-744E-656564454649"
 GPT_RESERVADA_WINDOWS = "e3c9e316-0b5c-4db8-817d-f92df00215ae"
 SISTEMA = "ComiOS"
-NOMBRES_EFI = (SISTEMA, "Linux Titan")      # el segundo, el nombre anterior de la distro
 MONTAJE = "btrfs"
 OPCIONES = "compress=zstd:1"
 FIRMWARE = "/sys/firmware/efi"
@@ -580,7 +579,7 @@ class Instalacion(tp.Motor):
     def _entrada_uefi(self, d, partes, modo):
         try:
             for l in orden(["efibootmgr"]).stdout.splitlines():
-                m = re.match(r"Boot([0-9A-F]{4})\*? (?:" + "|".join(map(re.escape, NOMBRES_EFI)) + r")(\t|$)", l)
+                m = re.match(rf"Boot([0-9A-F]{{4}})[* ] (?:{re.escape(SISTEMA)}|Linux Titan)(\t|$)", l)   # y el nombre anterior
                 guid = re.search(r"GPT,([0-9a-f-]{36})", l, re.I)
                 # restos de una instalación anterior en una partición que ya no existe
                 if m and guid and not os.path.exists("/dev/disk/by-partuuid/" + guid.group(1).lower()):
