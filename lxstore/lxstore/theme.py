@@ -12,6 +12,8 @@ from string import Template
 from PySide6.QtGui import QColor, QLinearGradient, QPalette
 from PySide6.QtWidgets import QApplication
 
+from titan_common import color_tira
+
 
 def blend(a: QColor | str, b: QColor | str, t: float) -> QColor:
     """Mezcla el color a (t=0) con b (t=1)."""
@@ -99,7 +101,7 @@ class Theme:
             return self._qss
         t = Template(_QSS_TEMPLATE)
         self._qss = t.safe_substitute(
-            bg=self.hex(self.bg), surface=self.hex(self.surface),
+            bg=self.hex(self.bg), tira=self.hex(color_tira(self.bg)), surface=self.hex(self.surface),
             surface_alt=self.hex(self.surface_alt), surface_hover=self.hex(self.surface_hover),
             text=self.hex(self.text), muted=self.hex(self.muted), faint=self.hex(self.faint),
             border=self.hex(self.border), border_strong=self.hex(self.border_strong),
@@ -181,23 +183,13 @@ QWidget { color: $text; }
 
 /* ---------- Barra superior ---------- */
 QFrame#HeaderBar {
-    background: $bg;
-    border-bottom: 1px solid $border;
+    background: $tira; border: none;
 }
-QPushButton#NavTab {
-    background: transparent; border: 1px solid transparent; border-radius: 9px;
-    padding: 5px 11px; font-size: 13px; color: $muted; min-height: 20px;
-}
-QPushButton#NavTab:hover { color: $text; background: $accent_a12; }
-QPushButton#NavTab:focus { border-color: $accent; }
-QPushButton#NavTab:checked { color: $accent_text; background: $accent_soft; }
 QToolButton { border: none; border-radius: 8px; padding: 4px; background: transparent; }
 QToolButton:hover { background: $accent_a12; }
 QToolButton:pressed { background: $accent_a25; }
 QToolButton:disabled { background: transparent; }
 QToolButton::menu-indicator { image: none; width: 0px; }
-
-QPushButton#NavTab[hasUpdates="true"] { color: $accent_text; }
 
 QLineEdit#SearchEntry {
     background: $surface; border: 1px solid $border; border-radius: 15px;

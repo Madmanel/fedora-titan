@@ -7,7 +7,6 @@ from typing import Optional
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtWidgets import (
     QAbstractItemView,
-    QButtonGroup,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -18,6 +17,8 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+
+from titan_common import BarraPestanas
 
 from .. import icons
 from ..context import AppContext
@@ -128,23 +129,13 @@ class SystemPackagesPage(QWidget):
         sr.addStretch(1)
         self.col.addWidget(self.search_row)
 
-        # Pestañas tipo chips
-        tabs_row = QHBoxLayout()
-        tabs_row.setContentsMargins(0, 0, 0, 2)
-        tabs_row.setSpacing(6)
-        self.tab_group = QButtonGroup(self)
-        self.tab_group.setExclusive(True)
-        self.tab_buttons: dict[str, object] = {}
-        for key, label in TABS:
-            btn = make_button(label, "chip")
-            btn.setCheckable(True)
-            btn.setChecked(key == "search")
-            btn.clicked.connect(lambda checked=False, k=key: self._switch_tab(k))
-            self.tab_group.addButton(btn)
-            self.tab_buttons[key] = btn
-            tabs_row.addWidget(btn)
-        tabs_row.addStretch(1)
-        self.col.addLayout(tabs_row)
+        # Pestañas estilo Chrome, las mismas de todas las apps
+        theme = ctx.theme
+        self.tab_bar = BarraPestanas(self, colores=lambda: (theme.bg, theme.text, theme.muted))
+        for _key, label in TABS:
+            self.tab_bar.addTab(label)
+        self.tab_bar.currentChanged.connect(lambda i: self._switch_tab(TABS[i][0]))
+        self.col.addWidget(self.tab_bar)
 
         # Cuerpo: lista + detalles
         body = QHBoxLayout()
@@ -273,8 +264,9 @@ class SystemPackagesPage(QWidget):
         if self._tab in self._saved_text:
             self._saved_text[self._tab] = self.search_entry.text()
         self._tab = key
-        for k, btn in self.tab_buttons.items():
-            btn.setChecked(k == key)
+        self.tab_bar.blockSignals(True)
+        self.tab_bar.setCurrentIndex([k for k, _label in TABS].index(key))
+        self.tab_bar.blockSignals(False)
         is_search = key == "search"
         is_installed = key == "installed"
         self.search_row.setVisible(key in ("search", "installed"))

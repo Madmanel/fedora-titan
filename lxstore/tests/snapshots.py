@@ -14,6 +14,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
+sys.path.insert(1, str(ROOT.parent / "desktop" / "bin"))   # titan_common
 
 from PySide6.QtCore import QEventLoop, QTimer, Qt  # noqa: E402
 from PySide6.QtGui import QColor, QPalette  # noqa: E402

@@ -32,7 +32,7 @@ from PySide6.QtWidgets import (
     QToolBar, QLineEdit, QListWidget, QListWidgetItem, QListView, QTreeView,
     QStackedWidget, QFileDialog, QInputDialog, QMessageBox, QMenu, QLabel,
     QStyle, QAbstractItemView, QStyledItemDelegate, QStyleOptionViewItem, QToolButton, QFrame,
-    QSlider, QTabBar, QDialog, QDialogButtonBox, QFormLayout, QHeaderView, QProgressBar,
+    QSlider, QDialog, QDialogButtonBox, QFormLayout, QHeaderView, QProgressBar,
     QWidgetAction, QPushButton, QScrollArea, QGridLayout, QSizePolicy,
 )
 try:
@@ -42,6 +42,7 @@ except ImportError:
 
 from titan_common import HOME, human_size, icon_for, init_app, open_path, theme_icon, accent, is_dark, instancia_unica, poner_hoja, seguir_modo
 from titan_common import theme_icon as _theme_icon_base
+from titan_common import BarraPestanas
 
 # En modo oscuro los iconos monocromos de la interfaz (barra de herramientas, migas,
 # Recientes/Destacados) salían gris oscuro sobre fondo oscuro: se tiñen de claro.
@@ -1545,7 +1546,6 @@ class FilesWindow(QMainWindow):
 QMainWindow, QDialog, QMessageBox {{ background: {bg}; color: {fg}; }}
 QWidget {{ color: {fg}; }}
 QFrame#header {{ background: {header_bg}; border-bottom: 1px solid {line}; }}
-QFrame#tabStrip {{ background: {side_bg}; border-bottom: 1px solid {line}; }}
 QToolButton {{ background: transparent; border: none; border-radius: 8px; padding: 5px; color: {fg}; }}
 QToolButton:hover {{ background: {hover_strong}; }}
 QToolButton:pressed {{ background: {hover}; }}
@@ -1563,11 +1563,6 @@ QLineEdit {{ background: {header_bg}; color: {fg}; border: 1px solid {line};
     border-radius: 11px; padding: 6px 12px; selection-background-color: {acc}; selection-color: #ffffff; }}
 QLineEdit:focus {{ border-color: {acc}; }}
 QLineEdit#inlineEditor {{ background: {entry_bg}; border: 1.5px solid {acc}; border-radius: 6px; padding: 2px 6px; }}
-QTabBar {{ background: transparent; }}
-QTabBar::tab {{ background: transparent; color: {dim}; padding: 6px 14px; border: none;
-    margin: 4px 2px 0 2px; border-top-left-radius: 9px; border-top-right-radius: 9px; font-size: 10pt; }}
-QTabBar::tab:selected {{ background: {bg}; color: {fg}; }}
-QTabBar::tab:hover {{ background: {hover}; }}
 QFrame#sidebar {{ background: {side_bg}; border-right: 1px solid {line}; }}
 QWidget#sideContent {{ background: transparent; }}
 QScrollArea#sideScroll {{ background: transparent; border: none; }}
@@ -1764,33 +1759,17 @@ QLabel#zoomLabel {{ color: {fg}; padding: 0 8px 0 10px; }}
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(0)
 
-        # ---- pestañas (estilo Nautilus: tira superior, solo si hay más de una)
-        self.tab_strip = QFrame()
-        self.tab_strip.setObjectName("tabStrip")
-        tabrow_l = QHBoxLayout(self.tab_strip)
-        tabrow_l.setContentsMargins(10, 3, 10, 0)
-        tabrow_l.setSpacing(4)
-        self.tab_bar = QTabBar()
-        self.tab_bar.setExpanding(False)
+        # ---- pestañas (tira superior, solo si hay más de una; la activa se une a la cabecera)
+        self.tab_bar = BarraPestanas(colores=lambda: (self.header_bg, self.fg, self.dim), con_nueva=True)
         self.tab_bar.setTabsClosable(True)
         self.tab_bar.setMovable(True)
-        self.tab_bar.setDocumentMode(True)
-        self.tab_bar.setDrawBase(False)
-        self.tab_bar.setUsesScrollButtons(True)
+        self.tab_bar.tabMoved.connect(self._tab_moved)
         self.tab_bar.currentChanged.connect(self._tab_changed)
         self.tab_bar.tabCloseRequested.connect(self.close_tab)
         self.tab_bar.tabBarDoubleClicked.connect(lambda i: self.new_tab())
-        tabrow_l.addWidget(self.tab_bar)
-        self.btn_new_tab = QToolButton()
-        self.btn_new_tab.setIcon(theme_icon("tab-new", "tab-new"))
-        self.btn_new_tab.setToolTip("Nueva pestaña (Ctrl+T)")
-        self.btn_new_tab.setFixedSize(26, 26)
-        self.btn_new_tab.setIconSize(QSize(14, 14))
-        self.btn_new_tab.clicked.connect(lambda: self.new_tab())
-        tabrow_l.addWidget(self.btn_new_tab)
-        tabrow_l.addStretch(1)
-        self.tab_strip.setVisible(False)
-        root.addWidget(self.tab_strip)
+        self.tab_bar.nueva_pestana.connect(lambda: self.new_tab())
+        self.tab_bar.setVisible(False)
+        root.addWidget(self.tab_bar)
 
         # ---- cabecera
         header = QFrame()
@@ -3198,7 +3177,7 @@ QLabel#zoomLabel {{ color: {fg}; padding: 0 8px 0 10px; }}
         else:
             p = st.get("path") or HOME
             base = os.path.basename(p.rstrip("/")) or p or "Inicio"
-        self.tab_bar.setTabText(idx, base[:22])
+        self.tab_bar.setTabText(idx, base)
         self.tab_bar.setTabToolTip(idx, st.get("path", ""))
 
     def _save_tab_state(self):
@@ -3224,7 +3203,7 @@ QLabel#zoomLabel {{ color: {fg}; padding: 0 8px 0 10px; }}
         self.tab_bar.setCurrentIndex(self.tab_index)
         self.tab_bar.blockSignals(False)
         vis = len(self.tabs) > 1
-        self.tab_strip.setVisible(vis)
+        self.tab_bar.setVisible(vis)
 
     def _load_tab_state(self, st):
         # Copia: navegar/open_virtual guardan el estado de la pestaña actual
@@ -3262,6 +3241,17 @@ QLabel#zoomLabel {{ color: {fg}; padding: 0 8px 0 10px; }}
         self._save_tab_state()
         self.tab_index = idx
         self._load_tab_state(self.tabs[idx])
+
+    def _tab_moved(self, de, a):
+        """Al arrastrar una pestaña, su estado (carpeta, historial…) va con ella."""
+        self.tabs.insert(a, self.tabs.pop(de))
+        i = self.tab_index
+        if i == de:
+            self.tab_index = a
+        elif de < i <= a:
+            self.tab_index = i - 1
+        elif a <= i < de:
+            self.tab_index = i + 1
 
     def new_tab(self, path=None, switch=True):
         self._save_tab_state()

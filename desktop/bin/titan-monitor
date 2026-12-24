@@ -17,9 +17,10 @@ from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit,
     QPushButton, QTreeWidget, QTreeWidgetItem, QHeaderView, QFrame, QMessageBox,
     QComboBox, QAbstractItemView, QMenu, QDialog, QFormLayout, QDialogButtonBox,
-    QInputDialog, QTabWidget, QScrollArea, QGridLayout, QSizePolicy,
+    QInputDialog, QScrollArea, QGridLayout, QSizePolicy,
 )
 
+from titan_common import Pestanas
 from titan_common import HOME, accent, fmt_duration, human_size, init_app, is_dark, theme_icon, instancia_unica, seguir_modo, estilo
 
 
@@ -283,10 +284,11 @@ class MonitorWindow(QMainWindow):
         central = QWidget()
         self.setCentralWidget(central)
         root = QVBoxLayout(central)
-        root.setContentsMargins(16, 12, 16, 10)
+        root.setContentsMargins(0, 12, 0, 10)
         root.setSpacing(12)
 
         header = QHBoxLayout()
+        header.setContentsMargins(16, 0, 16, 0)
         title = QLabel("Monitor de procesos")
         f = QFont(); f.setPointSize(17)
         title.setFont(f)
@@ -311,7 +313,7 @@ class MonitorWindow(QMainWindow):
         header.addWidget(self.cmb_interval)
         root.addLayout(header)
 
-        self.tabs = QTabWidget()
+        self.tabs = Pestanas(colores=lambda: (self._bg, self._fg, self._dim), margen=(16, 4, 16, 0))
         self.tabs.setDocumentMode(True)
         self.proc_tab = QWidget()
         pv = QVBoxLayout(self.proc_tab)
@@ -433,6 +435,7 @@ class MonitorWindow(QMainWindow):
         card = "#20232c" if self.dark else "#ffffff"
         line = "#2c3240" if self.dark else "#d9e1ec"
         self._dim = dim
+        self._bg, self._fg = bg, fg
         self.setStyleSheet(
             f"QMainWindow {{ background: {bg}; }}"
             f"QWidget {{ color: {fg}; }}"
@@ -445,9 +448,6 @@ class MonitorWindow(QMainWindow):
             f"QTreeWidget::item:selected {{ background: {self.acc_name}; color: white; }}"
             f"QHeaderView::section {{ background: {card}; color: {dim}; border: none; padding: 6px; }}"
             f"QTabWidget::pane {{ border: none; background: transparent; }}"
-            f"QTabBar::tab {{ background: transparent; color: {dim}; padding: 7px 16px; border: none; }}"
-            f"QTabBar::tab:selected {{ color: {fg}; border-bottom: 2px solid {self.acc_name}; }}"
-            f"QTabBar::tab:hover:!selected {{ color: {fg}; }}"
             f"QScrollArea {{ background: transparent; border: none; }}")
 
     def _build_resources_tab(self):
