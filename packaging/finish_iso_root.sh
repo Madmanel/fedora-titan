@@ -44,7 +44,7 @@ if [ $RC -ne 0 ]; then tail -12 "$W/finish-dnf.log" | tee -a "$LOG"; exit 1; fi
 rm -f "$R/var/tmp/titan-desktop-1.2.rpm"
 
 log "re-etiquetando SELinux"
-chroot "$R" /usr/sbin/restorecon -RF /usr/bin /usr/lib/titan /usr/lib64/titan /usr/share/titan /usr/share/applications /usr/share/wayland-sessions /usr/share/icons/hicolor/scalable/apps /usr/share/sddm/themes/titan /usr/src/titan /etc/sddm.conf.d /usr/share/lxstore /usr/share/backgrounds >> "$W/finish-selinux.log" 2>&1 || true
+chroot "$R" /usr/sbin/restorecon -RF /usr/bin /usr/lib/titan /usr/lib64/titan /usr/lib/sysctl.d /usr/share/titan /usr/share/applications /usr/share/wayland-sessions /usr/share/icons/hicolor/scalable/apps /usr/share/sddm/themes/titan /usr/src/titan /etc/sddm.conf.d /usr/share/lxstore /usr/share/backgrounds >> "$W/finish-selinux.log" 2>&1 || true
 
 log "limpiando"
 chroot "$R" /usr/bin/dnf clean all >> "$W/finish-dnf.log" 2>&1 || true
