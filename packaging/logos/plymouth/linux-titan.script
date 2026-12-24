@@ -1,0 +1,100 @@
+# Arranque de Linux Titan: Titan gira alrededor de Saturno.
+# Solo se mueve una imagen pequeña; el resto se pinta una vez.
+# Capas (Z): anillo 1, Titan por detrás 2, Saturno 3, Titan por delante 4.
+
+Window.SetBackgroundTopColor(0.059, 0.059, 0.075);
+Window.SetBackgroundBottomColor(0.059, 0.059, 0.075);
+
+ancho = Window.GetWidth();
+alto = Window.GetHeight();
+
+# Un juego de imágenes por tamaño de pantalla, para no reescalar nada.
+if (alto < 900)       { juego = "a"; k = 0.34; }
+else if (alto < 1300) { juego = "b"; k = 0.46; }
+else if (alto < 1800) { juego = "c"; k = 0.62; }
+else                  { juego = "d"; k = 0.92; }
+
+# Origen del dibujo: dibujo de 1024x760 centrado en la pantalla.
+ox = Math.Int(Window.GetX() + ancho / 2 - 512 * k);
+oy = Math.Int(Window.GetY() + alto / 2 - 400 * k);
+
+anillo = Sprite(Image("anillo-" + juego + ".png"));
+anillo.SetPosition(ox, oy, 1);
+saturno = Sprite(Image("saturno-" + juego + ".png"));
+saturno.SetPosition(ox, oy, 3);
+letras_img = Image("letras-" + juego + ".png");
+letras = Sprite(letras_img);
+letras.SetPosition(Math.Int(Window.GetX() + ancho / 2 - letras_img.GetWidth() / 2), Math.Int(oy + 634 * k), 1);
+
+titan_img = Image("titan-" + juego + ".png");
+titan = Sprite(titan_img);
+medio = titan_img.GetWidth() / 2;
+
+# Órbita: la elipse del anillo, inclinada 20,8 grados. Una vuelta, 240 pasos (4,8 s).
+cx = ox + 517 * k;
+cy = oy + 308.9 * k;
+ux = 0.9348 * 520.5 * k;  uy = -0.3551 * 520.5 * k;
+vx = 0.3551 * 91.2 * k;   vy = 0.9348 * 91.2 * k;
+paso = 0;
+VUELTA = 240;
+
+fun mover()
+  {
+    a = -0.735 - 6.2831853 * paso / VUELTA;
+    c = Math.Cos(a);
+    s = Math.Sin(a);
+    if (s > 0) z = 4; else z = 2;
+    titan.SetPosition(Math.Int(cx + ux * c + vx * s - medio + 0.5), Math.Int(cy + uy * c + vy * s - medio + 0.5), z);
+    global.paso = (paso + 1) % VUELTA;
+  }
+mover();
+Plymouth.SetRefreshFunction(mover);
+
+# ---- Textos: contraseña del disco, avisos y actualizaciones ----
+base = Math.Int(oy + 760 * k + alto * 0.05);
+aviso = Sprite();
+campo_img = Image("campo.png");
+punto_img = Image("punto.png");
+
+fun escribir(texto, y)
+  {
+    img = Image.Text(texto, 0.996, 0.925, 0.769);
+    aviso.SetImage(img);
+    aviso.SetPosition(Math.Int(Window.GetX() + ancho / 2 - img.GetWidth() / 2), y, 10);
+    aviso.SetOpacity(1);
+  }
+
+fun contrasena(texto, puntos)
+  {
+    escribir(texto, base);
+    if (!global.campo) global.campo = Sprite(campo_img);
+    x = Math.Int(Window.GetX() + ancho / 2 - campo_img.GetWidth() / 2);
+    campo.SetPosition(x, base + 32, 10);
+    campo.SetOpacity(1);
+    for (i = 0; i < 21; i++)
+      {
+        if (i < puntos && !global.punto[i])
+          {
+            global.punto[i] = Sprite(punto_img);
+            global.punto[i].SetPosition(x + 12 + i * 14, base + 47, 11);
+          }
+        if (global.punto[i]) { if (i < puntos) global.punto[i].SetOpacity(1); else global.punto[i].SetOpacity(0); }
+      }
+  }
+
+fun normal()
+  {
+    aviso.SetOpacity(0);
+    if (global.campo) campo.SetOpacity(0);
+    for (i = 0; i < 21; i++) if (global.punto[i]) global.punto[i].SetOpacity(0);
+  }
+
+fun mensaje(texto) { escribir(texto, base); }
+fun quitar_mensaje(texto) { aviso.SetOpacity(0); }
+fun actualizar(tanto) { escribir("Actualizando el sistema: " + tanto + " %", base); }
+
+Plymouth.SetDisplayPasswordFunction(contrasena);
+Plymouth.SetDisplayNormalFunction(normal);
+Plymouth.SetDisplayMessageFunction(mensaje);
+Plymouth.SetHideMessageFunction(quitar_mensaje);
+Plymouth.SetSystemUpdateFunction(actualizar);
