@@ -1,0 +1,239 @@
+"""Salud de los discos para «Particiones»: lo que cuenta el propio disco (SMART), buscar sectores
+dañados y recuperar un disco escribiéndolo entero. Lo usa el ayudante, como administrador.
+
+Un disco solo cambia un sector dañado por uno de reserva cuando se escribe en él: por eso
+recuperar() borra el disco entero y después lo lee para comprobarlo."""
+import errno
+import json
+import mmap
+import os
+import subprocess
+import time
+
+import titan_particiones as tp
+
+BLOQUE = 4 * tp.MIB           # lectura y escritura normales
+TROZO = 64 * 1024             # al fallar un bloque se repite por trozos de este tamaño
+LENTO = 2.0                   # segundos: un bloque que tarda más es señal de reintentos del disco
+SEGUIDOS = 64                 # bloques enteros sin responder antes de darlo por perdido
+
+
+class Parado(Exception):
+    """El usuario ha pulsado Parar."""
+
+
+# ------------------------------------------------------------------ SMART
+
+def leer_salud(ruta):
+    """Lo que dice el disco de sí mismo, ya interpretado."""
+    peor = {}
+    for extra in ([], ["-d", "sat"]):       # muchas cajas USB solo responden pidiéndolo así
+        try:
+            r = subprocess.run(["smartctl", "-j", "-a", *extra, ruta], capture_output=True, text=True,
+                               errors="replace", stdin=subprocess.DEVNULL, env=tp.ENTORNO, timeout=60)
+            datos = json.loads(r.stdout)
+        except FileNotFoundError:
+            raise tp.Fallo("Falta la herramienta «smartctl» (paquete smartmontools).")
+        except subprocess.TimeoutExpired:
+            return {"estado": "sin_datos", "motivos": ["El disco no contesta."], "datos": {}}
+        except ValueError:
+            continue
+        s = interpretar(datos)
+        if s["estado"] != "sin_datos":
+            return s
+        peor = s
+    return peor or {"estado": "sin_datos", "motivos": ["El disco o su caja USB no informa de su estado."], "datos": {}}
+
+
+def interpretar(j):
+    """Del JSON de smartctl a: estado (bien, riesgo, fallando, sin_datos), motivos y cifras."""
+    at = {a["id"]: a for a in (j.get("ata_smart_attributes") or {}).get("table", [])}
+    nv = j.get("nvme_smart_health_information_log") or {}
+    pasa = (j.get("smart_status") or {}).get("passed")
+    if not at and not nv and pasa is None:
+        return {"estado": "sin_datos", "motivos": ["El disco o su caja USB no informa de su estado."], "datos": {}}
+
+    def bruto(i):
+        return at[i]["raw"]["value"] if i in at else None
+    d = {"horas": (j.get("power_on_time") or {}).get("hours"),
+         "grados": (j.get("temperature") or {}).get("current"),
+         "cambiados": bruto(5), "pendientes": bruto(197), "ilegibles": bruto(198), "cable": bruto(199),
+         "errores": nv.get("media_errors"), "desgaste": nv.get("percentage_used")}
+    d = {k: v for k, v in d.items() if v is not None}
+    mal, ojo = [], []
+    if pasa is False:
+        mal.append("El propio disco avisa de que está fallando.")
+    if nv.get("critical_warning"):
+        mal.append("El disco ha activado su aviso de fallo grave.")
+    for clave, uno, varios in (("cambiados", "sector ya cambiado por uno de reserva", "sectores ya cambiados por otros de reserva"),
+                               ("pendientes", "sector dudoso, pendiente de revisar", "sectores dudosos, pendientes de revisar"),
+                               ("ilegibles", "sector que no se ha podido leer", "sectores que no se han podido leer"),
+                               ("errores", "error de lectura o escritura", "errores de lectura o escritura")):
+        n = d.get(clave)
+        if n:
+            ojo.append(f"{n} {uno if n == 1 else varios}.")
+    if d.get("desgaste", 0) >= 90:
+        ojo.append(f"Ha gastado el {d['desgaste']} % de su vida útil.")
+    estado = "fallando" if mal else "riesgo" if ojo else "bien"
+    return {"estado": estado, "motivos": mal + ojo, "datos": d}
+
+
+# ------------------------------------------------------------------ recorrer el disco
+
+class Recorrido:
+    """Lee o escribe el disco de principio a fin. Un error se anota y se sigue."""
+
+    def __init__(self, ruta, sector, avisar, parar):
+        self.ruta, self.avisar, self.parar = ruta, avisar, parar
+        self.paso = max(TROZO, sector)
+        self.fd = -1
+        self.buf = mmap.mmap(-1, BLOQUE)        # alineado, como pide O_DIRECT
+        self.ultimo = 0.0
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        if self.fd >= 0:
+            os.close(self.fd)
+        self.buf.close()
+
+    def abrir(self, modo):
+        self.fd = os.open(self.ruta, modo | os.O_DIRECT | os.O_CLOEXEC)
+
+    def _uno(self, fn, pos, n):
+        v = memoryview(self.buf)[:n]
+        try:
+            tp._todo(fn, v, pos)
+            return True
+        except OSError as e:
+            if e.errno in (errno.ENODEV, errno.ENXIO, errno.ENOMEDIUM) or not self._sigue_ahi():
+                raise tp.Fallo("El disco se ha desconectado a mitad del trabajo.")
+            if e.errno not in (errno.EIO, errno.EREMOTEIO, errno.ENODATA, errno.EILSEQ, errno.ETIMEDOUT):
+                raise
+            return False
+        finally:
+            v.release()
+
+    def _sigue_ahi(self):
+        try:
+            return os.lseek(self.fd, 0, os.SEEK_END) > 0 and os.path.exists(self.ruta)
+        except OSError:
+            return False
+
+    def pasar(self, tamano, fase, escribir=False, comprobar=False):
+        """Recorre el disco. Devuelve zonas malas [inicio, fin), cuántos bloques lentos y cuántos distintos."""
+        fn = (lambda x, p: os.pwritev(self.fd, x, p)) if escribir else (lambda x, p: os.preadv(self.fd, x, p))
+        malas, lentos, distintos, seguidos, pos, t0 = [], 0, 0, 0, 0, time.monotonic()
+        ceros = bytes(BLOQUE)
+
+        def mala(a, b):
+            if malas and malas[-1][1] == a:
+                malas[-1][1] = b
+            else:
+                malas.append([a, b])
+        while pos < tamano:
+            if self.parar():
+                raise Parado()
+            n = min(BLOQUE, tamano - pos)
+            if escribir:
+                self.buf[:n] = ceros[:n]
+            t = time.monotonic()
+            bien = self._uno(fn, pos, n)
+            if not bien:
+                alguno = False
+                for i in range(0, n, self.paso):
+                    if self.parar():
+                        raise Parado()
+                    k = min(self.paso, n - i)
+                    if self._uno(fn, pos + i, k):
+                        alguno = True
+                        if comprobar and self.buf[:k] != ceros[:k]:
+                            distintos += 1
+                    else:
+                        mala(pos + i, pos + i + k)
+                    self._decir(fase, pos + i, tamano, malas, t0)
+                seguidos = 0 if alguno else seguidos + 1
+                if seguidos >= SEGUIDOS:
+                    raise tp.Fallo("El disco ha dejado de responder en una zona muy grande. No tiene arreglo por programa.")
+            else:
+                seguidos = 0
+                lentos += time.monotonic() - t > LENTO
+                if comprobar and self.buf[:n] != ceros[:n]:
+                    distintos += 1
+            pos += n
+            self._decir(fase, pos, tamano, malas, t0, pos == tamano)
+        return malas, lentos, distintos
+
+    def _decir(self, fase, pos, tamano, malas, t0, ya=False):
+        t = time.monotonic()
+        if ya or t - self.ultimo >= 0.5:
+            self.ultimo = t
+            queda = (t - t0) * (tamano - pos) / pos if pos and t - t0 > 5 else None
+            self.avisar(fase=fase, avance=round(pos / tamano * 100, 2), malo=sum(b - a for a, b in malas), queda=queda)
+
+
+def superficie(motor, ruta, parar):
+    """Lee el disco entero sin escribir nada."""
+    d = motor.disco(ruta)
+    with Recorrido(ruta, d["sector"], motor.avisar, parar) as r:
+        r.abrir(os.O_RDONLY)
+        malas, lentos, _ = r.pasar(d["tamano"], "leer")
+    tocadas = [p["ruta"] for p in d["partes"] if not p["extendida"]
+               and any(a < p["inicio"] + p["tamano"] and b > p["inicio"] for a, b in malas)]
+    return {"malo": sum(b - a for a, b in malas), "zonas": len(malas), "lentos": lentos, "partes": tocadas}
+
+
+def recuperar(motor, ruta, huella, parar):
+    """BORRA el disco: lo escribe entero, lo lee entero y compara su salud de antes y de después."""
+    if tp.movimiento_pendiente():
+        raise tp.Fallo("Antes hay que terminar el movimiento que quedó a medias.")
+    d = motor.disco(ruta)
+    if d["huella"] != huella:
+        raise tp.Fallo("El disco ha cambiado desde que abriste esta ventana. No se ha tocado nada.")
+    if d["solo_lectura"]:
+        raise tp.Fallo("El disco es de solo lectura.")
+    if d["usos"] or any(p["usos"] for p in d["partes"]):
+        raise tp.Fallo("El disco está en uso. Desmonta antes todas sus particiones.")
+    antes = leer_salud(ruta)
+    motor._respaldo(d)
+    with Recorrido(ruta, d["sector"], motor.avisar, parar) as r:
+        try:
+            r.abrir(os.O_RDWR | os.O_EXCL)          # el núcleo lo niega si alguien lo está usando
+        except OSError as e:
+            if e.errno == errno.EBUSY:
+                raise tp.Fallo("El disco está en uso. Desmonta antes todas sus particiones.")
+            raise
+        escritas, _, _ = r.pasar(d["tamano"], "escribir", escribir=True)
+        try:
+            os.fsync(r.fd)
+        except OSError:
+            pass                                    # lo que no se haya guardado saldrá al leer
+        tp._vaciar(ruta)
+        malas, lentos, distintos = r.pasar(d["tamano"], "comprobar", comprobar=True)
+    despues = leer_salud(ruta)
+    motor.quitar_particiones(ruta)
+    return dict(veredicto(antes, despues, escritas, malas, distintos), malo=sum(b - a for a, b in malas),
+                sin_escribir=sum(b - a for a, b in escritas), lentos=lentos, distintos=distintos,
+                antes=antes, despues=despues)
+
+
+def veredicto(antes, despues, escritas, malas, distintos):
+    """¿Se puede volver a usar? «si», «ojo» o «no», y por qué."""
+    a, b = antes["datos"], despues["datos"]
+    if escritas or malas or distintos:
+        return {"vale": "no", "por": "Sigue teniendo zonas que no guardan bien los datos."}
+    if despues["estado"] == "fallando":
+        return {"vale": "no", "por": "Todo se ha escrito y leído bien, pero el propio disco avisa de que está fallando."}
+    if b.get("pendientes") or b.get("ilegibles", 0) > a.get("ilegibles", 0) or b.get("errores", 0) > a.get("errores", 0):
+        return {"vale": "no", "por": "Han aparecido errores nuevos durante la prueba."}
+    nuevos = b.get("cambiados", 0) - a.get("cambiados", 0)
+    if nuevos > 0:
+        return {"vale": "ojo", "por": f"Ha cambiado {nuevos} {'sector' if nuevos == 1 else 'sectores'} por los de reserva. "
+                                      "Repite la prueba: si vuelve a cambiar más, no te fíes de él."}
+    if despues["estado"] == "riesgo":
+        return {"vale": "ojo", "por": "Todo se ha escrito y leído bien y los daños que ya tenía no han aumentado. "
+                                      "Úsalo solo para cosas que tengas también en otro sitio."}
+    if despues["estado"] == "sin_datos":
+        return {"vale": "ojo", "por": "Todo se ha escrito y leído bien, pero no se puede saber qué dice el propio disco."}
+    return {"vale": "si", "por": "Todo se ha escrito y leído bien y no hay daños nuevos."}

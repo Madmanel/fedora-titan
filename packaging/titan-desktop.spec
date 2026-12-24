@@ -59,6 +59,7 @@ Requires:       xfsprogs
 Requires:       dosfstools
 Requires:       exfatprogs
 Requires:       ntfsprogs
+Requires:       smartmontools
 # Vídeos
 Requires:       mpv-libs
 # Móvil Android: kcd (conexión), scrcpy (pantalla y apps) y sshfs (ver sus archivos).

@@ -164,6 +164,10 @@ class Ayudante(QProcess):
             self.start(AYUDANTE[0], AYUDANTE[1:] + (["--pruebas"] if PRUEBAS else []))
         self.write(json.dumps(orden).encode() + b"\n")
 
+    def parar(self):
+        """Pide al ayudante que deje el trabajo largo que tiene entre manos."""
+        self.write(b'{"orden": "parar"}\n')
+
     def _acabar(self, r):
         fin, self.fin, self.avisos = self.fin, None, None
         if fin:
@@ -724,6 +728,232 @@ class DialogoAplicar(QDialog):
                        "curso": f"{self.avance:.0f} %" if self.avance else "En curso"}[tipo])
 
 
+def tam_malo(n):
+    return f"{max(1, n // 1024)} KB" if n < MIB else tam(n)
+
+
+def duracion(seg):
+    if seg < 90:
+        return "queda alrededor de un minuto"
+    if seg < 5400:
+        return f"quedan unos {round(seg / 60)} minutos"
+    h = round(seg / 3600)
+    return f"quedan unas {h} horas" if h < 48 else f"quedan unos {round(h / 24)} días"
+
+
+class DialogoSalud(QDialog):
+    """Estado del disco según él mismo, buscar sectores dañados y recuperarlo borrándolo entero."""
+    ESTADOS = {"bien": ("hecho", "El disco está bien"), "riesgo": ("aviso", "El disco tiene daños"),
+               "fallando": ("fallo", "El disco está fallando"), "sin_datos": ("espera", "No se puede saber su estado")}
+    VALE = {"si": ("hecho", "El disco se puede volver a usar"), "ojo": ("aviso", "Se puede usar con cuidado"),
+            "no": ("fallo", "No te fíes de este disco")}
+    FASES = {"leer": "Leyendo el disco", "escribir": "Paso 1 de 2: escribiendo el disco",
+             "comprobar": "Paso 2 de 2: comprobando lo escrito"}
+
+    def __init__(self, v, d):
+        super().__init__(v)
+        self.v, self.d, self.trabajando, self.borra = v, d, False, False
+        self.setWindowTitle("Salud del disco")
+        self.setMinimumWidth(520)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(18, 14, 18, 14)
+        lay.setSpacing(10)
+        lay.addWidget(etiqueta(d.nombre, "titulo"))
+        lay.addWidget(etiqueta(f"{d.tipo} · {tam(d.tamano)} · {d.dev}", "dim"))
+        self.tarjeta = tar = QFrame()
+        tar.setObjectName("tarjeta")
+        g = QGridLayout(tar)
+        g.setContentsMargins(12, 10, 12, 10)
+        g.setHorizontalSpacing(10)
+        g.setColumnStretch(1, 1)
+        self.ic, self.estado, self.detalle = QLabel(), etiqueta("Preguntando al disco…", "seccion"), etiqueta("", "dim")
+        self.detalle.setWordWrap(True)
+        g.addWidget(self.ic, 0, 0)
+        g.addWidget(self.estado, 0, 1)
+        g.addWidget(self.detalle, 1, 1)
+        lay.addWidget(tar)
+        self.filas = QWidget()
+        f = QGridLayout(self.filas)
+        f.setContentsMargins(0, 0, 0, 0)
+        f.setHorizontalSpacing(12)
+        f.setVerticalSpacing(10)
+        f.setColumnStretch(0, 1)
+        self.b_buscar, self.b_recup = boton("Buscar"), boton("Recuperar…")
+        self.t_recup = "Lo escribe y lo comprueba entero para que aparte los sectores malos. Borra todo lo que tiene."
+        for i, (t, x, b, fn) in enumerate((
+                ("Buscar sectores dañados", "Lee el disco entero sin cambiar nada.", self.b_buscar, self.buscar),
+                ("Recuperar el disco", self.t_recup, self.b_recup, self.recuperar))):
+            c = QVBoxLayout()
+            c.setSpacing(1)
+            c.addWidget(etiqueta(t, "seccion"))
+            x = etiqueta(x, "dim")
+            x.setWordWrap(True)
+            c.addWidget(x)
+            f.addLayout(c, i, 0)
+            f.addWidget(b, i, 1, Qt.AlignVCenter)
+            b.clicked.connect(fn)
+        self.x_recup = x
+        lay.addWidget(self.filas)
+        self.fase, self.barra, self.marcha = etiqueta("", "seccion"), QProgressBar(), etiqueta("", "dim")
+        self.barra.setTextVisible(False)
+        self.barra.setRange(0, 1000)
+        for w in (self.fase, self.barra, self.marcha):
+            w.hide()
+            lay.addWidget(w)
+        pie = QHBoxLayout()
+        pie.addStretch(1)
+        self.b_cerrar = boton("Cerrar", True)
+        self.b_cerrar.clicked.connect(self.cerrar)
+        pie.addWidget(self.b_cerrar)
+        lay.addLayout(pie)
+        self.botones(False)
+        v.pedir({"orden": "salud", "disco": d.ruta}, self.salud)
+
+    def poner(self, tipo, titulo, lineas):
+        self.ic.setPixmap(marca(tipo, self.devicePixelRatioF()))
+        self.estado.setText(titulo)
+        self.detalle.setText("\n".join(lineas))
+        self.detalle.setVisible(bool(lineas))
+        self.ajustar()
+
+    def ajustar(self):
+        QTimer.singleShot(0, self, self._ajustar)
+
+    def _ajustar(self):
+        # adjustSize no cuenta bien los textos de varias líneas y los corta
+        lay = self.layout()
+        lay.activate()
+        alto = lay.totalHeightForWidth(self.width()) if lay.hasHeightForWidth() else lay.totalSizeHint().height()
+        self.setMinimumHeight(alto)
+        self.resize(self.width(), alto)
+
+    def botones(self, si):
+        """Recuperar solo se ofrece si nadie está usando el disco."""
+        usado = self.d.d["usos"] or any(p.montaje for p in self.d.partes)
+        no = "Es de solo lectura." if self.d.d["solo_lectura"] else \
+            "Está en uso: para recuperarlo, desmonta antes sus particiones." if usado else ""
+        self.b_buscar.setEnabled(si)
+        self.b_recup.setEnabled(si and not no)
+        self.x_recup.setText(no or self.t_recup)
+
+    def salud(self, r):
+        self.botones(r is not None)
+        if not r or "error" in r:
+            self.poner("fallo", "No se ha podido leer el estado", [r["error"] if r else "No se ha dado permiso."])
+            return
+        s = r["salud"]
+        tipo, titulo = self.ESTADOS[s["estado"]]
+        self.poner(tipo, titulo, s["motivos"] + self.cifras(s["datos"]))
+
+    @staticmethod
+    def cifras(d):
+        n = QLocale(QLocale.Spanish).toString
+        out = []
+        if "horas" in d:
+            out.append(f"{n(d['horas'])} horas encendido")
+        if "grados" in d:
+            out.append(f"{d['grados']} °C")
+        if d.get("cable"):
+            out.append(f"{n(d['cable'])} errores de conexión (suele ser el cable)")
+        return [" · ".join(out)] if out else []
+
+    # ---- trabajos largos
+    def lanzar(self, orden):
+        self.trabajando = True
+        self.filas.hide()
+        self.tarjeta.hide()                    # lo que ponía era de antes de empezar
+        for w in (self.fase, self.barra, self.marcha):
+            w.show()
+        self.fase.setText(self.FASES["escribir" if orden["orden"] == "recuperar" else "leer"])
+        self.marcha.setText("")
+        self.barra.setValue(0)
+        self.b_cerrar.setText("Parar")
+        self.ajustar()
+        self.v.pedir(orden, self.fin, self.avance)
+
+    def avance(self, m):
+        self.fase.setText(self.FASES[m["fase"]])
+        self.barra.setValue(int(m["avance"] * 10))
+        t = [QLocale(QLocale.Spanish).toString(m["avance"], "f", 1) + " %"]
+        if m.get("queda"):
+            t.append(duracion(m["queda"]))
+        t.append(f"{tam_malo(m['malo'])} con errores" if m["malo"] else "sin errores")
+        self.marcha.setText(" · ".join(t))
+
+    def cerrar(self):
+        if not self.trabajando:
+            self.accept()
+            return
+        self.b_cerrar.setEnabled(False)
+        self.b_cerrar.setText("Parando…")
+        self.v.ayudante.parar()
+
+    def reject(self):          # no se cierra a medias: antes hay que parar
+        if not self.trabajando:
+            super().reject()
+
+    def fin(self, r):
+        self.trabajando = False
+        self.b_cerrar.setEnabled(True)
+        self.b_cerrar.setText("Cerrar")
+        self.filas.show()
+        self.tarjeta.show()
+        for w in (self.fase, self.barra, self.marcha):
+            w.hide()
+        if r and r.get("discos"):
+            self.v.leer(r["discos"])
+            self.v.refrescar()
+            self.d = self.v.disco(self.d.ruta) or self.d
+        self.botones(r is not None)
+        x = (r or {}).get("resultado")
+        if not r or "error" in r:
+            self.poner("fallo", "No se ha podido terminar", [r["error"] if r else "No se ha dado permiso."])
+        elif r.get("parado"):
+            self.poner("espera", "Parado antes de terminar",
+                       ["El disco se ha quedado a medio borrar." if self.borra else "No se ha cambiado nada."])
+        elif self.borra:
+            tipo, titulo = self.VALE[x["vale"]]
+            t = [x["por"]]
+            if x["malo"] or x["sin_escribir"]:
+                t.append(f"{tam_malo(max(x['malo'], x['sin_escribir']))} con errores.")
+            if x["vale"] != "no":
+                t.append("El disco está vacío: usa «Vaciar el disco entero» para prepararlo.")
+            self.poner(tipo, titulo, t + self.lento(x))
+        elif x["malo"]:
+            t = [f"{tam_malo(x['malo'])} con errores, en {x['zonas']} {'zona' if x['zonas'] == 1 else 'zonas'}."]
+            if x["partes"]:
+                t.append("Particiones afectadas: " + ", ".join(p.removeprefix("/dev/") for p in x["partes"]) + ".")
+            self.poner("fallo", "Hay sectores dañados", t + self.lento(x))
+        else:
+            self.poner("aviso" if x["lentos"] else "hecho", "No hay sectores dañados", self.lento(x))
+
+    @staticmethod
+    def lento(x):
+        n = x["lentos"]
+        return [f"Al disco le ha costado leer en {n} {'sitio' if n == 1 else 'sitios'}: puede ser el principio de un fallo."] \
+            if n else []
+
+    def buscar(self):
+        self.borra = False
+        self.lanzar({"orden": "superficie", "disco": self.d.ruta})
+
+    def recuperar(self):
+        d = self.d
+        m = QMessageBox(self)
+        m.setIcon(QMessageBox.Warning)
+        m.setWindowTitle("Recuperar el disco")
+        m.setText(f"¿Borrar «{d.nombre}» ({tam(d.tamano)}, {d.dev}) entero?")
+        lista = ", ".join(f"{p.nombre} ({tam(p.tamano)})" for p in d.partes)
+        m.setInformativeText((f"Se perderá para siempre: {lista}.\n" if lista else "Se perderá para siempre todo lo que tenga.\n")
+                             + "Puede tardar muchas horas. No desconectes el disco ni apagues el equipo.")
+        si = m.addButton("Borrar y recuperar", QMessageBox.DestructiveRole)
+        m.setDefaultButton(m.addButton("Cancelar", QMessageBox.RejectRole))
+        m.exec()
+        if m.clickedButton() is si:
+            self.borra = True
+            self.lanzar({"orden": "recuperar", "disco": d.ruta, "huella": d.d["huella"]})
+
+
 def lienzo(n, dpr):
     px = QPixmap(int(n * dpr), int(n * dpr))
     px.setDevicePixelRatio(dpr)
@@ -736,9 +966,9 @@ def lienzo(n, dpr):
 def marca(tipo, dpr=1.0):
     px, p = lienzo(20, dpr)
     c = colores()
-    if tipo == "fallo":
+    if tipo in ("fallo", "aviso"):
         p.setPen(Qt.NoPen)
-        p.setBrush(QColor(c["peligro"]))
+        p.setBrush(QColor(c["peligro"] if tipo == "fallo" else "#d98200"))
         p.drawEllipse(QRectF(2, 2, 16, 16))
         p.setPen(QPen(QColor("#ffffff"), 2, Qt.SolidLine, Qt.RoundCap))
         p.drawLine(QPointF(10, 6), QPointF(10, 10.5))
@@ -823,6 +1053,7 @@ class Ventana(QMainWindow):
                 ("montar", "Montar", "media-eject", self.montar, ""),
                 ("nombre", "Cambiar el nombre", "edit-rename", self.renombrar, "F2"),
                 ("comprobar", "Comprobar y reparar", "document-properties", self.comprobar, ""),
+                ("salud", "Salud del disco", "drive-harddisk", self.salud, ""),
                 ("vaciar", "Vaciar el disco entero", "edit-delete", self.vaciar, ""),
                 ("actualizar", "Actualizar", "view-refresh", self.actualizar, "F5")):
             a = QAction(theme_icon(icono), texto, self)
@@ -831,7 +1062,7 @@ class Ventana(QMainWindow):
                 a.setShortcut(QKeySequence(tecla))
             self.addAction(a)
             self.acc[clave] = a
-            if clave in ("montar", "nombre", "comprobar", "vaciar", "actualizar"):
+            if clave in ("montar", "nombre", "comprobar", "salud", "vaciar", "actualizar"):
                 continue
             b = QToolButton()
             b.setObjectName("accion")
@@ -847,6 +1078,7 @@ class Ventana(QMainWindow):
         mm = QMenu(mas)
         mm.addActions([self.acc[k] for k in ("montar", "nombre", "comprobar")])
         mm.addSeparator()
+        mm.addAction(self.acc["salud"])
         mm.addAction(self.acc["actualizar"])
         mm.addSeparator()
         mm.addAction(self.acc["vaciar"])
@@ -1107,7 +1339,7 @@ class Ventana(QMainWindow):
             "nombre": conocida, "comprobar": conocida and t.fs != "swap",
             "montar": es and not t.nueva and not self.cola and bool(t.fs) and t.fs != "swap"
             and not set(t.montaje.split(", ")) & DEL_SISTEMA,
-            "actualizar": not self.cola,
+            "actualizar": not self.cola, "salud": d is not None and not self.cola,
             "vaciar": d is not None and not d.d["solo_lectura"] and not d.d["usos"]
             and not any(p.montaje for p in d.partes)}
         for k, v in permitido.items():
@@ -1283,6 +1515,10 @@ class Ventana(QMainWindow):
         p = self.actual()
         self.anadir("document-properties", f"Comprobar y reparar «{p.nombre}»", "",
                     {"op": "comprobar", "parte": p.id}, lambda d: None)
+
+    def salud(self):
+        if not self.ocupado:
+            DialogoSalud(self, self.disco()).exec()
 
     def vaciar(self):
         d = self.disco()

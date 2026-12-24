@@ -7,11 +7,13 @@ desaparezca: dejar un movimiento a medias es peor que terminarlo."""
 import fcntl
 import json
 import os
+import select
 import signal
 import subprocess
 import sys
 
 import titan_particiones as tp
+import titan_salud
 
 
 def decir(**k):
@@ -20,6 +22,36 @@ def decir(**k):
         sys.stdout.flush()
     except OSError:          # la ventana ya no está
         pass
+
+
+class Entrada:
+    """Las órdenes de la ventana, una por línea. También deja mirar si ha pedido parar."""
+
+    def __init__(self, fd=0):
+        self.fd, self.buf, self.cerrada, self.pendientes = fd, b"", False, []
+
+    def _leer(self, espera):
+        if self.cerrada or not select.select([self.fd], [], [], espera)[0]:
+            return
+        x = os.read(self.fd, 65536)
+        if not x:
+            self.cerrada = True
+        *lineas, self.buf = (self.buf + x).split(b"\n")
+        self.pendientes += lineas
+
+    def siguiente(self):
+        while not self.pendientes and not self.cerrada:
+            self._leer(None)
+        return self.pendientes.pop(0) if self.pendientes else None
+
+    def parar(self):
+        """True si la ventana ha pedido parar o ya no está."""
+        self._leer(0)
+        for x in self.pendientes:
+            if b'"parar"' in x:
+                self.pendientes.remove(x)
+                return True
+        return self.cerrada
 
 
 def aislar():
@@ -39,19 +71,27 @@ def sin_dormir():
         return None
 
 
-def atender(m, pruebas):
+def atender(m, pruebas, entrada):
     motor = tp.Motor(decir, pruebas)
     if m["orden"] == "medir":
         p = motor.parte(motor.disco(m["disco"]), int(m["parte"]))
         return tp.medir(p["ruta"], p["fs"], p["tamano"])
-    if m["orden"] not in ("aplicar", "reanudar"):
+    if m["orden"] == "salud":
+        return {"salud": titan_salud.leer_salud(motor.disco(m["disco"])["ruta"])}
+    if m["orden"] not in ("aplicar", "reanudar", "superficie", "recuperar"):
         raise tp.Fallo("Orden desconocida.")
     r, vela = {}, sin_dormir()
     try:
         if m["orden"] == "aplicar":
             motor.aplicar(m["ops"], m["huellas"])
+        elif m["orden"] == "superficie":
+            r["resultado"] = titan_salud.superficie(motor, m["disco"], entrada.parar)
+        elif m["orden"] == "recuperar":
+            r["resultado"] = titan_salud.recuperar(motor, m["disco"], m["huella"], entrada.parar)
         else:
             motor.reanudar()
+    except titan_salud.Parado:
+        r["parado"] = True
     except tp.Fallo as e:
         r["error"] = str(e)
     except OSError as e:
@@ -78,11 +118,14 @@ def main():
         cerrojo = None
     aislar()
     pruebas = "--pruebas" in sys.argv[1:]
-    for linea in sys.stdin:
+    entrada = Entrada()
+    while (linea := entrada.siguiente()) is not None:
+        if b'"parar"' in linea:                 # llegó cuando el trabajo ya había acabado
+            continue
         try:
             if cerrojo is None:
                 raise tp.Fallo("Ya hay otro «Particiones» trabajando con los discos.")
-            r = atender(json.loads(linea), pruebas)
+            r = atender(json.loads(linea), pruebas, entrada)
         except tp.Fallo as e:
             r = {"error": str(e)}
         except Exception as e:                  # que la ventana no se quede esperando
