@@ -73,6 +73,8 @@ Requires:       libwinpr
 Requires:       libvncserver
 Requires:       openssh-clients
 Requires:       libsecret
+# USB de arranque (wimlib: instaladores de Windows con install.wim de más de 4 GB)
+Requires:       wimlib-utils
 
 %description
 Escritorio Titan: shell Quickshell (panel, lanzador, widget nativo, notificaciones,

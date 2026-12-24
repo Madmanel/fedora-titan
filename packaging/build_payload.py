@@ -127,6 +127,9 @@ if _hechos:
         copy_file(os.path.join(_hechos, _m), f"usr/libexec/{_m}", 0o755)
 else:
     subprocess.run(["bash", os.path.join(SRC, "src/remoto/compilar.sh"), d("usr/libexec")], check=True)
+# USB de arranque
+copy_file(os.path.join(SRC, "bin", "titan-usb"), "usr/bin/titan-usb", 0o755)
+copy_file(os.path.join(SRC, "bin", "titan_usb.py"), f"{PY_SITE}/titan_usb.py", 0o644)
 print("apps copiadas")
 
 # 2. Parches de titan-control
@@ -254,6 +257,7 @@ EXECS = {
     "titan-screenshot.desktop": "/usr/bin/titan-screenshot %U",
     "titan-store.desktop": "/usr/bin/lxstore",
     "titan-terminal.desktop": "/usr/bin/titan-terminal %U",
+    "titan-usb.desktop": "/usr/bin/titan-usb %f",
     "titan-videos.desktop": "/usr/bin/titan-videos %U",
     "titan-volume.desktop": "/usr/bin/titan-volume %U",
     "qt-firewall.desktop": "/usr/bin/qt-firewall",
