@@ -1,4 +1,48 @@
-# Prueba de Titan sobre Debian 13 (24-12-2026)
+# Titan sobre Debian
+
+La versión de Debian va sobre **Debian 14 (forky)**, en paralelo con la de Fedora y sin cambiarla.
+Más abajo está la primera prueba, sobre Debian 13.
+
+## Debian 14: construirlo
+
+Dentro de un Debian 14, con `TRABAJO` como carpeta de trabajo:
+
+1. Wayfire 0.11. Debian 14 no lo trae, así que el paquete es nuestro. `wayfire/preparar.sh CARPETA` deja listos los
+   fuentes de `wf-config` y `wayfire` a partir del empaquetado que tenía Debian (lo que hay que bajar está al
+   principio del guion). Después, primero en `wf-config-0.11.0` y luego en `wayfire-0.11.0`:
+   `apt-get build-dep .`, `dpkg-buildpackage -b -uc -us`, e instalar sus paquetes antes de seguir.
+2. `TITAN_BUILD_DIR=TRABAJO packaging/build_wayfire_plugins.sh`. Es el mismo guion que en Fedora: elige el código
+   según la versión de Wayfire instalada.
+3. `desktop/src/remoto/compilar.sh TRABAJO/motores`
+4. `packaging/debian/construir_deb.sh 1.3-36 TRABAJO`
+5. `sudo apt install ./libwf-config1_*.deb ./libwf-utils0t64_*.deb ./wayfire_*.deb ./titan-desktop_*.deb`
+
+Todo lo demás sale de Debian 14: Quickshell 0.3.2, PySide6 6.11, FreeRDP 3.34, wlroots 0.20 y Adwaita Sans.
+
+### Los plugins con Wayfire 0.11
+
+La 0.11 usa coordenadas con decimales y otra API, y no compila el código de la 0.10.
+
+- `rounded-corners`: un solo archivo, con la diferencia detrás de `TITAN_WAYFIRE_011`.
+- `decoration`: `src/` es la 0.10 (Fedora) y `src-0.11/` la 0.11. **Un cambio en la barra de título hay que hacerlo en
+  las dos** hasta que Fedora pase a la 0.11; entonces se borra `src/`.
+- En `src-0.11/` no está el rodeo del cursor de redimensionar (`update_cursor(true)`): el fallo de la 0.10.1 está
+  corregido en `src/core/seat/cursor.cpp`.
+- La 0.11 maximiza en vertical u horizontal con los botones central y derecho. Se ha quitado, para que se comporte
+  como en Fedora. El tamaño del título sigue fijo y no usa la opción nueva `font_scale`.
+
+### Comprobado (24-12-2026, máquina virtual, titan-desktop 1.3-36)
+
+- Wayfire 0.11: pasan sus 19 pruebas. Los dos plugins compilan aquí y también con Wayfire 0.10 y wlroots 0.19.
+- RAM en reposo a los 3 minutos, 4 GB, 1920x1080, virtio con 3D, `free -m`: 435 MB.
+- Abren las 20 apps. Van el menú, maximizar, mover, estirar por la esquina, las flechas de los bordes (también al
+  volver desde la app), el modo oscuro con la app abierta, el bloqueo a los 10 minutos y el desbloqueo.
+- Sin probar: equipo real, Wi-Fi, Bluetooth, sonido, impresión, suspensión, Captura, táctil.
+
+Pendiente: lo de «Falta para una versión de verdad», al final. «Primeros pasos» va en el paquete, pero
+`construir_deb.sh` le quita el arranque automático porque instala con dnf.
+
+# Prueba sobre Debian 13 (24-12-2026)
 
 Prueba para decidir si merece la pena una base Debian. **No cambia nada de la versión de Fedora.**
 Probado en una máquina virtual sin aceleración de CPU, con código de la rama `claude/version-1.3-31` (554726a).

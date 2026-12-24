@@ -14,7 +14,12 @@ project(
 )
 
 wayfire = dependency('wayfire')
-wlroots = dependency('wlroots-0.19')
+# Fedora trae Wayfire 0.10 (wlroots 0.19); Debian 14 lleva la 0.11 (wlroots 0.20), con otra API
+wayfire_011 = wayfire.version().version_compare('>=0.11')
+wlroots = dependency(wayfire_011 ? 'wlroots-0.20' : 'wlroots-0.19')
+if wayfire_011
+    add_project_arguments(['-DTITAN_WAYFIRE_011'], language: ['cpp', 'c'])
+endif
 wfconfig = dependency('wf-config')
 
 add_project_arguments(['-DWLR_USE_UNSTABLE'], language: ['cpp', 'c'])

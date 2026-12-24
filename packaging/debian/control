@@ -15,7 +15,7 @@ Depends: quickshell, wayfire (>= 0.10), qml6-module-qtquick-effects, qml6-module
  lxqt-qtplugin, qt6-wayland, qt6-svg-plugins, xdg-desktop-portal-wlr, xdg-desktop-portal-gtk, libnotify-bin,
  procps, iproute2, xdg-user-dirs, xdg-utils, flatpak, dbus-user-session, dbus-bin, appstream, udisks2, polkitd,
  pkexec, util-linux, e2fsprogs, btrfs-progs, xfsprogs, dosfstools, exfatprogs, ntfs-3g, libmpv2, sshfs,
- libfreerdp3-3 (>= 3.34), libfreerdp-client3-3 (>= 3.34), libvncclient1, openssh-client, libsecret-tools, wimtools
+ libfreerdp3-3 (>= 3.34), libfreerdp-client3-3 (>= 3.34), libvncclient1, openssh-client, libsecret-tools, wimtools, smartmontools
 Recommends: sddm, network-manager, firewalld, pipewire-pulse, wireplumber, xwayland, adb
 Description: Escritorio Titan (Wayfire + Quickshell)
- Prueba del escritorio sobre Debian 13. Faltan kcd y scrcpy (app Móvil), que Debian no tiene.
+ Faltan kcd y scrcpy (app Móvil), que Debian no tiene.

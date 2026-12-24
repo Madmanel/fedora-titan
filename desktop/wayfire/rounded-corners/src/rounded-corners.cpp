@@ -10,6 +10,13 @@
 
 namespace rounded_corners
 {
+    // Wayfire 0.11 usa coordenadas con decimales donde la 0.10 usaba enteros
+#ifdef TITAN_WAYFIRE_011
+    using damage_region_t = wf::regionf_t;
+#else
+    using damage_region_t = wf::region_t;
+#endif
+
     const std::string vertex_source = R"(
 #version 100
 attribute highp vec2 position;
@@ -167,7 +174,7 @@ void main()
             public:
                 using transformer_render_instance_t::transformer_render_instance_t;
 
-                void transform_damage_region(wf::region_t &damage) override
+                void transform_damage_region(damage_region_t &damage) override
                 {
                     damage |= self->get_bounding_box();
                 }
@@ -183,11 +190,18 @@ void main()
                         self->program.uniformMatrix4f("matrix", wf::gles::render_target_orthographic_projection(data.target));
                         GL_CALL(glEnable(GL_BLEND));
                         GL_CALL(glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA));
+#ifdef TITAN_WAYFIRE_011
+                        wf::gles::for_each_scissor_rect(data.target, data.damage, [&]
+                        {
+                            GL_CALL(glDrawArrays(GL_TRIANGLE_FAN, 0, 4));
+                        });
+#else
                         for (const auto &box : data.damage)
                         {
                             wf::gles::render_target_logic_scissor(data.target, wlr_box_from_pixman_box(box));
                             GL_CALL(glDrawArrays(GL_TRIANGLE_FAN, 0, 4));
                         }
+#endif
                         GL_CALL(glDisable(GL_BLEND));
                         self->program.deactivate();
                     });
@@ -207,7 +221,7 @@ void main()
             // view_2d_transformer_t::get_bounding_box() pasa la caja por la transformación
             // con floats y redondea hacia fuera: puede salir 1 px mayor y la ventana se
             // muestrea estirada una fracción de píxel (texto roto/punteado).
-            wlr_box src_box = get_children_bounding_box();
+            wf::geometry_t src_box = get_children_bounding_box();
             auto geometry = view->get_geometry();
             float x = geometry.x - shadow_margin, y = geometry.y - shadow_margin,
                   w = geometry.width + shadow_margin * 2, h = geometry.height + shadow_margin * 2;
