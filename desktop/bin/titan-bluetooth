@@ -564,7 +564,7 @@ class BluetoothWindow(QWidget):
                 item = QListWidgetItem()
                 item.setData(Qt.ItemDataRole.UserRole, dev)
                 row = DeviceRow(self.listw, dev, self.colors["fg"], self.colors["dim"],
-                                self.colors["acc"], self.colors["accent_text"], self.dark)
+                                self.acc.name(), self.colors["accent_text"], self.dark)
                 item.setSizeHint(QSize(0, 54))
                 self.listw.addItem(item)
                 self.listw.setItemWidget(item, row)
