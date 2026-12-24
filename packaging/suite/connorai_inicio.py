@@ -1,7 +1,7 @@
 """Pestaña Inicio de ConnorAi, la primera y siempre a la vista. Al abrir la app se empieza en ella.
 Las conversaciones van justo detrás, delante de las demás secciones.
 
-Copia inicio_ui.py a nucleo/. Lo aplica 16_connorai.py, después de connorai_limites.py."""
+Copia inicio_ui.py e instalar_ia.py a nucleo/. Lo aplica 16_connorai.py, después de connorai_limites.py."""
 import os
 import re
 import shutil
@@ -9,9 +9,22 @@ import shutil
 AQUI = os.path.dirname(os.path.abspath(__file__))
 
 CAMBIOS = [
+    ('''            self.lbl_sesion.setText(f"Falta el programa «{cmd}» ({prog}). Instálalo para usar tu cuenta.")
+''', '''            self.lbl_sesion.setText(f"Falta un componente oficial ({prog}). Se descarga solo al entrar.")
+            self.b_entrar.setText("Entrar…")
+            self.b_entrar.show()
+'''),
+    ('''        if DialogoCuenta(self, cmd).exec() == QDialog.DialogCode.Accepted:
+            self.decir(''', '''        faltaba = not cuentas.programa(cmd)
+        if not instalar_ia.asegurar(self, cmd):
+            return
+        if faltaba and cuentas.estado(cmd)["dentro"]:
+            self._cuenta_cambiada()         # ya había una sesión en el PC
+        elif DialogoCuenta(self, cmd).exec() == QDialog.DialogCode.Accepted:
+            self.decir('''),
     ("        self.barra_tabs = BarraFichas(self.colores())\n", "        self.barra_tabs = BarraInicio(self.colores())\n"),
     ("from proyectos_ui import ConProyectos, ProyectosPanel  # noqa: E402\n",
-     "from proyectos_ui import ConProyectos, ProyectosPanel  # noqa: E402\nfrom inicio_ui import BarraInicio, InicioPanel  # noqa: E402\n"),
+     "from proyectos_ui import ConProyectos, ProyectosPanel  # noqa: E402\nimport instalar_ia  # noqa: E402\nfrom inicio_ui import BarraInicio, InicioPanel  # noqa: E402\n"),
     ('''        if not self.providers and not self.prov_error:
             QTimer.singleShot(500, self.open_providers)
         elif self.providers:
@@ -59,7 +72,8 @@ CAMBIOS = [
 
 
 def aplicar(copia: str) -> None:
-    shutil.copy2(os.path.join(AQUI, "inicio_ui.py"), os.path.join(copia, "nucleo"))
+    for x in ("inicio_ui.py", "instalar_ia.py"):
+        shutil.copy2(os.path.join(AQUI, x), os.path.join(copia, "nucleo"))
     p = os.path.join(copia, "connorai.py")
     with open(p, encoding="utf-8") as f:
         s = f.read()

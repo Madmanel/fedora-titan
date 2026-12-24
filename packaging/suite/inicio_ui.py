@@ -4,6 +4,7 @@ Sin ninguna IA conectada, explica cómo empezar. Después enseña lo último que
 import threading
 
 import cuentas
+import instalar_ia
 import proyectos as P
 import termia as T
 from pestanas_suite import BarraFichas
@@ -278,9 +279,7 @@ class InicioPanel(QWidget):
 
     def _conectar(self, cmd: str) -> None:
         nombre = cuentas.NOMBRES[cmd]
-        if not cuentas.programa(cmd):
-            self.decir(f"Para entrar con tu cuenta de {nombre} hace falta su programa oficial, {cuentas.PROGRAMAS[cmd]}, "
-                       "y no está instalado. Instálalo o usa otra IA con clave API.")
+        if not instalar_ia.asegurar(self, cmd):
             return
         self.conectar.setEnabled(False)
         self.decir(f"Comprobando si ya has entrado en {nombre}…", "dim")
