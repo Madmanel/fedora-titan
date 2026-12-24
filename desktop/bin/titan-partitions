@@ -13,7 +13,8 @@ import os
 import subprocess
 import sys
 
-from PySide6.QtCore import QEvent, QLocale, QPointF, QProcess, QRectF, QSize, Qt, Signal
+from PySide6.QtCore import (
+    QEvent, QFileSystemWatcher, QLocale, QPointF, QProcess, QRectF, QSize, QSocketNotifier, Qt, QTimer, Signal)
 from PySide6.QtGui import QAction, QColor, QFont, QIcon, QKeySequence, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import (
     QAbstractItemView, QApplication, QComboBox, QDialog, QFrame, QGridLayout, QHBoxLayout,
@@ -821,14 +822,15 @@ class Ventana(QMainWindow):
                 ("montar", "Montar", "media-eject", self.montar, ""),
                 ("nombre", "Cambiar el nombre", "edit-rename", self.renombrar, "F2"),
                 ("comprobar", "Comprobar y reparar", "document-properties", self.comprobar, ""),
-                ("vaciar", "Vaciar el disco entero", "edit-delete", self.vaciar, "")):
+                ("vaciar", "Vaciar el disco entero", "edit-delete", self.vaciar, ""),
+                ("actualizar", "Actualizar", "view-refresh", self.actualizar, "F5")):
             a = QAction(theme_icon(icono), texto, self)
             a.triggered.connect(lambda _=False, fn=fn: fn())
             if tecla:
                 a.setShortcut(QKeySequence(tecla))
             self.addAction(a)
             self.acc[clave] = a
-            if clave in ("montar", "nombre", "comprobar", "vaciar"):
+            if clave in ("montar", "nombre", "comprobar", "vaciar", "actualizar"):
                 continue
             b = QToolButton()
             b.setObjectName("accion")
@@ -843,6 +845,8 @@ class Ventana(QMainWindow):
         mas.setPopupMode(QToolButton.InstantPopup)
         mm = QMenu(mas)
         mm.addActions([self.acc[k] for k in ("montar", "nombre", "comprobar")])
+        mm.addSeparator()
+        mm.addAction(self.acc["actualizar"])
         mm.addSeparator()
         mm.addAction(self.acc["vaciar"])
         mas.setMenu(mm)
@@ -898,6 +902,32 @@ class Ventana(QMainWindow):
         self.leer()
         self.tema()
         seguir_modo(lambda oscuro: self.tema())
+        self.vigilar()
+
+    def vigilar(self):
+        """Avisa al conectar o quitar un disco (/dev) y al montar o desmontar (mountinfo), sin sondear."""
+        # dos lecturas: udev tarda un poco en saber qué hay en un disco recién conectado
+        self.relojes = [QTimer(self, singleShot=True, interval=ms) for ms in (600, 3000)]
+        for t in self.relojes:
+            t.timeout.connect(lambda t=t: self.actualizar() if self.se_puede_leer() else t.start())
+        self.dev = QFileSystemWatcher(["/dev"], self)
+        self.dev.directoryChanged.connect(self.algo_cambia)
+        self.montajes = open("/proc/self/mountinfo", encoding="utf-8")
+        self.aviso_montajes = QSocketNotifier(self.montajes.fileno(), QSocketNotifier.Exception, self)
+        self.aviso_montajes.activated.connect(self.algo_cambia)
+
+    def algo_cambia(self, *_):
+        for t in self.relojes:
+            t.start()
+
+    def se_puede_leer(self):
+        """Con cambios preparados o una orden en marcha no se relee: la lista se quedaría sin sentido."""
+        return not self.cola and not self.ocupado and QApplication.activeModalWidget() is None \
+            and QApplication.activePopupWidget() is None
+
+    def actualizar(self):
+        self.leer()
+        self.refrescar()
 
     def tema(self):
         self.setStyleSheet(hoja(colores()))
@@ -922,10 +952,8 @@ class Ventana(QMainWindow):
 
     def event(self, e):
         # al volver a la ventana se releen los discos (un USB nuevo, algo montado…), salvo con cambios a medias
-        if e.type() == QEvent.WindowActivate and self.reales and not self.cola and not self.ocupado \
-                and QApplication.activeModalWidget() is None:
-            self.leer()
-            self.refrescar()
+        if e.type() == QEvent.WindowActivate and self.reales and self.se_puede_leer():
+            self.actualizar()
         return super().event(e)
 
     def closeEvent(self, e):
@@ -1078,6 +1106,7 @@ class Ventana(QMainWindow):
             "nombre": conocida, "comprobar": conocida and t.fs != "swap",
             "montar": es and not t.nueva and not self.cola and bool(t.fs) and t.fs != "swap"
             and not set(t.montaje.split(", ")) & DEL_SISTEMA,
+            "actualizar": not self.cola,
             "vaciar": d is not None and not d.d["solo_lectura"] and not d.d["usos"]
             and not any(p.montaje for p in d.partes)}
         for k, v in permitido.items():
