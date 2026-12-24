@@ -69,7 +69,7 @@ def aplicar(copia: str) -> None:
         s = s.replace(a, b)
     for viejo, nuevo in (
             (r"        pagina_inicio = QWidget\(\)\n.*?        self\.pila_principal\.addWidget\(pagina_inicio\)\n",
-             "        self.inicio = InicioPanel(self, Entrada, DialogoCuenta)\n"
+             "        self.inicio = InicioPanel(self, DialogoCuenta)\n"
              "        self.pila_principal.addWidget(self.inicio)\n"),
             (r"    def _abrir_primera\(self\) -> None:.*?(?=    def _mostrar_inicio)", "")):
         s, n = re.subn(viejo, lambda _m, nuevo=nuevo: nuevo, s, flags=re.S)

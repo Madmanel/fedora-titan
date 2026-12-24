@@ -40,7 +40,7 @@ de Wayfire, sin negritas, Adwaita Sans, datos en `~/.local/share/<app>`) y const
   archivos comunes a varias conversaciones, que llegan a cualquier proveedor.
 - `connorai_limites.py`, `limites.py` y `limites_ui.py`: lo que queda en cada proveedor de ConnorAi (límites de Claude y
   ChatGPT, saldo de DeepSeek y OpenRouter, peticiones de Groq), con consultas oficiales que no gastan.
-- `connorai_inicio.py` e `inicio_ui.py`: pestaña Inicio de ConnorAi. Al abrir la app se escribe ahí; sin ninguna IA
+- `connorai_inicio.py` e `inicio_ui.py`: pestaña Inicio de ConnorAi. Desde ahí se abre un chat con su título; sin ninguna IA
   conectada, explica cómo empezar.
 - `16_connorai.py` hace el RPM de ConnorAi con una copia adaptada; `Proyectos/ConnorAi` no se toca.
 

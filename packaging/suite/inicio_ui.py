@@ -1,4 +1,4 @@
-"""Pestaña Inicio de ConnorAi: se escribe aquí y empieza una conversación, sin tener que saber nada más.
+"""Pestaña Inicio de ConnorAi: aquí se abre un chat nuevo, con el título que se quiera.
 
 Sin ninguna IA conectada, explica cómo empezar. Después enseña lo último que se ha hecho."""
 import threading
@@ -7,23 +7,23 @@ import cuentas
 import proyectos as P
 import termia as T
 from pestanas_suite import BarraFichas
-from PySide6.QtCore import QPoint, QRectF, QSize, Qt, Signal
+from PySide6.QtCore import QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QPainter
-from PySide6.QtWidgets import (QDialog, QFrame, QHBoxLayout, QLabel, QMenu, QPushButton, QScrollArea, QVBoxLayout,
+from PySide6.QtWidgets import (QComboBox, QDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton, QScrollArea, QVBoxLayout,
                                QWidget)
 from proyectos_ui import Fila
+from titan_common import mezclar
 
-IDEAS = (("Explicar un tema", "Explícame con palabras sencillas "),
-         ("Escribir un correo", "Ayúdame a escribir un correo para "),
-         ("Preguntar por un archivo", None))
 PESTANAS = (("Proyectos", "Junta conversaciones, archivos e instrucciones de un mismo tema."),
             ("Historial", "Tus conversaciones guardadas. Se guardan solas."),
             ("Proveedores", "Las IA que usas: añadir otra, cambiar de cuenta y ver cuánto te queda."),
-            ("+", "Otra conversación, sin cerrar la que tienes."))
+            ("+", "Un chat nuevo, sin pasar por aquí."))
 
 
 class BarraInicio(BarraFichas):
-    """Inicio, las conversaciones, «+» y después las demás secciones."""
+    """Inicio, las conversaciones y «+» a la izquierda; las demás secciones, a la derecha.
+
+    El nombre de las conversaciones va en el color de acento."""
 
     def _ultima(self) -> int:
         """Última conversación (o Inicio, si no hay): el «+» va detrás."""
@@ -41,7 +41,8 @@ class BarraInicio(BarraFichas):
 
     # El sitio del «+» se reserva a la derecha de la pestaña que lo lleva detrás
     def _sitio(self) -> int:
-        return self.CURVA + self.BOTON + 4
+        libre = int(self._disponible() - sum(self._anchos()))
+        return self.CURVA + self.BOTON + 4 + max(0, libre)
 
     def _disponible(self):
         return super()._disponible() - self.CURVA
@@ -61,6 +62,12 @@ class BarraInicio(BarraFichas):
     def rect_nueva(self):
         x = self.cuerpo(self._ultima()).right() + self.CURVA if self.count() else self._margen()
         return QRectF(x, self._centro() - self.BOTON / 2, self.BOTON, self.BOTON)
+
+    def _pintar_contenido(self, p, i, col, activa):
+        if i < len(self.fichas) and self.fichas[i].tipo == "chat":
+            color = mezclar(self._c["accent"], self._c["text"], 0.25)
+            col = {**col, "texto": color, "tenue": color}
+        super()._pintar_contenido(p, i, col, activa)
 
     def paintEvent(self, e) -> None:  # noqa: N802
         super().paintEvent(e)
@@ -86,7 +93,7 @@ def _tarjeta(titulo: str) -> tuple[QFrame, QVBoxLayout]:
 class InicioPanel(QWidget):
     comprobada = Signal(str, object)
 
-    def __init__(self, app, crear_entrada, dialogo_cuenta) -> None:
+    def __init__(self, app, dialogo_cuenta) -> None:
         super().__init__()
         self.app, self._dialogo = app, dialogo_cuenta
         self.prov = ""
@@ -105,50 +112,40 @@ class InicioPanel(QWidget):
         h.setContentsMargins(16, 24, 16, 24)
         h.addStretch(1)
         col = QWidget()
-        col.setMaximumWidth(760)
+        col.setMaximumWidth(860)
         h.addWidget(col, 1000)
         h.addStretch(1)
         v = QVBoxLayout(col)
         v.setContentsMargins(0, 0, 0, 0)
         v.setSpacing(14)
-        v.addStretch(2)
         self.titulo = QLabel()
         self.titulo.setObjectName("bienvenida")
-        self.titulo.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.titulo.setWordWrap(True)
         v.addWidget(self.titulo)
 
-        # Con alguna IA conectada: caja para escribir
+        # Con alguna IA conectada: abrir un chat
         self.caja = QFrame()
-        self.caja.setObjectName("compositor")
-        cv = QVBoxLayout(self.caja)
-        cv.setContentsMargins(12, 10, 8, 8)
-        cv.setSpacing(6)
-        self.inp = crear_entrada(app)
-        self.inp.enviar.connect(self.enviar)
-        self.inp.archivos.connect(lambda rutas: self._con_archivos(rutas))
-        cv.addWidget(self.inp)
-        fila = QHBoxLayout()
-        fila.setSpacing(2)
-        b = QPushButton("+")
-        b.setObjectName("redondo")
-        b.setFixedSize(34, 34)
-        b.setToolTip("Adjuntar archivos: imágenes, PDF, Word, Excel, texto…")
-        b.clicked.connect(lambda: self._con_archivos(None))
-        fila.addWidget(b)
-        self.b_prov = QPushButton()
-        self.b_prov.setObjectName("enlace")
-        self.b_prov.setToolTip("Elegir la IA")
-        self.b_prov.clicked.connect(self._menu_prov)
-        fila.addWidget(self.b_prov)
-        fila.addStretch(1)
-        b = QPushButton("↑")
-        b.setObjectName("enviar")
-        b.setFixedSize(34, 34)
-        b.setToolTip("Enviar (Enter)")
-        b.clicked.connect(self.enviar)
-        fila.addWidget(b)
-        cv.addLayout(fila)
+        self.caja.setObjectName("tarjeta")
+        g = QGridLayout(self.caja)
+        g.setContentsMargins(14, 14, 14, 14)
+        g.setHorizontalSpacing(12)
+        g.setVerticalSpacing(10)
+        g.addWidget(QLabel("Título"), 0, 0)
+        self.e_titulo = QLineEdit()
+        self.e_titulo.setMaxLength(80)
+        self.e_titulo.setPlaceholderText("Si lo dejas vacío, será tu primera pregunta")
+        self.e_titulo.returnPressed.connect(self.abrir)
+        g.addWidget(self.e_titulo, 0, 1, 1, 2)
+        g.addWidget(QLabel("IA"), 1, 0)
+        self.cb_ia = QComboBox()
+        self.cb_ia.setMinimumWidth(220)
+        self.cb_ia.activated.connect(lambda _i: self._elegir(self.cb_ia.currentText()))
+        g.addWidget(self.cb_ia, 1, 1, Qt.AlignmentFlag.AlignLeft)
+        b = QPushButton("Abrir chat")
+        b.setObjectName("primario")
+        b.clicked.connect(lambda: self.abrir())
+        g.addWidget(b, 1, 2)
+        g.setColumnStretch(1, 1)
         v.addWidget(self.caja)
 
         # Sin ninguna: cómo empezar
@@ -178,22 +175,8 @@ class InicioPanel(QWidget):
         self.msg = QLabel()
         self.msg.setObjectName("mensaje")
         self.msg.setWordWrap(True)
-        self.msg.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.msg.hide()
         v.addWidget(self.msg)
-
-        self.ideas = QWidget()
-        f = QHBoxLayout(self.ideas)
-        f.setContentsMargins(0, 0, 0, 0)
-        f.setSpacing(8)
-        f.addStretch(1)
-        for nombre, texto in IDEAS:
-            b = QPushButton(nombre)
-            b.setObjectName("secundario")
-            b.clicked.connect(lambda _=False, texto=texto: self._idea(texto))
-            f.addWidget(b)
-        f.addStretch(1)
-        v.addWidget(self.ideas)
 
         self.listas = QHBoxLayout()
         self.listas.setSpacing(12)
@@ -216,7 +199,7 @@ class InicioPanel(QWidget):
             f.addWidget(d, 1)
             cv.addLayout(f)
         v.addWidget(self.guia)
-        v.addStretch(3)
+        v.addStretch(1)
 
     # ---------- contenido
     def recargar(self) -> None:
@@ -225,14 +208,15 @@ class InicioPanel(QWidget):
         if self.prov not in provs:
             pref = self.app.settings.get("proveedor")
             self.prov = pref if pref in provs else provs[0] if provs else ""
-        self.titulo.setText("¿En qué te ayudo?" if hay else "Te damos la bienvenida a ConnorAi")
-        self.b_prov.setText(self.prov + "  ▾")
+        self.titulo.setText("¿Abrimos un chat nuevo?" if hay else "Te damos la bienvenida a ConnorAi")
+        self.cb_ia.clear()
+        self.cb_ia.addItems(provs)
+        self.cb_ia.setCurrentText(self.prov)
         self.caja.setVisible(hay)
         self.conectar.setVisible(not hay)
         if self.app.prov_error:
             self.decir(f"× {self.app.prov_error}")
         convs = T.list_conversations()
-        self.ideas.setVisible(hay and not convs)
         self.guia.setVisible(not convs)
         self._rellenar(self.recientes, self.v_recientes, [
             (c["titulo"] or "Conversación", c["actualizada"][:10], "⋯", "Más opciones",
@@ -269,53 +253,23 @@ class InicioPanel(QWidget):
 
     def showEvent(self, e) -> None:  # noqa: N802
         super().showEvent(e)
-        self.inp.setFocus()
+        self.e_titulo.setFocus()
 
-    # ---------- empezar a hablar
-    def _abrir_chat(self) -> None:
-        """Conversación nueva con lo escrito aquí y la IA elegida."""
-        texto = self.inp.toPlainText()
-        self.inp.clear()
+    # ---------- abrir un chat
+    def abrir(self) -> None:
+        titulo = " ".join(self.e_titulo.text().split())
+        self.e_titulo.clear()
         self.decir("")
         self.app.new_conversation(silencio=True)
         if self.app.cb_prov.currentText() != self.prov:
             self.app.cb_prov.setCurrentText(self.prov)
-        self.app.inp.setPlainText(texto)
-
-    def enviar(self) -> None:
-        if self.inp.toPlainText().strip():
-            self._abrir_chat()
-            self.app.send()
-
-    def _con_archivos(self, rutas) -> None:
-        self._abrir_chat()
-        if rutas:
-            self.app.attach_paths(rutas)
-        else:
-            self.app.open_file()
-
-    def _idea(self, texto: str | None) -> None:
-        if texto is None:
-            self._con_archivos(None)
-            return
-        self.inp.setPlainText(texto)
-        self.inp.moveCursor(self.inp.textCursor().MoveOperation.End)
-        self.inp.setFocus()
-
-    def _menu_prov(self) -> None:
-        m = QMenu(self)
-        for p in self.app.providers:
-            a = m.addAction(p["nombre"].replace("&", "&&"))
-            a.setCheckable(True)
-            a.setChecked(p["nombre"] == self.prov)
-            a.triggered.connect(lambda _=False, n=p["nombre"]: self._elegir(n))
-        m.addSeparator()
-        m.addAction("Añadir otra…").triggered.connect(self._con_clave)
-        m.exec(self.b_prov.mapToGlobal(QPoint(0, self.b_prov.height())))
+        if titulo:
+            p = self.app.pestana_chat_actual
+            p.titulo_personalizado = True
+            p.set_titulo(titulo)
 
     def _elegir(self, nombre: str) -> None:
         self.prov = nombre
-        self.b_prov.setText(nombre + "  ▾")
 
     # ---------- conectar la primera IA
     def _con_clave(self) -> None:
@@ -359,5 +313,5 @@ class InicioPanel(QWidget):
         self.app.prov_panel.sincronizar()
         self.prov = prov["nombre"]
         self.recargar()
-        self.decir(f"√ {cuentas.NOMBRES[cmd]} está listo. Escribe tu primera pregunta.", "ok")
-        self.inp.setFocus()
+        self.decir(f"√ {cuentas.NOMBRES[cmd]} está listo. Ya puedes abrir tu primer chat.", "ok")
+        self.e_titulo.setFocus()
