@@ -265,13 +265,15 @@ class Instalacion(tp.Motor):
             raise Fallo("No se puede instalar en este disco.")
         soltar(d)
         d = self.disco(disco)
+        # antes de borrar nada: si esa partición no vale, se está a tiempo de elegir otra
+        conserva = self._casa(self.parte(d, casa)) if casa is not None else None
         self._respaldo(d)
         enforcing = self._selinux(False)      # como hace el instalador de Fedora: dentro del chroot estorba
         try:
             self.empezado = True
             partes = self._particiones(d, plan, tamano)
-            if casa is not None:
-                partes["casa"] = self._casa(self.parte(self.disco(disco), casa))
+            if conserva:
+                partes["casa"] = conserva
             self._montar(partes)
             self._copiar()
             self.paso("ajustar", 0)
@@ -346,11 +348,15 @@ class Instalacion(tp.Motor):
         """Una partición que ya tiene archivos: se revisa, pero no se formatea."""
         tp.libre_de_uso(p["ruta"])
         tp.comprobar(p["ruta"], p["fs"])
-        p["opciones"] = "defaults"
-        if p["fs"] == "btrfs":
-            with tp.Montada(p["ruta"], "btrfs", "ro") as m:
+        p["opciones"], sub = "defaults", None
+        with tp.Montada(p["ruta"], p["fs"], "ro") as m:
+            if p["fs"] == "btrfs":
                 lista = orden(["btrfs", "subvolume", "list", m]).stdout
-            p["opciones"] = OPCIONES + (",subvol=home" if re.search(r" path home$", lista, re.M) else "")
+                sub = next((s for s in ("home", "@home") if re.search(f" path {s}$", lista, re.M)), None)
+                p["opciones"] = OPCIONES + (f",subvol={sub}" if sub else "")
+            # con otro sistema dentro no es una carpeta de archivos: usarla como /home lo estropearía
+            if not sub and any(os.path.lexists(os.path.join(m, x, "etc/fstab")) for x in ("", "root", "@")):
+                raise Fallo("La partición elegida para tus archivos contiene otro sistema. Elige otra.")
         p["uuid"] = tp._sonda(p["ruta"]).get("UUID", "")
         if not p["uuid"]:
             raise Fallo("No se puede usar la partición elegida para tus archivos.")

@@ -85,10 +85,12 @@ def main():
     assert v.reparto() == (150 * GB, 88 * GB)
     foto("3-junto-a-windows")
     v.modos["manual"].pulsada.emit()
-    assert v.c_casa.count() == 2, "se puede conservar «Datos»"
+    assert v.sitio() is None and not v.b_sigue.isEnabled(), "no se propone borrar ninguna partición"
     v.c_sitio.setCurrentIndex(1)
+    assert v.c_casa.count() == 2 and v.b_sigue.isEnabled(), "se puede conservar «Datos»"
+    v.c_sitio.setCurrentIndex(2)
     assert v.c_casa.count() == 1, "la que se borra no se puede conservar"
-    v.c_sitio.setCurrentIndex(0)
+    v.c_sitio.setCurrentIndex(1)
     v.c_casa.setCurrentIndex(1)
     foto("4-particion")
     v.b_sigue.click()

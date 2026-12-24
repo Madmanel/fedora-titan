@@ -88,6 +88,17 @@ def manual():
     intacto(next(x for x in ver(dev)["partes"] if x["inicio"] == casa["inicio"])["ruta"])
     p = s._casa(next(x for x in ver(dev)["partes"] if x["inicio"] == casa["inicio"]))
     assert p["uuid"] and p["opciones"] == "defaults"
+    # si la de los archivos tiene otro sistema, se dice antes de borrar la elegida
+    with tp.Montada(p["ruta"], "ext4", "rw") as m:
+        os.mkdir(os.path.join(m, "etc"))
+        open(os.path.join(m, "etc/fstab"), "w", encoding="utf-8").close()
+    dev2 = ver(dev)
+    try:
+        Solo().instalar(dev, dev2["huella"], "manual", CUENTA, sitio=ti.zonas(dev2, True)["sitios"][-1]["inicio"],
+                        casa=p["num"])
+        raise AssertionError("se ha usado otro sistema como carpeta de archivos")
+    except tp.Fallo as e:
+        assert "otro sistema" in str(e) and ver(dev)["huella"] == dev2["huella"], e
 
 
 def negativas():

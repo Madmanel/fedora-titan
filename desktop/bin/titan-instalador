@@ -778,6 +778,8 @@ class Ventana(QMainWindow):
             self.pintar_reparto()
         self.c_sitio.blockSignals(True)
         self.c_sitio.clear()
+        if any(s["parte"] is not None for s in d["manual"]["sitios"]):
+            self.c_sitio.addItem("Elige dónde instalarlo", None)     # nunca se propone borrar una partición
         for s in m["sitios"]:
             self.c_sitio.addItem(nombre_parte(s), s["inicio"])
         self.c_sitio.blockSignals(False)
