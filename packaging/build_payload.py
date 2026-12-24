@@ -82,7 +82,7 @@ ensure_dir(P)
 
 # 1. Aplicaciones Python y Qt -> /usr/bin
 for name in ("titan-archive", "titan-calculator", "titan-control", "titan-files",
-             "titan-monitor", "titan-notes", "titan-pdf",
+             "titan-monitor", "titan-notes", "titan-partitions", "titan-pdf",
              "titan-screenshot", "titan-stats", "titan-terminal", "titan-volume", "titan-bluetooth",
              "titan-app-remove", "titan-polkit-agent", "titan-gtk-theme", "qt-firewall", "qt-net-tray", "qt-webapp"):
     copy_file(os.path.join(SRC, "bin", name), f"usr/bin/{name}", 0o755)
@@ -103,6 +103,11 @@ else:
     print("AVISO: sin secreto de cliente de Google: las cuentas de Google no funcionarán")
 copy_file(os.path.join(SRC, "bin", "titan_cuentas_ui.py"), f"{PY_SITE}/titan_cuentas_ui.py", 0o644)
 copy_file(os.path.join(SRC, "bin", "titan_drive.py"), f"{PY_SITE}/titan_drive.py", 0o644)
+# Particiones: motor compartido y ayudante con permisos (solo se abre a través de pkexec)
+copy_file(os.path.join(SRC, "bin", "titan_particiones.py"), f"{PY_SITE}/titan_particiones.py", 0o644)
+copy_file(os.path.join(SRC, "bin", "titan-partitions-helper"), "usr/libexec/titan-partitions-helper", 0o755)
+copy_file(os.path.join(SRC, "polkit", "org.titan.partitions.policy"),
+          "usr/share/polkit-1/actions/org.titan.partitions.policy", 0o644)
 print("apps copiadas")
 
 # 2. Parches de titan-control
@@ -229,6 +234,7 @@ EXECS = {
     "titan-monitor.desktop": "/usr/bin/titan-monitor %U",
     "titan-notes.desktop": "/usr/bin/titan-notes %F",
     "titan-polkit-agent.desktop": "/usr/bin/titan-polkit-agent",
+    "titan-partitions.desktop": "/usr/bin/titan-partitions",
     "titan-pdf.desktop": "/usr/bin/titan-pdf %U",
     "titan-screenshot.desktop": "/usr/bin/titan-screenshot %U",
     "titan-store.desktop": "/usr/bin/lxstore",

@@ -1,0 +1,94 @@
+#!/usr/bin/python3 -I
+"""Ayudante de «Particiones»: lo único que escribe en los discos. Lo abre la ventana con pkexec.
+
+Recibe una orden JSON por línea y responde con avisos de avance y una línea final con «fin».
+Termina cuando la ventana cierra la entrada. Una vez empezada una orden, la acaba aunque la ventana
+desaparezca: dejar un movimiento a medias es peor que terminarlo."""
+import fcntl
+import json
+import os
+import signal
+import subprocess
+import sys
+
+import titan_particiones as tp
+
+
+def decir(**k):
+    try:
+        sys.stdout.write(json.dumps(k) + "\n")
+        sys.stdout.flush()
+    except OSError:          # la ventana ya no está
+        pass
+
+
+def aislar():
+    """Montajes temporales invisibles para el resto del sistema."""
+    os.unshare(os.CLONE_NEWNS)
+    subprocess.run(["mount", "--make-rslave", "/"], check=True, env=tp.ENTORNO)
+
+
+def sin_dormir():
+    """Evita que el equipo se suspenda o se apague mientras se aplican cambios."""
+    try:
+        return subprocess.Popen(["systemd-inhibit", "--what=sleep:shutdown:idle:handle-lid-switch", "--mode=block",
+                                 "--who=Particiones", "--why=Aplicando cambios en los discos", "cat"],
+                                stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                env=tp.ENTORNO)
+    except OSError:
+        return None
+
+
+def atender(m, pruebas):
+    motor = tp.Motor(decir, pruebas)
+    if m["orden"] == "medir":
+        p = motor.parte(motor.disco(m["disco"]), int(m["parte"]))
+        return tp.medir(p["ruta"], p["fs"], p["tamano"])
+    if m["orden"] not in ("aplicar", "reanudar"):
+        raise tp.Fallo("Orden desconocida.")
+    r, vela = {}, sin_dormir()
+    try:
+        if m["orden"] == "aplicar":
+            motor.aplicar(m["ops"], m["huellas"])
+        else:
+            motor.reanudar()
+    except tp.Fallo as e:
+        r["error"] = str(e)
+    except OSError as e:
+        r["error"] = f"Error del disco: {e.strerror}."
+    finally:
+        if vela:
+            vela.stdin.close()
+            vela.wait()
+    r["discos"] = tp.leer_discos(pruebas)      # cómo han quedado de verdad
+    return r
+
+
+def main():
+    if os.geteuid() != 0:
+        sys.exit("Este programa lo abre «Particiones» con permisos de administrador.")
+    for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP, signal.SIGPIPE):
+        signal.signal(s, signal.SIG_IGN)
+    os.umask(0o022)
+    os.chdir("/")
+    cerrojo = open("/run/titan-particiones.lock", "w")
+    try:
+        fcntl.flock(cerrojo, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        cerrojo = None
+    aislar()
+    pruebas = "--pruebas" in sys.argv[1:]
+    for linea in sys.stdin:
+        try:
+            if cerrojo is None:
+                raise tp.Fallo("Ya hay otro «Particiones» trabajando con los discos.")
+            r = atender(json.loads(linea), pruebas)
+        except tp.Fallo as e:
+            r = {"error": str(e)}
+        except Exception as e:                  # que la ventana no se quede esperando
+            r = {"error": f"Error inesperado: {type(e).__name__}: {e}"}
+        decir(fin=True, **r)
+
+
+if __name__ == "__main__":
+    main()

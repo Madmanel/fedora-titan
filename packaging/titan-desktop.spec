@@ -45,6 +45,15 @@ Requires:       dbus-tools
 # Catálogo de aplicaciones de Fedora para la Tienda
 Requires:       appstream-data
 Requires:       udisks2
+# Particiones
+Requires:       polkit
+Requires:       util-linux
+Requires:       e2fsprogs
+Requires:       btrfs-progs
+Requires:       xfsprogs
+Requires:       dosfstools
+Requires:       exfatprogs
+Requires:       ntfsprogs
 
 %description
 Escritorio Titan: shell Quickshell (panel, lanzador, widget nativo, notificaciones,

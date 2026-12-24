@@ -1,0 +1,1399 @@
+#!/usr/bin/python3
+"""Particiones: editor de particiones.
+
+Se conserva la forma de trabajar de GParted: la barra del disco a escala, la cola de cambios
+pendientes que se puede deshacer y un único «Aplicar» al final.
+
+Esta ventana corre sin permisos y nunca escribe en un disco: prepara la lista de cambios y se la
+pasa al ayudante (titan-partitions-helper), que se abre con la contraseña de administrador la primera
+vez que hace falta. El motor está en titan_particiones.py."""
+import copy
+import json
+import os
+import subprocess
+import sys
+
+from PySide6.QtCore import QEvent, QLocale, QPointF, QProcess, QRectF, QSize, Qt, Signal
+from PySide6.QtGui import QAction, QColor, QFont, QIcon, QKeySequence, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtWidgets import (
+    QAbstractItemView, QApplication, QComboBox, QDialog, QFrame, QGridLayout, QHBoxLayout,
+    QHeaderView, QLabel, QLineEdit, QMainWindow, QMenu, QMessageBox, QProgressBar, QPushButton,
+    QSpinBox, QToolButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget,
+)
+
+import titan_particiones as tp
+from titan_common import HOME, accent, init_app, instancia_unica, is_dark, seguir_modo, theme_icon
+
+MIB = tp.MIB
+GIB = 1024 * MIB
+AYUDANTE = ["pkexec", "/usr/libexec/titan-partitions-helper"]
+PRUEBAS = False       # las pruebas lo activan para ver los discos en archivo
+
+# Mismos tonos por sistema de archivos que en GParted, algo más suaves: (claro, oscuro)
+TONOS = {
+    "ext4": ("#4a86d8", "#5b97ea"), "btrfs": ("#e08a2e", "#ee9b45"), "xfs": ("#b59a1c", "#d3b73a"),
+    "ntfs": ("#2fa39a", "#3fbdb2"), "exfat": ("#3f9a56", "#52b56b"), "vfat": ("#5aa845", "#6dc157"),
+    "swap": ("#b9604f", "#d47b69"),
+}
+FORMATOS = ["ext4", "btrfs", "xfs", "exfat", "vfat", "ntfs", "swap"]
+DEL_SISTEMA = {"/", "/boot", "/boot/efi", "/home", "/usr", "/var", "[SWAP]"}
+
+
+def tono(fs):
+    return QColor(TONOS.get(fs, ("#7b8494", "#8b95a7"))[1 if is_dark() else 0])
+
+
+def tam(b):
+    """Tamaño legible en español: 1,5 GB."""
+    v, u = (b / MIB, "MB") if b < GIB else (b / GIB, "GB") if b < 1000 * GIB else (b / GIB / 1024, "TB")
+    dec = 0 if u == "MB" or abs(v - round(v)) < 0.05 else 1
+    return QLocale(QLocale.Spanish).toString(float(v), "f", dec) + " " + u
+
+
+# ------------------------------------------------------------------ modelo
+
+class Parte:
+    def __init__(self, ident, nombre, fs, inicio, tamano, usado=None, montaje="", ruta="", nueva=False,
+                 minimo=None, extendida=False):
+        self.id, self.nombre, self.fs = ident, nombre, fs
+        self.inicio, self.tamano, self.usado = inicio, tamano, usado
+        self.montaje, self.ruta, self.nueva = montaje, ruta, nueva
+        self.minimo, self.extendida = minimo, extendida      # minimo: None = sin medir
+
+    @property
+    def fin(self):
+        return self.inicio + self.tamano
+
+
+class Libre:
+    fs, usado, montaje = None, None, ""
+
+    def __init__(self, inicio, tamano, nombre="Espacio libre"):
+        self.id, self.inicio, self.tamano, self.nombre = f"libre-{inicio}", inicio, tamano, nombre
+
+    @property
+    def fin(self):
+        return self.inicio + self.tamano
+
+
+def nombre_parte(p):
+    if p["extendida"]:
+        return "Extendida"
+    if p["nombre"]:
+        return p["nombre"]
+    if p["tipo"] == tp.GPT_EFI.lower() or "/boot/efi" in p["usos"]:
+        return "Arranque EFI"
+    for m, n in (("/", "Sistema"), ("/boot", "Arranque"), ("/home", "Carpeta personal")):
+        if m in p["usos"]:
+            return n
+    return "Intercambio" if p["fs"] == "swap" else "Sin nombre"
+
+
+class Disco:
+    """Un disco leído por el motor (d) que se puede ir modificando en memoria."""
+
+    def __init__(self, d):
+        self.d, self.ruta, self.dev = d, d["ruta"], d["dev"]
+        self.nombre, self.tamano, self.tipo = d["nombre"], d["tamano"], d["tipo"]
+        self.externo, self.tabla = d["externo"], d["tabla"]
+        self.motivo = tp.motivo_solo_formato(d)
+        if self.motivo and self.tabla not in ("gpt", "dos") and not d["usos"] and not d["solo_lectura"]:
+            self.motivo = "Sin tabla de particiones. Para prepararlo, usa «Más → Vaciar el disco entero» (borra lo que tenga)."
+        self.partes = [Parte(p["num"], nombre_parte(p), p["fs"], p["inicio"], p["tamano"], p["usado"],
+                             ", ".join(p["usos"]), p["ruta"], extendida=p["extendida"]) for p in d["partes"]]
+
+    def limites(self):
+        return tp.limites(dict(self.d, tabla=self.tabla))
+
+    def trozos(self):
+        """Particiones y huecos libres (alineados), en el orden del disco."""
+        if self.tabla not in ("gpt", "dos"):
+            return [Libre(0, self.tamano, "Disco sin particiones")]
+        out, (pos, tope) = [], self.limites()
+
+        def hueco(a, b):
+            a, b = -(-a // MIB) * MIB, b // MIB * MIB
+            if b - a >= 2 * MIB:
+                out.append(Libre(a, b - a))
+        for p in sorted(self.partes, key=lambda x: x.inicio):
+            hueco(pos, p.inicio)
+            out.append(p)
+            pos = max(pos, p.fin)
+        hueco(pos, tope)
+        return out
+
+    def parte(self, ident):
+        return next((p for p in self.partes if p.id == ident), None)
+
+    def margen(self, p):
+        """Primer y último punto hasta donde puede crecer p."""
+        a, b = self.limites()
+        antes = max([q.fin for q in self.partes if q.inicio < p.inicio], default=a)
+        despues = min([q.inicio for q in self.partes if q.inicio > p.inicio], default=b)
+        return min(p.inicio, -(-antes // MIB) * MIB), max(p.fin, despues // MIB * MIB)
+
+
+class Cambio:
+    """Una operación pendiente: cómo se ve (fn sobre el Disco en memoria) y qué se pide al motor (op).
+    El estado que se enseña es siempre: discos reales + cola de cambios."""
+
+    def __init__(self, ruta, icono, texto, detalle, op, fn, destructivo=False):
+        self.ruta, self.icono, self.texto, self.detalle = ruta, icono, texto, detalle
+        self.op, self.fn, self.destructivo = dict(op, disco=ruta), fn, destructivo
+
+
+# ------------------------------------------------------------------ ayudante con permisos
+
+class Ayudante(QProcess):
+    """Conversación con titan-partitions-helper: una orden JSON por línea y sus avisos de vuelta."""
+
+    def __init__(self, padre):
+        super().__init__(padre)
+        self.buf, self.fin, self.avisos = b"", None, None
+        self.readyReadStandardOutput.connect(self._leer)
+        self.finished.connect(lambda *_: self._cerrado() if self.fin else None)
+        self.errorOccurred.connect(lambda e: self._cerrado() if e == QProcess.FailedToStart else None)
+
+    def pedir(self, orden, al_acabar, al_avisar=None):
+        """al_acabar(respuesta): dict con «error» si algo falla, o None si no se dio permiso."""
+        self.fin, self.avisos = al_acabar, al_avisar
+        if self.state() == QProcess.NotRunning:
+            self.buf = b""
+            self.start(AYUDANTE[0], AYUDANTE[1:] + (["--pruebas"] if PRUEBAS else []))
+        self.write(json.dumps(orden).encode() + b"\n")
+
+    def _acabar(self, r):
+        fin, self.fin, self.avisos = self.fin, None, None
+        if fin:
+            fin(r)
+
+    def _leer(self):
+        self.buf += bytes(self.readAllStandardOutput())
+        while b"\n" in self.buf:
+            linea, self.buf = self.buf.split(b"\n", 1)
+            try:
+                m = json.loads(linea)
+            except ValueError:
+                continue
+            if m.pop("fin", False):
+                self._acabar(m)
+            elif self.avisos:
+                self.avisos(m)
+
+    def _cerrado(self):
+        # 126 y 127: se canceló la contraseña o no hay permiso
+        if self.error() != QProcess.FailedToStart and self.exitCode() in (126, 127):
+            self._acabar(None)
+        else:
+            self._acabar({"error": "El ayudante de particiones se ha cerrado sin terminar. "
+                                   "Vuelve a abrir la aplicación para ver cómo han quedado los discos."})
+
+
+# ------------------------------------------------------------------ colores
+
+def colores():
+    """Los mismos valores que usa el Centro de control."""
+    a = accent()
+    luma = 0.299 * a.red() + 0.587 * a.green() + 0.114 * a.blue()
+    if is_dark():
+        c = dict(bg="#171922", card="#222633", campo="#1b1e28", fg="#f2f5fb", dim="#9aa5b8",
+                 line="#343a4a", hover="#2c303d", panel="#222633", suave="#2c3a52",
+                 suave_fg="#8fc1ff", peligro="#ff7b86", peligro_bg="#4b2a30", bien="#8bd49c", sobre_bien="#1d1d1f")
+    else:
+        c = dict(bg="#f3f5fa", card="#ffffff", campo="#ffffff", fg="#1d1d1f", dim="#6f7680",
+                 line="#dce2ec", hover="#e5ebf4", panel="#f0f3f8", suave="#d8e7ff",
+                 suave_fg="#14305a", peligro="#c62828", peligro_bg="#fdecea", bien="#2e7d32", sobre_bien="#ffffff")
+    c.update(acento=a.name(), acento2=a.lighter(110).name(), sobre="#1d1d1f" if luma > 165 else "#ffffff")
+    return c
+
+
+def flechas(color):
+    """Las flechas de los campos, como las del Centro de control (el QSS solo las admite en archivo)."""
+    base = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.join(HOME, ".cache"), "titan", "partitions-ui")
+    os.makedirs(base, exist_ok=True)
+    out = {}
+    for k, d in (("down", "M2.5 4.5 L6 8 L9.5 4.5"), ("up", "M2.5 7.5 L6 4 L9.5 7.5")):
+        out[k] = os.path.join(base, f"{k}-{color[1:]}.svg")
+        if not os.path.exists(out[k]):
+            with open(out[k], "w", encoding="utf-8") as fh:
+                fh.write(f'<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 12 12">'
+                         f'<path d="{d}" fill="none" stroke="{color}" stroke-width="1.6" '
+                         f'stroke-linecap="round" stroke-linejoin="round"/></svg>')
+    return out
+
+
+def hoja(c):
+    f = flechas(c["dim"])
+    asa = "rgba(255,255,255,0.18)" if is_dark() else "rgba(0,0,0,0.18)"
+    return f"""
+QMainWindow, QDialog {{ background: {c['bg']}; }}
+QWidget {{ color: {c['fg']}; }}
+QFrame#lateral {{ background: {c['panel']}; border: none; border-right: 1px solid {c['line']}; }}
+QLabel {{ background: transparent; }}
+QLabel#titulo {{ font-size: 17pt; font-weight: 600; }}
+QLabel#pagina {{ font-size: 20pt; font-weight: 600; }}
+QLabel#grupo {{ color: {c['dim']}; font-size: 9pt; font-weight: 600; }}
+QLabel#seccion {{ font-weight: 600; }}
+QLabel#dim {{ color: {c['dim']}; }}
+QLabel#aviso {{ background: {c['peligro_bg']}; color: {c['peligro']}; border-radius: 8px; padding: 9px 12px; }}
+QFrame#tarjeta {{ background: {c['card']}; border: 1px solid {c['line']}; border-radius: 12px; }}
+QFrame#disco {{ background: transparent; border: none; border-radius: 9px; }}
+QFrame#disco:hover {{ background: {c['hover']}; }}
+QFrame#disco[elegido="true"] {{ background: {c['suave']}; }}
+QFrame#disco[elegido="true"] QLabel {{ color: {c['suave_fg']}; }}
+QToolButton#accion {{ background: transparent; border: none; border-radius: 8px; padding: 6px 9px; }}
+QToolButton#accion:hover {{ background: {c['hover']}; }}
+QToolButton#accion:pressed {{ background: {c['suave']}; }}
+QToolButton#accion:disabled {{ color: {c['dim']}; }}
+QToolButton#accion::menu-indicator {{ image: none; }}
+QPushButton {{ background: {c['card']}; border: 1px solid {c['line']}; border-radius: 8px; padding: 6px 14px; }}
+QPushButton:hover {{ background: {c['hover']}; }}
+QPushButton:disabled {{ color: {c['dim']}; background: {c['panel']}; }}
+QPushButton#primario {{ background: {c['acento']}; color: {c['sobre']}; border: 1px solid {c['acento']}; padding: 6px 22px; }}
+QPushButton#primario:hover {{ background: {c['acento2']}; }}
+QPushButton#primario:disabled {{ background: {c['panel']}; color: {c['dim']}; border-color: {c['line']}; }}
+QTreeWidget {{ background: transparent; border: none; outline: none; }}
+QTreeWidget::item {{ height: 34px; border: none; }}
+QTreeWidget::item:hover:!selected {{ background: {c['hover']}; }}
+QTreeWidget::item:selected {{ background: {c['suave']}; color: {c['suave_fg']}; }}
+QHeaderView {{ background: transparent; border: none; }}
+QHeaderView::section {{ background: transparent; color: {c['dim']}; border: none;
+  border-bottom: 1px solid {c['line']}; padding: 5px 6px; }}
+QLineEdit, QComboBox, QSpinBox {{ background: {c['campo']}; border: 1px solid {c['line']}; border-radius: 8px;
+  padding: 5px 10px; min-height: 22px; selection-background-color: {c['acento']}; selection-color: {c['sobre']}; }}
+QLineEdit:focus, QComboBox:focus, QSpinBox:focus {{ border: 1px solid {c['acento']}; }}
+QComboBox {{ padding-right: 30px; }}
+QComboBox::drop-down {{ subcontrol-origin: padding; subcontrol-position: center right; width: 28px;
+  border: none; background: transparent; }}
+QComboBox::down-arrow {{ image: url({f['down']}); width: 12px; height: 12px; }}
+QSpinBox {{ padding: 5px 26px 5px 10px; }}
+QSpinBox::up-button, QSpinBox::down-button {{ subcontrol-origin: border; width: 24px; border: none; background: transparent; }}
+QSpinBox::up-button {{ subcontrol-position: top right; margin-top: 2px; }}
+QSpinBox::down-button {{ subcontrol-position: bottom right; margin-bottom: 2px; }}
+QSpinBox::up-arrow {{ image: url({f['up']}); width: 10px; height: 10px; }}
+QSpinBox::down-arrow {{ image: url({f['down']}); width: 10px; height: 10px; }}
+QSpinBox::up-button:hover, QSpinBox::down-button:hover {{ background: {c['hover']}; border-radius: 4px; }}
+QComboBox QAbstractItemView {{ background: {c['card']}; border: 1px solid {c['line']};
+  selection-background-color: {c['suave']}; selection-color: {c['suave_fg']}; outline: 0; }}
+QProgressBar {{ background: {c['line']}; border: none; border-radius: 2px; max-height: 4px; min-height: 4px; }}
+QProgressBar::chunk {{ background: {c['acento']}; border-radius: 2px; }}
+QScrollBar:vertical {{ width: 10px; background: transparent; margin: 2px; }}
+QScrollBar::handle {{ background: {asa}; border-radius: 3px; min-height: 30px; }}
+QScrollBar::add-line, QScrollBar::sub-line {{ width: 0; height: 0; }}
+QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
+"""
+
+
+# ------------------------------------------------------------------ dibujo del disco
+
+def pintar_trozo(p, r, fs, usado, elegido=False, radio=7):
+    """Una partición: fondo suave del color del sistema y la parte ocupada más intensa."""
+    c = colores()
+    cam = QPainterPath()
+    cam.addRoundedRect(r, radio, radio)
+    p.save()
+    p.setClipPath(cam)
+    if fs is None:
+        p.fillRect(r, QColor(c["panel"] if not is_dark() else c["campo"]))
+        raya = QColor(c["dim"])
+        raya.setAlpha(60)
+        p.setPen(QPen(raya, 1))
+        x = r.left() - r.height()
+        while x < r.right():
+            p.drawLine(QPointF(x, r.bottom()), QPointF(x + r.height(), r.top()))
+            x += 9
+    else:
+        base = tono(fs)
+        claro = QColor(base)
+        claro.setAlpha(64 if is_dark() else 56)
+        p.fillRect(r, QColor(c["card"]))
+        p.fillRect(r, claro)
+        lleno = QColor(base)
+        lleno.setAlpha(150 if is_dark() else 135)
+        p.fillRect(QRectF(r.left(), r.top(), r.width() * max(0.0, min(1.0, usado)), r.height()), lleno)
+    p.restore()
+    borde = QColor(c["acento"]) if elegido else (QColor(c["line"]) if fs is None else tono(fs))
+    ancho = 2.5 if elegido else 1.0
+    p.setPen(QPen(borde, ancho))
+    p.setBrush(Qt.NoBrush)
+    m = ancho / 2
+    p.drawRoundedRect(r.adjusted(m, m, -m, -m), radio, radio)
+
+
+class BarraDisco(QWidget):
+    """El disco a escala. Clic elige; doble clic redimensiona; clic derecho abre el menú."""
+    elegido = Signal(object)
+    abrir = Signal(object)
+    menu = Signal(object, object)
+
+    def __init__(self):
+        super().__init__()
+        self.setFixedHeight(92)
+        self.setMouseTracking(True)
+        self.disco, self.sel = None, ""
+
+    def poner(self, disco, sel):
+        self.disco, self.sel = disco, sel
+        self.update()
+
+    def rects(self):
+        if not self.disco:
+            return []
+        tr = self.disco.trozos()
+        hueco, minimo = 4, 40
+        ancho = self.width() - hueco * (len(tr) - 1)
+        escala = ancho / self.disco.tamano
+        chicos = [t for t in tr if t.tamano * escala < minimo]
+        resto = ancho - minimo * len(chicos)
+        suma = sum(t.tamano for t in tr if t not in chicos) or 1
+        out, x = [], 0.0
+        for t in tr:
+            w = minimo if t in chicos else resto * t.tamano / suma
+            out.append((t, QRectF(x, 0, w, self.height())))
+            x += w + hueco
+        return out
+
+    def en(self, pos):
+        return next((t for t, r in self.rects() if r.contains(pos)), None)
+
+    def paintEvent(self, _):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        c = colores()
+        for t, r in self.rects():
+            pintar_trozo(p, r, t.fs, (t.usado or 0) / t.tamano, t.id == self.sel)
+            if r.width() < 74:
+                continue
+            q = r.adjusted(12, 0, -8, 0)
+            f = QFont(self.font())
+            f.setWeight(QFont.DemiBold)
+            p.setFont(f)
+            p.setPen(QColor(c["dim"] if t.fs is None else c["fg"]))
+            p.drawText(QRectF(q.left(), 24, q.width(), 22), Qt.AlignLeft | Qt.AlignVCenter,
+                       p.fontMetrics().elidedText(t.nombre, Qt.ElideRight, int(q.width())))
+            p.setFont(self.font())
+            p.drawText(QRectF(q.left(), 46, q.width(), 22), Qt.AlignLeft | Qt.AlignVCenter,
+                       p.fontMetrics().elidedText(tam(t.tamano), Qt.ElideRight, int(q.width())))
+
+    def mousePressEvent(self, e):
+        t = self.en(e.position())
+        if t:
+            self.elegido.emit(t.id)
+            if e.button() == Qt.RightButton:
+                self.menu.emit(t.id, e.globalPosition().toPoint())
+
+    def mouseDoubleClickEvent(self, e):
+        t = self.en(e.position())
+        if t:
+            self.abrir.emit(t.id)
+
+    def mouseMoveEvent(self, e):
+        t = self.en(e.position())
+        self.setToolTip(f"{t.nombre} · {tam(t.tamano)}" if t else "")
+
+
+class BarraRedimension(QWidget):
+    """La partición dentro del sitio que tiene: se arrastran los bordes o la partición entera."""
+    cambiado = Signal()
+    MARGEN = 12
+
+    def __init__(self, parte, desde, hasta):
+        super().__init__()
+        self.setFixedHeight(84)
+        self.setMouseTracking(True)
+        self.p, self.desde, self.hasta = parte, desde, hasta
+        self.inicio, self.fin = parte.inicio, parte.fin
+        fs = parte.fs
+        # lo que el sistema de archivos no admite, no se puede arrastrar
+        self.minimo = min(parte.tamano, parte.minimo) if fs in tp.REDUCE else parte.tamano
+        self.maximo = hasta - desde if fs in tp.AMPLIA else parte.tamano
+        self.modo = None
+
+    def x(self, v):
+        return self.MARGEN + (v - self.desde) / (self.hasta - self.desde) * (self.width() - 2 * self.MARGEN)
+
+    def v(self, x):
+        return self.desde + (x - self.MARGEN) / (self.width() - 2 * self.MARGEN) * (self.hasta - self.desde)
+
+    def fijar(self, inicio, fin):
+        self.inicio, self.fin = int(inicio), int(fin)
+        self.update()
+
+    def paintEvent(self, _):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        c = colores()
+        total = QRectF(self.MARGEN, 10, self.width() - 2 * self.MARGEN, 64)
+        pintar_trozo(p, total, None, 0)
+        r = QRectF(self.x(self.inicio), 10, self.x(self.fin) - self.x(self.inicio), 64)
+        pintar_trozo(p, r, self.p.fs, (self.p.usado or 0) / max(1, self.fin - self.inicio), True)
+        f = QFont(self.font())
+        f.setWeight(QFont.DemiBold)
+        p.setFont(f)
+        p.setPen(QColor(c["fg"]))
+        if r.width() > 90:
+            p.drawText(r.adjusted(18, 0, -18, 0), Qt.AlignCenter, tam(self.fin - self.inicio))
+        for x in (r.left(), r.right()):
+            asa = QRectF(x - 6, 26, 12, 32)
+            p.setPen(QPen(QColor(c["acento"]), 1.5))
+            p.setBrush(QColor("#ffffff"))
+            p.drawRoundedRect(asa, 6, 6)
+            p.drawLine(QPointF(x, 36), QPointF(x, 48))
+
+    def zona(self, x):
+        a, b = self.x(self.inicio), self.x(self.fin)
+        if abs(x - b) <= 9:
+            return "fin"
+        if abs(x - a) <= 9:
+            return "inicio"
+        return "mover" if a < x < b else None
+
+    def mousePressEvent(self, e):
+        self.modo = self.zona(e.position().x())
+        self.agarre = self.v(e.position().x()) - self.inicio
+
+    def poner(self, modo, v):
+        """Lleva un borde (o la partición entera) a v, dentro de lo posible y a saltos de 1 MiB."""
+        v, n = round(v / MIB) * MIB, self.fin - self.inicio
+        if modo == "fin":
+            tope = min(self.hasta, self.inicio + self.maximo)
+            self.fin = max(self.inicio + self.minimo, min(tope, v))
+        elif modo == "inicio":
+            ini = max(self.desde, self.fin - self.maximo, min(self.fin - self.minimo, v))
+            ini = -(-ini // MIB) * MIB
+            if self.fin - ini >= self.minimo:
+                self.inicio = ini
+        else:
+            ini = max(self.desde, min((self.hasta - n) // MIB * MIB, v))
+            self.inicio, self.fin = ini, ini + n
+        self.update()
+        self.cambiado.emit()
+
+    def mouseMoveEvent(self, e):
+        x = e.position().x()
+        if self.modo:
+            self.poner(self.modo, self.v(x) - (self.agarre if self.modo == "mover" else 0))
+            return
+        z = self.zona(x)
+        self.setCursor({"fin": Qt.SizeHorCursor, "inicio": Qt.SizeHorCursor,
+                        "mover": Qt.OpenHandCursor}.get(z, Qt.ArrowCursor))
+
+    def mouseReleaseEvent(self, _):
+        self.modo = None
+
+
+# ------------------------------------------------------------------ diálogos
+
+def boton(texto, primario=False):
+    b = QPushButton(texto)
+    if primario:
+        b.setObjectName("primario")
+        b.setDefault(True)
+    return b
+
+
+def etiqueta(texto, nombre=""):
+    lb = QLabel(texto)
+    if nombre:
+        lb.setObjectName(nombre)
+    return lb
+
+
+class Dialogo(QDialog):
+    def __init__(self, padre, titulo, ok):
+        super().__init__(padre)
+        self.setWindowTitle(titulo)
+        self.setMinimumWidth(560)
+        self.lay = QVBoxLayout(self)
+        self.lay.setContentsMargins(24, 20, 24, 18)
+        self.lay.setSpacing(14)
+        self.pie = QHBoxLayout()
+        self.pie.addStretch(1)
+        no, self.ok = boton("Cancelar"), boton(ok, True)
+        no.clicked.connect(self.reject)
+        self.ok.clicked.connect(self.accept)
+        self.pie.addWidget(no)
+        self.pie.addWidget(self.ok)
+
+
+class DialogoRedimension(Dialogo):
+    """Sirve para redimensionar o mover (parte existente) y para crear (parte nueva)."""
+
+    def __init__(self, padre, disco, parte, nueva=False):
+        super().__init__(padre, "Nueva partición" if nueva else "Redimensionar o mover",
+                         "Añadir a la lista")
+        self.parte, self.nueva = parte, nueva
+        desde, hasta = (parte.inicio, parte.fin) if nueva else disco.margen(parte)
+        if nueva:
+            parte.minimo = tp.SISTEMAS[parte.fs][4]
+        self.lay.addWidget(etiqueta("Nueva partición" if nueva else parte.nombre, "titulo"))
+        if nueva:
+            sub = f"En un espacio libre de {tam(parte.tamano)}"
+        else:
+            sub = tp.nombre_fs(parte.fs)
+            if parte.usado:
+                sub += f" · {tam(parte.usado)} ocupados"
+            if parte.fs not in tp.AMPLIA:
+                sub += " · se puede mover, pero no cambiar de tamaño"
+            elif parte.fs not in tp.REDUCE:
+                sub += " · se puede ampliar, pero no reducir"
+            else:
+                sub += f" · entre {tam(parte.minimo)} y {tam(hasta - desde)}"
+        self.lay.addWidget(etiqueta(sub, "dim"))
+        self.barra = BarraRedimension(parte, desde, hasta)
+        self.barra.cambiado.connect(self.de_barra)
+        self.lay.addWidget(self.barra)
+        g = QGridLayout()
+        g.setHorizontalSpacing(14)
+        self.campos = []
+        for i, t in enumerate(("Libre antes", "Tamaño", "Libre después")):
+            s = QSpinBox()
+            s.setLocale(QLocale(QLocale.Spanish))
+            s.setGroupSeparatorShown(True)
+            s.setRange(0, (hasta - desde) // MIB)
+            s.setSuffix(" MB")
+            s.setSingleStep(1024)
+            s.editingFinished.connect(lambda i=i: self.de_campo(i))
+            g.addWidget(etiqueta(t, "dim"), 0, i)
+            g.addWidget(s, 1, i)
+            g.setColumnStretch(i, 1)
+            self.campos.append(s)
+        self.lay.addLayout(g)
+        if nueva:
+            h = QGridLayout()
+            h.setHorizontalSpacing(14)
+            self.nombre = QLineEdit()
+            self.nombre.setPlaceholderText("Por ejemplo, Datos")
+            self.fs = combo_formatos()
+            self.fs.currentIndexChanged.connect(self.de_fs)
+            for i, (t, w) in enumerate((("Nombre", self.nombre), ("Sistema de archivos", self.fs))):
+                h.addWidget(etiqueta(t, "dim"), 0, i)
+                h.addWidget(w, 1, i)
+                h.setColumnStretch(i, 1)
+            self.lay.addLayout(h)
+        self.aviso = etiqueta("Mover el inicio obliga a copiar todos los datos de la partición. "
+                              "Puede tardar mucho y no se debe interrumpir.", "aviso")
+        self.aviso.setWordWrap(True)
+        self.lay.addWidget(self.aviso)
+        self.lay.addStretch(1)
+        self.lay.addLayout(self.pie)
+        self.de_barra()
+
+    def de_fs(self):
+        self.parte.fs = self.fs.currentData()
+        b = self.barra
+        b.minimo = min(b.hasta - b.desde, tp.SISTEMAS[self.parte.fs][4])
+        self.ok.setEnabled(b.hasta - b.desde >= tp.SISTEMAS[self.parte.fs][4])
+        b.poner("fin", b.fin)
+
+    def de_barra(self):
+        b = self.barra
+        for s, v in zip(self.campos, (b.inicio - b.desde, b.fin - b.inicio, b.hasta - b.fin)):
+            s.blockSignals(True)
+            s.setValue(v // MIB)
+            s.blockSignals(False)
+        self.aviso.setVisible(not self.nueva and b.inicio != self.parte.inicio)
+        self.ok.setEnabled(b.hasta - b.desde >= tp.SISTEMAS[self.parte.fs][4] if self.nueva
+                           else (b.inicio, b.fin) != (self.parte.inicio, self.parte.fin))
+
+    def de_campo(self, i):
+        b, v = self.barra, self.campos[i].value() * MIB
+        if i == 0:                         # se mueve sin cambiar de tamaño
+            b.poner("mover", b.desde + v)
+        elif i == 1:
+            b.poner("fin", b.inicio + v)
+        else:
+            b.poner("fin", b.hasta - v)
+
+
+def combo_formatos():
+    cb = QComboBox()
+    for f in FORMATOS:
+        cb.addItem(punto(f), tp.SISTEMAS[f][0], f)
+    return cb
+
+
+class DialogoFormato(Dialogo):
+    def __init__(self, padre, parte):
+        super().__init__(padre, "Formatear", "Añadir a la lista")
+        self.lay.addWidget(etiqueta(f"Formatear «{parte.nombre}»", "titulo"))
+        g = QGridLayout()
+        g.setHorizontalSpacing(14)
+        self.nombre = QLineEdit(parte.nombre)
+        self.fs = combo_formatos()
+        self.fs.setCurrentIndex(FORMATOS.index(parte.fs) if parte.fs in FORMATOS else 0)
+        for i, (t, w) in enumerate((("Nombre", self.nombre), ("Sistema de archivos", self.fs))):
+            g.addWidget(etiqueta(t, "dim"), 0, i)
+            g.addWidget(w, 1, i)
+            g.setColumnStretch(i, 1)
+        self.lay.addLayout(g)
+        av = etiqueta((f"Se borrarán los {tam(parte.usado)} que contiene" if parte.usado else "Se borrará todo lo que contiene")
+                      + " al aplicar los cambios.", "aviso")
+        av.setWordWrap(True)
+        self.lay.addWidget(av)
+        self.lay.addLayout(self.pie)
+
+
+class DialogoNombre(Dialogo):
+    def __init__(self, padre, parte):
+        super().__init__(padre, "Cambiar el nombre", "Añadir a la lista")
+        self.setMinimumWidth(420)
+        self.lay.addWidget(etiqueta("Cambiar el nombre", "titulo"))
+        self.nombre = QLineEdit("" if parte.nombre == "Sin nombre" else parte.nombre)
+        self.nombre.selectAll()
+        self.lay.addWidget(self.nombre)
+        self.lay.addLayout(self.pie)
+
+
+class DialogoAplicar(QDialog):
+    """Avance de la lista. No se puede cerrar mientras el ayudante trabaja."""
+
+    def __init__(self, padre, cambios):
+        super().__init__(padre)
+        self.setWindowTitle("Aplicando cambios")
+        self.setMinimumWidth(560)
+        self.cambios, self.paso, self.avance, self.hecho, self.error = cambios, 0, None, False, ""
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(24, 20, 24, 18)
+        lay.setSpacing(12)
+        self.tit = etiqueta("Aplicando cambios", "titulo")
+        lay.addWidget(self.tit)
+        self.sub = etiqueta("No apagues el equipo ni desconectes el disco.", "dim")
+        lay.addWidget(self.sub)
+        t = QFrame()
+        t.setObjectName("tarjeta")
+        tl = QVBoxLayout(t)
+        tl.setContentsMargins(16, 12, 16, 12)
+        tl.setSpacing(10)
+        self.filas = []
+        for texto in cambios:
+            f = QHBoxLayout()
+            m = QLabel()
+            m.setFixedSize(20, 20)
+            f.addWidget(m)
+            f.addWidget(etiqueta(texto), 1)
+            e = etiqueta("", "dim")
+            f.addWidget(e)
+            tl.addLayout(f)
+            self.filas.append((m, e))
+        lay.addWidget(t)
+        self.barra = QProgressBar()
+        self.barra.setTextVisible(False)
+        lay.addWidget(self.barra)
+        self.fallo = etiqueta("", "aviso")
+        self.fallo.setWordWrap(True)
+        self.fallo.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.fallo.hide()
+        lay.addWidget(self.fallo)
+        pie = QHBoxLayout()
+        pie.addStretch(1)
+        self.cerrar = boton("Listo", True)
+        self.cerrar.setEnabled(False)
+        self.cerrar.clicked.connect(self.accept)
+        pie.addWidget(self.cerrar)
+        lay.addLayout(pie)
+        self.pintar()
+
+    def reject(self):          # no se cierra a medias
+        if self.hecho:
+            super().reject()
+
+    def avisar(self, m):
+        self.paso, self.avance = m["paso"] + (1 if m.get("hecho") else 0), m.get("avance")
+        self.pintar()
+
+    def acabar(self, r):
+        self.hecho = True
+        self.error = "" if r and "error" not in r else r["error"] if r else "No se ha dado permiso. No se ha tocado nada."
+        if self.error:
+            self.tit.setText("No se han aplicado todos los cambios" if self.paso else "No se han aplicado los cambios")
+            self.sub.setText("Los cambios marcados como hechos sí están en el disco." if self.paso else "")
+            self.sub.setVisible(self.paso > 0)
+            self.fallo.setText(self.error)
+            self.fallo.show()
+        else:
+            self.paso = len(self.cambios)
+            self.tit.setText("Cambios aplicados")
+            self.sub.setText("Todo ha ido bien.")
+        self.setWindowTitle(self.tit.text())
+        self.cerrar.setEnabled(True)
+        self.pintar()
+
+    def pintar(self):
+        n = len(self.cambios)
+        self.barra.setValue(int((self.paso * 100 + (self.avance or 0)) / n) if self.paso < n else 100)
+        for i, (m, e) in enumerate(self.filas):
+            tipo = "hecho" if i < self.paso else "espera" if i > self.paso else "fallo" if self.error else "curso"
+            m.setPixmap(marca(tipo, self.devicePixelRatioF()))
+            e.setText({"hecho": "Hecho", "espera": "No aplicado" if self.hecho else "En espera", "fallo": "Ha fallado",
+                       "curso": f"{self.avance:.0f} %" if self.avance else "En curso"}[tipo])
+
+
+def lienzo(n, dpr):
+    px = QPixmap(int(n * dpr), int(n * dpr))
+    px.setDevicePixelRatio(dpr)
+    px.fill(Qt.transparent)
+    p = QPainter(px)
+    p.setRenderHint(QPainter.Antialiasing)
+    return px, p
+
+
+def marca(tipo, dpr=1.0):
+    px, p = lienzo(20, dpr)
+    c = colores()
+    if tipo == "fallo":
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(c["peligro"]))
+        p.drawEllipse(QRectF(2, 2, 16, 16))
+        p.setPen(QPen(QColor("#ffffff"), 2, Qt.SolidLine, Qt.RoundCap))
+        p.drawLine(QPointF(10, 6), QPointF(10, 10.5))
+        p.drawPoint(QPointF(10, 14))
+    elif tipo == "hecho":
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(c["bien"]))
+        p.drawEllipse(QRectF(2, 2, 16, 16))
+        p.setPen(QPen(QColor(c["sobre_bien"]), 2, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+        p.drawPolyline([QPointF(6.5, 10.3), QPointF(9, 12.8), QPointF(13.6, 7.6)])
+    else:
+        p.setPen(QPen(QColor(c["acento"] if tipo == "curso" else c["line"]), 2))
+        p.drawEllipse(QRectF(3, 3, 14, 14))
+        if tipo == "curso":
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(c["acento"]))
+            p.drawEllipse(QRectF(7, 7, 6, 6))
+    p.end()
+    return px
+
+
+def punto(fs):
+    px, p = lienzo(16, 2.0)
+    if fs is not None:
+        p.setPen(Qt.NoPen)
+        p.setBrush(tono(fs))
+        p.drawRoundedRect(QRectF(2, 2, 12, 12), 4, 4)
+    else:
+        p.setPen(QPen(QColor(colores()["dim"]), 1.2, Qt.DotLine))
+        p.drawRoundedRect(QRectF(2.5, 2.5, 11, 11), 4, 4)
+    p.end()
+    return QIcon(px)
+
+
+# ------------------------------------------------------------------ ventana
+
+class FilaDisco(QFrame):
+    pulsado = Signal(str)
+
+    def __init__(self, d):
+        super().__init__()
+        self.setObjectName("disco")
+        self.ruta = d.ruta
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(8, 7, 8, 7)
+        lay.setSpacing(10)
+        self.ic, self.icono = QLabel(), "drive-removable-media" if d.externo else "drive-harddisk"
+        lay.addWidget(self.ic)
+        col = QVBoxLayout()
+        col.setSpacing(0)
+        n = etiqueta(d.nombre)
+        n.setText(n.fontMetrics().elidedText(d.nombre, Qt.ElideRight, 158))
+        self.setToolTip(d.nombre)
+        col.addWidget(n)
+        col.addWidget(etiqueta(f"{tam(d.tamano)} · {d.dev}", "dim"))
+        lay.addLayout(col, 1)
+
+    def marcar(self, si):
+        self.ic.setPixmap(theme_icon(self.icono, "drive-harddisk").pixmap(32, 32))   # sigue al modo
+        self.setProperty("elegido", "true" if si else "false")
+        for w in [self] + self.findChildren(QLabel):
+            w.style().unpolish(w)
+            w.style().polish(w)
+
+    def mousePressEvent(self, _):
+        self.pulsado.emit(self.ruta)
+
+
+class Ventana(QMainWindow):
+    def __init__(self):
+        super().__init__()
+        self.setWindowTitle("Particiones")
+        self.resize(1060, 720)
+        self.setMinimumSize(900, 600)
+        self.reales, self.cola, self.sel, self.ruta = [], [], None, ""
+        self.cuenta, self.copiada, self.medidas = 0, None, {}
+        self.ocupado = False                  # hay una orden en marcha
+        self.ayudante = Ayudante(self)
+
+        c = QWidget()
+        self.setCentralWidget(c)
+        raiz = QHBoxLayout(c)
+        raiz.setContentsMargins(0, 0, 0, 0)
+        raiz.setSpacing(0)
+        lat = QFrame()
+        lat.setObjectName("lateral")
+        lat.setFixedWidth(250)
+        ll = QVBoxLayout(lat)
+        ll.setContentsMargins(14, 18, 14, 14)
+        ll.setSpacing(4)
+        t = etiqueta("Discos", "titulo")
+        t.setContentsMargins(6, 0, 0, 6)
+        ll.addWidget(t)
+        self.filas = []
+        self.lista = QVBoxLayout()
+        self.lista.setSpacing(4)
+        ll.addLayout(self.lista)
+        ll.addStretch(1)
+        raiz.addWidget(lat)
+
+        der = QVBoxLayout()
+        der.setContentsMargins(28, 20, 28, 16)
+        der.setSpacing(12)
+        cab = QVBoxLayout()
+        cab.setSpacing(2)
+        self.tit, self.sub = etiqueta("", "pagina"), etiqueta("", "dim")
+        cab.addWidget(self.tit)
+        cab.addWidget(self.sub)
+        der.addLayout(cab)
+        self.barra = BarraDisco()
+        self.barra.elegido.connect(self.elegir)
+        self.barra.abrir.connect(self.doble)
+        self.barra.menu.connect(lambda i, pos: self.menu(pos))
+        der.addWidget(self.barra)
+
+        fila = QHBoxLayout()
+        fila.setSpacing(2)
+        fila.setContentsMargins(0, 0, 0, 0)
+        self.acc = {}
+        for clave, texto, icono, fn, tecla in (
+                ("nueva", "Nueva", "list-add", self.nueva, "Ctrl+N"),
+                ("redim", "Redimensionar", "zoom-fit-width", self.redimensionar, "Ctrl+R"),
+                ("formato", "Formatear", "edit-clear", self.formatear, ""),
+                ("copiar", "Copiar", "edit-copy", self.copiar, "Ctrl+C"),
+                ("pegar", "Pegar", "edit-paste", self.pegar, "Ctrl+V"),
+                ("borrar", "Eliminar", "edit-delete", self.borrar, "Del"),
+                ("montar", "Montar", "media-eject", self.montar, ""),
+                ("nombre", "Cambiar el nombre", "edit-rename", self.renombrar, "F2"),
+                ("comprobar", "Comprobar y reparar", "document-properties", self.comprobar, ""),
+                ("vaciar", "Vaciar el disco entero", "edit-delete", self.vaciar, "")):
+            a = QAction(theme_icon(icono), texto, self)
+            a.triggered.connect(lambda _=False, fn=fn: fn())
+            if tecla:
+                a.setShortcut(QKeySequence(tecla))
+            self.addAction(a)
+            self.acc[clave] = a
+            if clave in ("montar", "nombre", "comprobar", "vaciar"):
+                continue
+            b = QToolButton()
+            b.setObjectName("accion")
+            b.setDefaultAction(a)
+            b.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+            b.setIconSize(QSize(18, 18))
+            fila.addWidget(b)
+        fila.addStretch(1)
+        mas = QToolButton()
+        mas.setObjectName("accion")
+        mas.setText("Más")
+        mas.setPopupMode(QToolButton.InstantPopup)
+        mm = QMenu(mas)
+        mm.addActions([self.acc[k] for k in ("montar", "nombre", "comprobar")])
+        mm.addSeparator()
+        mm.addAction(self.acc["vaciar"])
+        mas.setMenu(mm)
+        fila.addWidget(mas)
+        der.addLayout(fila)
+
+        tar = QFrame()
+        tar.setObjectName("tarjeta")
+        tl = QVBoxLayout(tar)
+        tl.setContentsMargins(8, 6, 8, 8)
+        self.tabla = QTreeWidget()
+        self.tabla.setRootIsDecorated(False)
+        self.tabla.setHeaderLabels(["Partición", "Sistema", "Montada en", "Ocupado", "Tamaño"])
+        self.tabla.setSelectionMode(QAbstractItemView.SingleSelection)
+        self.tabla.setIconSize(QSize(16, 16))
+        self.tabla.setAllColumnsShowFocus(True)
+        self.tabla.setFocusPolicy(Qt.StrongFocus)
+        h = self.tabla.header()
+        h.setStretchLastSection(False)
+        h.setSectionResizeMode(0, QHeaderView.Stretch)
+        for i, w in ((1, 120), (2, 130), (3, 110), (4, 110)):
+            h.setSectionResizeMode(i, QHeaderView.Fixed)
+            self.tabla.setColumnWidth(i, w)
+        for i in (3, 4):
+            self.tabla.headerItem().setTextAlignment(i, Qt.AlignRight | Qt.AlignVCenter)
+        self.tabla.itemSelectionChanged.connect(self.de_tabla)
+        self.tabla.itemDoubleClicked.connect(lambda it, _: self.doble(it.data(0, Qt.UserRole)))
+        self.tabla.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.tabla.customContextMenuRequested.connect(
+            lambda pos: self.menu(self.tabla.viewport().mapToGlobal(pos)))
+        tl.addWidget(self.tabla)
+        der.addWidget(tar, 1)
+
+        self.pend_t = etiqueta("", "seccion")
+        der.addWidget(self.pend_t)
+        self.pend = QFrame()
+        self.pend.setObjectName("tarjeta")
+        self.pend_l = QVBoxLayout(self.pend)
+        self.pend_l.setContentsMargins(14, 6, 8, 6)
+        self.pend_l.setSpacing(0)
+        der.addWidget(self.pend)
+
+        pie = QHBoxLayout()
+        self.nota = etiqueta("", "dim")
+        pie.addWidget(self.nota, 1)
+        self.b_desh, self.b_apl = boton("Deshacer"), boton("Aplicar", True)
+        self.b_desh.setShortcut(QKeySequence("Ctrl+Z"))
+        self.b_desh.clicked.connect(self.deshacer)
+        self.b_apl.clicked.connect(self.aplicar)
+        pie.addWidget(self.b_desh)
+        pie.addWidget(self.b_apl)
+        der.addLayout(pie)
+        raiz.addLayout(der, 1)
+        self.leer()
+        self.tema()
+        seguir_modo(lambda oscuro: self.tema())
+
+    def tema(self):
+        self.setStyleSheet(hoja(colores()))
+        self.refrescar()
+
+    # -------------------------------------------------------------- estado
+    def leer(self, discos=None):
+        """Carga los discos (leídos aquí sin permisos, o los que ha leído el ayudante)."""
+        try:
+            self.reales = [Disco(d) for d in (discos if discos is not None else tp.leer_discos(PRUEBAS))]
+        except (tp.Fallo, ValueError, KeyError) as e:
+            self.reales = []
+            self.aviso("No se han podido leer los discos", str(e))
+        for d in self.reales:
+            for p in d.partes:
+                m = self.medidas.get(p.ruta)
+                if m and not p.montaje:
+                    p.usado, p.minimo = m["usado"], m["minimo"]
+        while self.lista.count():
+            w = self.lista.takeAt(0).widget()
+            w.hide()
+            w.deleteLater()
+        self.filas = []
+        for ext, texto in ((False, "Internos"), (True, "Externos")):
+            suyos = [d for d in self.reales if d.externo == ext]
+            if not suyos:
+                continue
+            g = etiqueta(texto, "grupo")
+            g.setContentsMargins(8, 8, 0, 2)
+            self.lista.addWidget(g)
+            for d in suyos:
+                f = FilaDisco(d)
+                f.pulsado.connect(self.elegir_disco)
+                self.lista.addWidget(f)
+                self.filas.append(f)
+        if self.ruta not in [d.ruta for d in self.reales]:
+            self.ruta, self.sel = (self.reales[0].ruta if self.reales else ""), None
+
+    def event(self, e):
+        # al volver a la ventana se releen los discos (un USB nuevo, algo montado…), salvo con cambios a medias
+        if e.type() == QEvent.WindowActivate and self.reales and not self.cola and not self.ocupado \
+                and QApplication.activeModalWidget() is None:
+            self.leer()
+            self.refrescar()
+        return super().event(e)
+
+    def closeEvent(self, e):
+        if self.ocupado:
+            e.ignore()
+            return
+        if self.cola:
+            m = QMessageBox(QMessageBox.Question, "Cambios sin aplicar",
+                            "Hay cambios pendientes que no se han aplicado. ¿Cerrar y descartarlos?",
+                            QMessageBox.NoButton, self)
+            si = m.addButton("Descartar", QMessageBox.DestructiveRole)
+            m.setDefaultButton(m.addButton("Cancelar", QMessageBox.RejectRole))
+            m.exec()
+            if m.clickedButton() is not si:
+                e.ignore()
+                return
+        if self.ayudante.state() != QProcess.NotRunning:
+            self.ayudante.closeWriteChannel()       # sin más órdenes, el ayudante termina solo
+            self.ayudante.waitForFinished(3000)
+        e.accept()
+
+    def aviso(self, titulo, texto):
+        QMessageBox(QMessageBox.Warning, titulo, texto, QMessageBox.Ok, self).exec()
+
+    def disco(self, ruta=None):
+        """El disco tal como quedará: el real más los cambios pendientes."""
+        ruta = ruta or self.ruta
+        d = next((x for x in self.reales if x.ruta == ruta), None)
+        if d:
+            d = copy.deepcopy(d)
+            for ch in self.cola:
+                if ch.ruta == ruta:
+                    ch.fn(d)
+        return d
+
+    def actual(self):
+        d = self.disco()
+        return next((t for t in d.trozos() if t.id == self.sel), None) if d else None
+
+    def anadir(self, *a, **k):
+        self.cola.append(Cambio(self.ruta, *a, **k))
+        self.refrescar()
+
+    def refrescar(self):
+        d = self.disco()
+        # sin señales: al vaciar la tabla, Qt va cambiando de fila y elegiría otra partición
+        self.tabla.blockSignals(True)
+        self.tabla.clear()
+        self.tabla.blockSignals(False)
+        if not d:
+            self.tit.setText("No hay discos")
+            self.sub.setText("")
+            self.barra.poner(None, None)
+            self.pintar_cola()
+            self.acciones()
+            return
+        tr = d.trozos()
+        if self.sel not in [t.id for t in tr]:
+            self.sel = max(tr, key=lambda t: t.tamano).id
+        for f in self.filas:
+            f.marcar(f.ruta == self.ruta)
+        self.tit.setText(d.nombre)
+        libre = sum(t.tamano for t in tr if t.fs is None)
+        self.sub.setText(d.motivo if d.motivo else f"{d.tipo} · {tam(d.tamano)}"
+                         + (f" · {tam(libre)} sin asignar" if libre >= 16 * MIB else ""))
+        self.barra.poner(d, self.sel)
+        self.tabla.blockSignals(True)
+        dim = QColor(colores()["dim"])
+        for t in tr:
+            libre = t.fs is None
+            it = QTreeWidgetItem([
+                t.nombre if libre else f"{t.nombre}   {'nueva' if t.nueva else t.ruta.removeprefix('/dev/')}",
+                "—" if libre else tp.nombre_fs(t.fs) if not t.extendida else "—",
+                "Intercambio" if t.montaje == "[SWAP]" else t.montaje or "—",
+                tam(t.usado) if t.usado else "—", tam(t.tamano)])
+            it.setIcon(0, punto(t.fs))
+            it.setData(0, Qt.UserRole, t.id)
+            it.setToolTip(2, t.montaje)
+            for i in (3, 4):
+                it.setTextAlignment(i, Qt.AlignRight | Qt.AlignVCenter)
+            if libre:
+                it.setForeground(0, dim)
+            self.tabla.addTopLevelItem(it)
+            if t.id == self.sel:
+                self.tabla.setCurrentItem(it)
+        self.tabla.blockSignals(False)
+        self.pintar_cola()
+        self.acciones()
+
+    def pintar_cola(self):
+        while self.pend_l.count():
+            w = self.pend_l.takeAt(0).widget()
+            w.hide()
+            w.deleteLater()
+        n = len(self.cola)
+        self.pend.setVisible(n > 0)
+        self.pend_t.setVisible(n > 0)
+        self.pend_t.setText(f"Cambios pendientes ({n})")
+        if n > 4:
+            self.pend_l.addWidget(etiqueta(f"Y {n - 3} anteriores", "dim"))
+        for ch in self.cola if n <= 4 else self.cola[-3:]:
+            w = QWidget()
+            h = QHBoxLayout(w)
+            h.setContentsMargins(0, 5, 0, 5)
+            h.setSpacing(10)
+            ic = QLabel()
+            ic.setPixmap(theme_icon(ch.icono).pixmap(18, 18))
+            h.addWidget(ic)
+            h.addWidget(etiqueta(ch.texto))
+            h.addWidget(etiqueta(ch.detalle, "dim"), 1)
+            self.pend_l.addWidget(w)
+        self.b_desh.setEnabled(n > 0)
+        self.b_apl.setEnabled(n > 0)
+        self.b_apl.setText("Aplicar" if n == 0 else "Aplicar 1 cambio" if n == 1 else f"Aplicar {n} cambios")
+        self.nota.setText("Nada cambia en el disco hasta que pulses Aplicar." if n
+                          else "Elige una partición para empezar.")
+
+    def origen(self):
+        """La partición copiada, tal como está ahora en la lista de cambios."""
+        if not self.copiada:
+            return None
+        d = self.disco(self.copiada[0])
+        return d.parte(self.copiada[1]) if d else None
+
+    def acciones(self):
+        d, t = self.disco(), self.actual()
+        edita = d is not None and not d.motivo
+        libre = edita and t is not None and t.fs is None
+        es = t is not None and t.fs is not None and not t.extendida
+        suelta = es and not t.montaje and not d.d["solo_lectura"]
+        conocida = suelta and t.fs in tp.SISTEMAS
+        llena = d is not None and d.tabla == "dos" and len(d.partes) >= 4
+        o = self.origen()
+        permitido = {
+            "nueva": libre and not llena,
+            "pegar": libre and not llena and o is not None and o.tamano <= t.tamano,
+            "redim": edita and conocida, "formato": suelta, "copiar": conocida, "borrar": edita and suelta,
+            "nombre": conocida, "comprobar": conocida and t.fs != "swap",
+            "montar": es and not t.nueva and not self.cola and bool(t.fs) and t.fs != "swap"
+            and not set(t.montaje.split(", ")) & DEL_SISTEMA,
+            "vaciar": d is not None and not d.d["solo_lectura"] and not d.d["usos"]
+            and not any(p.montaje for p in d.partes)}
+        for k, v in permitido.items():
+            self.acc[k].setEnabled(bool(v))
+        self.acc["montar"].setText("Desmontar" if t is not None and t.montaje else "Montar")
+        for k in ("redim", "formato", "copiar", "borrar"):
+            self.acc[k].setToolTip(
+                self.acc[k].text() if self.acc[k].isEnabled() or not es else
+                "La está usando el sistema" if set(t.montaje.split(", ")) & DEL_SISTEMA else
+                "Está en uso: desmóntala antes" if t.montaje else self.acc[k].text())
+
+    # -------------------------------------------------------------- selección
+    def elegir_disco(self, ruta):
+        self.ruta, self.sel = ruta, None
+        self.refrescar()
+
+    def elegir(self, ident):
+        self.sel = ident
+        self.refrescar()
+
+    def de_tabla(self):
+        it = self.tabla.currentItem()
+        if it and it.data(0, Qt.UserRole) != self.sel:
+            self.sel = it.data(0, Qt.UserRole)
+            self.barra.poner(self.disco(), self.sel)
+            self.acciones()
+
+    def doble(self, ident):
+        self.elegir(ident)
+        if self.acc["nueva"].isEnabled():
+            self.nueva()
+        elif self.acc["redim"].isEnabled():
+            self.redimensionar()
+
+    def menu(self, pos):
+        m = QMenu(self)
+        m.addActions([a for k, a in self.acc.items() if a.isEnabled() and k != "vaciar"])
+        if not m.isEmpty():
+            m.exec(pos)
+
+    # -------------------------------------------------------------- operaciones
+    def pedir(self, orden, fin, avisos=None):
+        self.ocupado = True
+        self.setCursor(Qt.BusyCursor)
+
+        def acabar(r):
+            self.ocupado = False
+            self.unsetCursor()
+            fin(r)
+        self.ayudante.pedir(orden, acabar, avisos)
+
+    def redimensionar(self):
+        p = self.actual()
+        if p.minimo is not None or p.fs not in tp.SISTEMAS:
+            self.dialogo_redimension()
+            return
+        if self.ocupado:
+            return
+        self.nota.setText("Midiendo la partición…")
+        ruta = self.ruta
+
+        def medida(r):
+            self.pintar_cola()
+            if not r:
+                return
+            if "error" in r:
+                self.aviso("No se puede medir la partición", r["error"])
+                return
+            self.medidas[p.ruta] = r
+            for q in (q for d in self.reales for q in d.partes):
+                if q.ruta == p.ruta:
+                    q.usado, q.minimo = r["usado"], r["minimo"]
+            self.ruta, self.sel = ruta, p.id      # la que se pidió, aunque mientras se haya elegido otra
+            self.refrescar()
+            self.dialogo_redimension()
+        self.pedir({"orden": "medir", "disco": self.ruta, "parte": p.id}, medida)
+
+    def dialogo_redimension(self):
+        p = self.actual()
+        dlg = DialogoRedimension(self, self.disco(), p)
+        if dlg.exec():
+            self.colocar(p, dlg.barra.inicio, dlg.barra.fin)
+
+    def colocar(self, p, ini, fin):
+        def fn(d):
+            q = d.parte(p.id)
+            q.inicio, q.tamano = ini, fin - ini
+        n = fin - ini
+        verbo = "Mover" if n == p.tamano else "Ampliar" if n > p.tamano else "Reducir"
+        det = "" if verbo == "Mover" else f"de {tam(p.tamano)} a {tam(n)}"
+        if ini != p.inicio and verbo != "Mover":
+            verbo += " y mover"
+        self.anadir("zoom-fit-width", f"{verbo} «{p.nombre}»", det,
+                    {"op": "colocar", "parte": p.id, "inicio": ini, "tamano": n}, fn)
+
+    def poner_nueva(self, icono, texto, op, nombre, fs, ini, n, usado, minimo):
+        self.cuenta += 1
+        ident = f"nueva-{self.cuenta}"
+        self.sel = ident
+        self.anadir(icono, f"{texto} «{nombre}»", f"{tp.nombre_fs(fs)}, {tam(n)}",
+                    dict(op, ref=ident, inicio=ini, tamano=n),
+                    lambda d: d.partes.append(Parte(ident, nombre, fs, ini, n, usado, nueva=True, minimo=minimo)))
+
+    def etiqueta_valida(self, fs, nombre):
+        try:
+            tp.Motor._etiqueta(fs, nombre)
+            return True
+        except tp.Fallo as e:
+            self.aviso("Nombre no válido", str(e))
+            return False
+
+    def nueva(self):
+        t = self.actual()
+        dlg = DialogoRedimension(self, self.disco(), Parte("", "", "ext4", t.inicio, t.tamano), nueva=True)
+        while dlg.exec():
+            b, fs, nombre = dlg.barra, dlg.fs.currentData(), dlg.nombre.text().strip()
+            if self.etiqueta_valida(fs, nombre):
+                self.poner_nueva("list-add", "Crear", {"op": "crear", "fs": fs, "nombre": nombre},
+                                 nombre or "Sin nombre", fs, b.inicio, b.fin - b.inicio, 0, tp.SISTEMAS[fs][4])
+                return
+
+    def formatear(self):
+        p = self.actual()
+        dlg = DialogoFormato(self, p)
+        while dlg.exec():
+            fs, nombre = dlg.fs.currentData(), dlg.nombre.text().strip()
+            nombre = "" if nombre == "Sin nombre" else nombre
+            if not self.etiqueta_valida(fs, nombre):
+                continue
+            if p.tamano < tp.SISTEMAS[fs][4]:
+                self.aviso("Partición demasiado pequeña",
+                           f"{tp.nombre_fs(fs)} necesita al menos {tam(tp.SISTEMAS[fs][4])}.")
+                continue
+
+            def fn(d):
+                q = d.parte(p.id)
+                q.fs, q.nombre, q.usado, q.minimo = fs, nombre or "Sin nombre", 0, tp.SISTEMAS[fs][4]
+            self.anadir("edit-clear", f"Formatear «{p.nombre}»", f"como {tp.nombre_fs(fs)}",
+                        {"op": "formatear", "parte": p.id, "fs": fs, "nombre": nombre}, fn, destructivo=not p.nueva)
+            return
+
+    def copiar(self):
+        self.copiada = (self.ruta, self.sel)
+        self.acciones()
+
+    def pegar(self):
+        t, o = self.actual(), self.origen()
+        n = -(-o.tamano // MIB) * MIB
+        self.poner_nueva("edit-paste", "Copiar", {"op": "copiar", "origen_disco": self.copiada[0], "origen": o.id},
+                         o.nombre, o.fs, t.inicio, n, o.usado, o.minimo if o.minimo is not None else o.tamano)
+
+    def borrar(self):
+        p = self.actual()
+        if p.nueva and self.cola[-1].op.get("ref") == p.id:      # recién añadida: basta con deshacer
+            self.deshacer()
+            return
+        self.anadir("edit-delete", f"Eliminar «{p.nombre}»", f"{tp.nombre_fs(p.fs)}, {tam(p.tamano)}",
+                    {"op": "borrar", "parte": p.id}, lambda d: d.partes.remove(d.parte(p.id)),
+                    destructivo=not p.nueva)
+
+    def renombrar(self):
+        p = self.actual()
+        dlg = DialogoNombre(self, p)
+        while dlg.exec():
+            nombre = dlg.nombre.text().strip()
+            if self.etiqueta_valida(p.fs, nombre):
+                self.anadir("edit-rename", f"Cambiar el nombre de «{p.nombre}»", f"a «{nombre}»" if nombre else "",
+                            {"op": "etiqueta", "parte": p.id, "nombre": nombre},
+                            lambda d: setattr(d.parte(p.id), "nombre", nombre or "Sin nombre"))
+                return
+
+    def comprobar(self):
+        p = self.actual()
+        self.anadir("document-properties", f"Comprobar y reparar «{p.nombre}»", "",
+                    {"op": "comprobar", "parte": p.id}, lambda d: None)
+
+    def vaciar(self):
+        d = self.disco()
+
+        def fn(x):
+            x.partes, x.tabla, x.motivo = [], "gpt", ""
+        self.anadir("edit-delete", f"Vaciar «{d.nombre}»", "borra todas sus particiones", {"op": "tabla"}, fn,
+                    destructivo=True)
+
+    def montar(self):
+        p = self.actual()
+        r = subprocess.run(["udisksctl", "unmount" if p.montaje else "mount", "-b", p.ruta],
+                           capture_output=True, text=True, errors="replace")
+        if r.returncode:
+            ocupada = "busy" in r.stderr.lower()
+            self.aviso("No se puede desmontar" if p.montaje else "No se puede montar",
+                       "Hay algún programa usándola. Ciérralo y vuelve a probar." if ocupada else r.stderr.strip())
+        self.leer()
+        self.refrescar()
+
+    def deshacer(self):
+        if self.cola:
+            self.cola.pop()
+            self.refrescar()
+
+    # -------------------------------------------------------------- aplicar
+    def aplicar(self):
+        n = len(self.cola)
+        m = QMessageBox(self)
+        m.setWindowTitle("Aplicar cambios")
+        m.setText(f"¿Aplicar {'el cambio' if n == 1 else f'los {n} cambios'}?")
+        borra = [c.texto for c in self.cola if c.destructivo]
+        m.setInformativeText(("Se perderán datos: " + ", ".join(borra) + ".\n" if borra else "")
+                             + "Ten una copia de lo importante antes de seguir.")
+        si = m.addButton("Aplicar", QMessageBox.AcceptRole)
+        m.setDefaultButton(m.addButton("Cancelar", QMessageBox.RejectRole))
+        m.exec()
+        if m.clickedButton() is si:
+            rutas = {o[k] for o in (c.op for c in self.cola) for k in ("disco", "origen_disco") if k in o}
+            self.trabajar({"orden": "aplicar", "ops": [c.op for c in self.cola],
+                           "huellas": {d.ruta: d.d["huella"] for d in self.reales if d.ruta in rutas}},
+                          [c.texto for c in self.cola])
+
+    def reanudar(self):
+        """Al abrir: si un movimiento se cortó a medias, hay que terminarlo antes de nada."""
+        j = tp.movimiento_pendiente()
+        if not j:
+            return
+        m = QMessageBox(QMessageBox.Warning, "Movimiento sin terminar",
+                        "Se cortó el movimiento de una partición y sus datos están a medias.",
+                        QMessageBox.NoButton, self)
+        m.setInformativeText("No la montes ni la uses hasta terminarlo. Se puede seguir por donde iba.")
+        si = m.addButton("Terminar ahora", QMessageBox.AcceptRole)
+        m.addButton("Más tarde", QMessageBox.RejectRole)
+        m.setDefaultButton(si)
+        m.exec()
+        if m.clickedButton() is si:
+            self.trabajar({"orden": "reanudar"}, ["Terminar de mover la partición"])
+
+    def trabajar(self, orden, textos):
+        dlg = DialogoAplicar(self, textos)
+        discos = []
+
+        def fin(r):
+            discos.append((r or {}).get("discos"))
+            dlg.acabar(r)
+        self.pedir(orden, fin, dlg.avisar)
+        dlg.exec()
+        if dlg.paso or not dlg.error or (discos and discos[0]):     # si no se llegó a tocar nada, la lista se conserva
+            self.cola, self.copiada, self.medidas = [], None, {}
+            self.leer(discos[0] if discos else None)
+        self.refrescar()
+
+
+def main():
+    app = QApplication(sys.argv)
+    init_app(app, "titan-partitions", "titan-partitions")
+    if not instancia_unica("titan-partitions"):
+        return 0
+    v = Ventana()
+    v.show()
+    v.reanudar()
+    return app.exec()
+
+
+if __name__ == "__main__":
+    sys.exit(main())
