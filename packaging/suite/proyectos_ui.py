@@ -6,8 +6,8 @@ import proyectos as P
 import termia as T
 from pestanas_suite import Ficha
 from PySide6.QtCore import QObject, QPoint, QSize, Qt, QTimer, Signal
-from PySide6.QtWidgets import (QAbstractItemView, QDialog, QFileDialog, QFrame, QHBoxLayout, QInputDialog, QLabel,
-                               QListWidget, QListWidgetItem, QMenu, QMessageBox, QPlainTextEdit, QProgressBar,
+from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QDialog, QFileDialog, QFrame, QHBoxLayout, QInputDialog,
+                               QLabel, QListWidget, QListWidgetItem, QMenu, QMessageBox, QPlainTextEdit, QProgressBar,
                                QPushButton, QScrollArea, QSizePolicy, QVBoxLayout, QWidget)
 
 
@@ -16,10 +16,10 @@ def fmt_tokens(n: int) -> str:
 
 
 class Fila(QWidget):
-    """Una línea de una lista: título, detalle y un botón a la derecha."""
+    """Una línea de una lista: título, detalle y uno o más botones a la derecha."""
     clic = Signal()
 
-    def __init__(self, titulo: str, detalle: str, boton: str, ayuda: str, al_boton) -> None:
+    def __init__(self, titulo: str, detalle: str, boton: str, ayuda: str, al_boton, *mas) -> None:
         super().__init__()
         self.titulo = titulo
         h = QHBoxLayout(self)
@@ -34,12 +34,13 @@ class Fila(QWidget):
             d.setObjectName("estado")
             d.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
             h.addWidget(d)
-        b = QPushButton(boton)
-        b.setObjectName("icono")
-        b.setFixedSize(28, 26)
-        b.setToolTip(ayuda)
-        b.clicked.connect(lambda: al_boton(b))
-        h.addWidget(b)
+        for texto, pista, accion in ((boton, ayuda, al_boton), *mas):
+            b = QPushButton(texto)
+            b.setObjectName("icono")
+            b.setFixedSize(28, 26)
+            b.setToolTip(pista)
+            b.clicked.connect(lambda _=False, b=b, accion=accion: accion(b))
+            h.addWidget(b)
 
     def resizeEvent(self, e) -> None:  # noqa: N802
         super().resizeEvent(e)
@@ -110,8 +111,9 @@ class ProyectosPanel(QWidget):
         self.b_mas = QPushButton("⋯")
         self.b_mas.setObjectName("icono")
         self.b_mas.setFixedSize(30, 28)
-        self.b_mas.setToolTip("Cambiar el nombre o borrar el proyecto")
-        self.b_mas.clicked.connect(self._menu)
+        self.b_mas.setToolTip("Cambiar el nombre o eliminar el proyecto")
+        self.b_mas.clicked.connect(lambda: self.app.menu_de_proyecto(
+            self.pid, self.b_mas.mapToGlobal(QPoint(0, self.b_mas.height())), dentro=True))
         cab.addWidget(self.b_mas)
         b = QPushButton("Nueva conversación")
         b.setObjectName("primario")
@@ -275,38 +277,12 @@ class ProyectosPanel(QWidget):
         if d:
             self._pintar_uso(d)
 
-    def _menu(self) -> None:
-        m = QMenu(self)
-        m.addAction("Cambiar el nombre…").triggered.connect(lambda: self._renombrar())
-        m.addSeparator()
-        m.addAction("Borrar proyecto…").triggered.connect(lambda: self._borrar())
-        m.exec(self.b_mas.mapToGlobal(QPoint(0, self.b_mas.height())))
-
-    def _renombrar(self) -> None:
-        d = P.cargar(self.pid)
-        nombre, ok = QInputDialog.getText(self, "Cambiar nombre", "Nombre del proyecto:", text=d["nombre"] if d else "")
-        if d and ok and nombre.strip():
-            P.cambiar(self.pid, nombre=nombre.strip()[:80])
-            self.elegir(self.pid)
-            self.app.nombrar_proyecto(self.pid)
-
-    def _borrar(self) -> None:
-        d = P.cargar(self.pid)
-        if not d:
-            return
-        r = QMessageBox.question(
-            self, "Borrar proyecto", f"¿Borrar «{d['nombre']}»?\n\nSe borran sus instrucciones y su memoria, y no se "
-            "pueden recuperar. Las conversaciones se quedan en el Historial y tus archivos originales no se tocan.",
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No)
-        if r != QMessageBox.StandardButton.Yes:
-            return
-        self._pendiente = False
-        self.guardar_luego.stop()
-        pid, self.pid = self.pid, ""
-        self.app.soltar_proyecto(pid)
-        P.borrar(pid)
-        self.app.cerrar_proyecto(pid)
-        self.app.refresh_conversations()
+    def soltar(self, pid: str) -> None:
+        """Se va a eliminar: lo que quede por guardar ya no hace falta."""
+        if pid == self.pid:
+            self._pendiente = False
+            self.guardar_luego.stop()
+            self.pid = ""
 
     # ---------- archivos
     def _elegir_archivos(self) -> None:
@@ -337,9 +313,11 @@ class ProyectosPanel(QWidget):
 
     def _archivos_anadidos(self, pid: str, errores: list) -> None:
         self.b_archivos.setEnabled(True)
+        if pid != self.pid:
+            return
         self.decir("\n".join(errores))
         d = P.cargar(self.pid)
-        if d and pid == self.pid:
+        if d:
             self._pintar_archivos(d)
 
     def _quitar(self, aid: str) -> None:
@@ -442,6 +420,7 @@ class ConProyectos:
             p.pid = pid
             p.clic.connect(lambda: self.abrir_proyecto(pid))
             p.cerrar.connect(lambda: self.cerrar_proyecto(pid))
+            p.menu.connect(lambda donde: self.menu_de_proyecto(pid, donde))
             self.pestanas_proy.append(p)
         self.proyecto_abierto = pid
         self._ir_a_fija("proyectos")
@@ -472,6 +451,78 @@ class ConProyectos:
         if delante:     # como en Chrome, se pasa a la de al lado
             f = self.barra_tabs.fichas[i]
             (f if f.tipo != "fija" else self.barra_tabs.fichas[i - 1]).clic.emit()
+
+    # ---------- cambiar el nombre y eliminar: desde Inicio, desde su pestaña o dentro del proyecto
+    def menu_de_proyecto(self, pid: str, donde: QPoint, dentro: bool = False) -> None:
+        m = QMenu(self)
+        if not dentro:
+            m.addAction("Abrir").triggered.connect(lambda: self.abrir_proyecto(pid))
+            m.addAction("Nueva conversación").triggered.connect(lambda: self.nueva_en_proyecto(pid))
+        m.addAction("Cambiar el nombre…").triggered.connect(lambda: self.renombrar_proyecto(pid))
+        m.addSeparator()
+        m.addAction("Eliminar proyecto…").triggered.connect(lambda: self.eliminar_proyecto(pid))
+        m.exec(donde)
+
+    def renombrar_proyecto(self, pid: str) -> None:
+        d = P.cargar(pid)
+        if not d:
+            return
+        nombre, ok = QInputDialog.getText(self, "Cambiar nombre", "Nombre del proyecto:", text=d["nombre"])
+        if ok and nombre.strip():
+            P.cambiar(pid, nombre=nombre.strip()[:80])
+            if self.proyectos.pid == pid:
+                self.proyectos.elegir(pid)
+            self.nombrar_proyecto(pid)
+            self.refresh_conversations()
+
+    def eliminar_proyecto(self, pid: str) -> None:
+        d = P.cargar(pid)
+        if not d:
+            return
+        chats = [c["id"] for c in P.conversaciones(pid)]
+        n = len(chats)
+        texto = ("Se eliminan sus instrucciones, su memoria y su lista de archivos. No se pueden recuperar.\n\n"
+                 "Tus archivos no se tocan: siguen en sus carpetas.")
+        if n:
+            texto += ("\n\nSu conversación se queda en el Historial, si no marcas la casilla." if n == 1 else
+                      f"\n\nSus {n} conversaciones se quedan en el Historial, si no marcas la casilla.")
+        q = QMessageBox(QMessageBox.Icon.Question, "Eliminar proyecto", f"¿Eliminar «{d['nombre']}»?", parent=self)
+        q.setTextFormat(Qt.TextFormat.PlainText)
+        q.setInformativeText(texto)
+        casilla = QCheckBox("Enviar también su conversación a la Papelera" if n == 1 else
+                            f"Enviar también sus {n} conversaciones a la Papelera")
+        if n:
+            q.setCheckBox(casilla)
+        eliminar = q.addButton("Eliminar", QMessageBox.ButtonRole.DestructiveRole)
+        cancelar = q.addButton("Cancelar", QMessageBox.ButtonRole.RejectRole)
+        for b, nombre in ((eliminar, "peligro"), (cancelar, "secundario")):
+            b.setObjectName(nombre)
+            b.style().unpolish(b)       # ya tenía el estilo de un botón corriente
+            b.style().polish(b)
+        q.setDefaultButton(cancelar)
+        q.setEscapeButton(cancelar)
+        q.exec()
+        if q.clickedButton() is not eliminar:
+            return
+        try:
+            P.borrar(pid)
+        except OSError as e:
+            QMessageBox.warning(self, "Eliminar proyecto", f"No se ha podido eliminar del todo: {e}")
+            if P.cargar(pid):       # sigue entero; si no, ya no sirve y se cierra
+                return
+        self.proyectos.soltar(pid)
+        self.soltar_proyecto(pid)
+        self.cerrar_proyecto(pid)
+        if n and casilla.isChecked():
+            for cid in chats:
+                self.delete_conversation(cid)
+            quedan = sum(T.load_conversation(cid) is not None for cid in chats)
+            if quedan:
+                QMessageBox.information(self, "Eliminar proyecto", "El proyecto se ha eliminado, pero "
+                                        + ("una conversación sigue" if quedan == 1 else f"{quedan} conversaciones siguen")
+                                        + " en el Historial: la IA está trabajando ahí o no se ha podido mover.")
+        self.refresh_conversations()
+        self.set_status(f"Proyecto «{d['nombre']}» eliminado.")
 
     def menu_proyecto(self, m: QMenu, actual: str, poner) -> None:
         """Añade al menú el submenú «Proyecto», con el que tiene la conversación marcado."""
