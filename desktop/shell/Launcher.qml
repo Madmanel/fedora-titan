@@ -396,17 +396,19 @@ Sheet {
             spacing: 6
             clip: true
             boundsBehavior: Flickable.StopAtBounds
-            model: ToplevelManager.toplevels
+            model: ScriptModel { values: Apps.windows }
             delegate: Rectangle {
                 id: winChip
                 required property var modelData
                 readonly property var entry: DesktopEntries.heuristicLookup(modelData.appId)
+                readonly property var family: Apps.family(modelData)
+                readonly property bool active: family.some(t => t.activated)
                 width: Math.min(190, winLabel.implicitWidth + 48)
                 height: openList.height
                 radius: 10
-                color: modelData.activated ? Theme.selected : (winMouse.containsMouse ? Theme.hover : "transparent")
+                color: active ? Theme.selected : (winMouse.containsMouse ? Theme.hover : "transparent")
                 border.width: 1
-                border.color: modelData.activated ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.6) : Theme.line
+                border.color: active ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.6) : Theme.line
                 opacity: modelData.minimized ? 0.55 : 1
                 Behavior on color { ColorAnimation { duration: 110 } }
                 MouseArea {
@@ -416,10 +418,10 @@ Sheet {
                     acceptedButtons: Qt.LeftButton | Qt.MiddleButton
                     onClicked: e => {
                         if (e.button === Qt.MiddleButton) {
-                            winChip.modelData.close()
+                            winChip.family[winChip.family.length - 1].close()
                         } else {
-                            if (winChip.modelData.activated) winChip.modelData.minimized = true
-                            else { winChip.modelData.minimized = false; winChip.modelData.activate() }
+                            if (winChip.active) Apps.minimize(winChip.modelData)
+                            else Apps.show(winChip.modelData)
                             root.open = false
                         }
                     }
