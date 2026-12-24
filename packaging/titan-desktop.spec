@@ -40,6 +40,10 @@ Requires:       python3-dbus
 Requires:       python3-gobject
 Requires:       dnf5daemon-server
 Requires:       flatpak
+# dbus-update-activation-environment: sin ella no arrancan los portales
+Requires:       dbus-tools
+# Catálogo de aplicaciones de Fedora para la Tienda
+Requires:       appstream-data
 Requires:       udisks2
 
 %description
