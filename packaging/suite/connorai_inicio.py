@@ -1,0 +1,77 @@
+"""Pestaña Inicio de ConnorAi, la primera y siempre a la vista. Al abrir la app se empieza en ella.
+
+Copia inicio_ui.py a nucleo/. Lo aplica 16_connorai.py, después de connorai_limites.py."""
+import os
+import re
+import shutil
+
+AQUI = os.path.dirname(os.path.abspath(__file__))
+
+CAMBIOS = [
+    ("from proyectos_ui import ConProyectos, ProyectosPanel  # noqa: E402\n",
+     "from proyectos_ui import ConProyectos, ProyectosPanel  # noqa: E402\nfrom inicio_ui import InicioPanel  # noqa: E402\n"),
+    ('''        if not self.providers and not self.prov_error:
+            QTimer.singleShot(500, self.open_providers)
+        elif self.providers:
+            QTimer.singleShot(0, self._abrir_primera)
+''', '''        self._mostrar_inicio()
+'''),
+    ('''        for tipo, texto in (("proyectos", "Proyectos"),''',
+     '''        for tipo, texto in (("inicio", "Inicio"), ("proyectos", "Proyectos"),'''),
+    ('''        self.pestana_proy = fijas["proyectos"]
+''', '''        self.pestana_proy = fijas["proyectos"]
+        self.pestana_inicio = fijas["inicio"]
+'''),
+    ('''        """Sin conversaciones abiertas: página de inicio y ninguna pestaña seleccionada."""
+        self.pila_principal.setCurrentIndex(0)
+''', '''        """Pestaña Inicio: al abrir la app, al pulsarla y al cerrar la última conversación."""
+        if self.pila_principal.currentIndex() == 1 and self.pestana_chat_actual is not None:
+            self._guardar_estado_pestana()
+        self.inicio.recargar()
+        self.pila_principal.setCurrentIndex(0)
+        self.pestana_inicio.set_activa(True)
+'''),
+    ('''        self.pila_principal.setCurrentIndex(1)
+        self._atajos_terminal(False)
+''', '''        self.pila_principal.setCurrentIndex(1)
+        self.pestana_inicio.set_activa(False)
+        self._atajos_terminal(False)
+'''),
+    ('''    def _ir_a_fija(self, tipo: str) -> None:
+''', '''    def _ir_a_fija(self, tipo: str) -> None:
+        if tipo == "inicio":
+            self._mostrar_inicio()
+            return
+        self.pestana_inicio.set_activa(False)
+'''),
+    ('''        hist = getattr(self, "historial", None)
+        if hist is not None:
+            hist.marcar_sucio(conv=True)
+            if self''', '''        if self.pila_principal.currentIndex() == 0:
+            QTimer.singleShot(0, self.inicio.recargar)
+        hist = getattr(self, "historial", None)
+        if hist is not None:
+            hist.marcar_sucio(conv=True)
+            if self'''),
+]
+
+
+def aplicar(copia: str) -> None:
+    shutil.copy2(os.path.join(AQUI, "inicio_ui.py"), os.path.join(copia, "nucleo"))
+    p = os.path.join(copia, "connorai.py")
+    with open(p, encoding="utf-8") as f:
+        s = f.read()
+    for a, b in CAMBIOS:
+        if s.count(a) != 1:
+            raise SystemExit(f"connorai.py: {a[:80]!r} aparece {s.count(a)} veces y se esperaba 1; revisar")
+        s = s.replace(a, b)
+    for viejo, nuevo in (
+            (r"        pagina_inicio = QWidget\(\)\n.*?        self\.pila_principal\.addWidget\(pagina_inicio\)\n",
+             "        self.inicio = InicioPanel(self, Entrada, DialogoCuenta)\n"
+             "        self.pila_principal.addWidget(self.inicio)\n"),
+            (r"    def _abrir_primera\(self\) -> None:.*?(?=    def _mostrar_inicio)", "")):
+        s, n = re.subn(viejo, lambda _m, nuevo=nuevo: nuevo, s, flags=re.S)
+        if n != 1:
+            raise SystemExit(f"connorai.py: {viejo[:60]!r} aparece {n} veces; revisar")
+    with open(p, "w", encoding="utf-8") as f:
+        f.write(s)
