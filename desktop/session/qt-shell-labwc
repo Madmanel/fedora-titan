@@ -6,6 +6,7 @@
 #   qt-shell-labwc msg ORDEN    lanzador | ajustes | sesion | calendario | brillo N
 #   qt-shell-labwc captura [zona]
 #   qt-shell-labwc bloquear
+#   qt-shell-labwc emergencia   menú de Ctrl+Alt+Supr
 #   qt-shell-labwc modo claro|oscuro|alternar
 BASE="$HOME/.local/share/qt-desktop/labwc"
 SHELL_DIR="$BASE/shell"
@@ -46,6 +47,27 @@ _bloqueo)
         n=$((n + 1)); sleep 0.5
     done
     exec swaylock -c 5b6b8c --indicator-idle-visible ;;
+emergencia)
+    # Menú de Ctrl+Alt+Supr. Lo lanza Wayfire directamente, no el shell: se abre aunque este
+    # se haya colgado, y no queda nada en memoria al cerrarlo. Otra pulsación lo cierra.
+    d="${XDG_RUNTIME_DIR:?}"
+    exec 8>"$d/titan-bloqueada.lock"
+    flock -n 8 || exit 0          # pantalla bloqueada
+    exec 8>&-
+    exec 9>"$d/titan-emergencia.lock"
+    if ! flock -n 9; then
+        kill "$(cat "$d/titan-emergencia.pid" 2>/dev/null)" 2>/dev/null
+        exit 0
+    fi
+    quickshell --no-color -p "$SHELL_DIR/emergencia.qml" 9>&- >/dev/null 2>&1 &
+    pid=$!
+    echo "$pid" >"$d/titan-emergencia.pid"
+    wait "$pid"; r=$?
+    rm -f "$d/titan-emergencia.pid"
+    exec 9>&-
+    # 143: cerrado con otra pulsación. Con cualquier otro fallo, directo al monitor
+    [ "$r" -eq 0 ] || [ "$r" -eq 143 ] || exec titan-monitor --aplicaciones
+    exit 0 ;;
 captura)
     d="$(xdg-user-dir PICTURES 2>/dev/null || echo "$HOME")"
     f="$d/Captura $(date '+%F %H-%M-%S').png"
