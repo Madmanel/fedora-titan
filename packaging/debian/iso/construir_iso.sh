@@ -95,7 +95,7 @@ cp "$R/boot/vmlinuz-$nucleo" "$W/iso/boot/vivo/vmlinuz"
 for d in proc sys dev; do umount -R -l "$R/$d"; done
 trap - EXIT
 
-opciones="root=live:CDLABEL=$ETIQUETA rd.live.image rd.live.overlay.overlayfs=1 quiet splash"
+opciones="root=live:CDLABEL=$ETIQUETA rd.live.image rd.live.overlay.overlayfs=1 quiet splash transparent_hugepage=madvise"
 cat >"$W/iso/boot/grub/grub.cfg" <<G
 search --no-floppy --set=root --label $ETIQUETA
 insmod all_video

@@ -32,6 +32,7 @@ sed -i 's/Instalar los códecs de vídeo y sonido y Google Chrome/Instalar Googl
 # Motor apt de la Tienda: la parte que se ejecuta como administrador y sus permisos
 install -Dm755 "$aqui/tienda/titan-apt-helper" "$B/payload/usr/libexec/titan-apt-helper"
 install -Dm644 "$aqui/tienda/org.titan.apt.policy" "$B/payload/usr/share/polkit-1/actions/org.titan.apt.policy"
+install -Dm644 "$aqui/grub-titan.cfg" "$B/payload/etc/default/grub.d/titan.cfg"
 
 arbol="$B/titan-desktop"
 [ ! -e "$arbol" ] || { echo "Ya existe $arbol: quítalo o usa otra carpeta" >&2; exit 1; }
@@ -40,5 +41,5 @@ mkdir "$arbol/DEBIAN"
 kib=$(du -sk --exclude=DEBIAN "$arbol" | cut -f1)
 sed -e "s/@VERSION@/$version/" -e "s/@KIB@/$kib/" "$aqui/control" >"$arbol/DEBIAN/control"
 install -m755 "$aqui/postinst" "$arbol/DEBIAN/postinst"
-echo /etc/sddm.conf.d/titan.conf >"$arbol/DEBIAN/conffiles"
+printf '%s\n' /etc/sddm.conf.d/titan.conf /etc/default/grub.d/titan.cfg >"$arbol/DEBIAN/conffiles"
 dpkg-deb --root-owner-group -Zxz -z1 --build "$arbol" "$B/titan-desktop_${version}_amd64.deb"

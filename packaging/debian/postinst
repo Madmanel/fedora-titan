@@ -10,3 +10,7 @@ f=/etc/fwupd/fwupd.conf
 if [ -f $f ] && ! grep -q '^IdleInhibitStartupThreshold' $f; then
     sed -i '/^\[fwupd\]/a IdleInhibitStartupThreshold=0' $f || :
 fi
+# opciones de arranque de /etc/default/grub.d/titan.cfg, si el menú todavía no las lleva
+if [ -f /boot/grub/grub.cfg ] && ! grep -q transparent_hugepage /boot/grub/grub.cfg; then
+    update-grub >/dev/null 2>&1 || :
+fi
