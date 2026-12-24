@@ -30,7 +30,7 @@ def raiz() -> Path:
 
 
 def carpeta(pid: str) -> Path:
-    return raiz() / re.sub(r"[^0-9A-Za-z_-]", "", str(pid or "x"))
+    return raiz() / (re.sub(r"[^0-9A-Za-z_-]", "", str(pid)) or "x")     # nunca la carpeta de todos
 
 
 def _ahora() -> str:
