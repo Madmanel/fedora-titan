@@ -1,6 +1,6 @@
 Name:           maquinas
 Version:        1.0
-Release:        1%{?dist}
+Release:        2%{?dist}
 Summary:        Crear y usar máquinas virtuales con muy pocos pasos
 License:        MIT
 BuildArch:      noarch
@@ -51,7 +51,7 @@ install -Dm644 %{SOURCE0} %{buildroot}%{_datadir}/maquinas/maquinas
 install -m644 %{SOURCE1} %{SOURCE2} %{buildroot}%{_datadir}/maquinas/
 install -Dm755 /dev/stdin %{buildroot}%{_libexecdir}/maquinas <<'FIN'
 #!/bin/sh
-exec /usr/bin/python3 /usr/share/maquinas/maquinas "$@"
+exec /usr/bin/python3 -s /usr/share/maquinas/maquinas "$@"
 FIN
 install -Dm644 %{SOURCE3} %{buildroot}%{_datadir}/applications/maquinas.desktop
 install -Dm644 %{SOURCE4} %{buildroot}%{_datadir}/icons/hicolor/scalable/apps/maquinas.svg

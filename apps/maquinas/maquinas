@@ -1,4 +1,4 @@
-#!/usr/bin/python3
+#!/usr/bin/python3 -s
 """Máquinas: crear y usar máquinas virtuales con muy pocos pasos.
 
 La primera pestaña enseña las máquinas; cada una que se abre tiene su pestaña. El motor (libvirt) está
@@ -525,7 +525,7 @@ class Mirador(QProcess):
         self.buf = b""
         self.readyReadStandardOutput.connect(self._leer)
         self.finished.connect(lambda *_: self.fin.emit())
-        self.start(sys.executable, ["-B", os.path.join(AQUI, "maquinas_motor.py"), *orden])
+        self.start(sys.executable, ["-s", "-B", os.path.join(AQUI, "maquinas_motor.py"), *orden])
 
     def _leer(self):
         self.buf += bytes(self.readAllStandardOutput())
