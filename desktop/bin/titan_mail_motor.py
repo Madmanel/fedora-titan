@@ -26,6 +26,7 @@ BUS = "org.gnome.OnlineAccounts"
 RAIZ = "/org/gnome/OnlineAccounts"
 IF = BUS + "."
 POR_PAGINA = 50
+PEDIR = "UID FLAGS INTERNALDATE BODYSTRUCTURE BODY.PEEK[]<0.6000>"
 
 CARPETAS = [("recibidos", "Recibidos"), ("destacados", "Destacados"), ("enviados", "Enviados"),
             ("borradores", "Borradores"), ("archivo", "Archivados"), ("spam", "Spam"), ("papelera", "Papelera")]
@@ -43,13 +44,14 @@ class ErrorCorreo(Exception):
 
 
 def leer_ajustes():
-    """{"firmas": {correo: texto}, "reglas": [{"cuenta", "de", "carpeta"}]}"""
+    """{"firmas": {correo: texto}, "reglas": [{"cuenta", "de", "carpeta"}], "etiquetas": {nombre: color}}"""
     try:
         with open(AJUSTES, encoding="utf-8") as f:
             a = json.load(f)
     except (OSError, ValueError):
         a = {}
-    return {"firmas": a.get("firmas") or {}, "reglas": a.get("reglas") or []}
+    return {"firmas": a.get("firmas") or {}, "reglas": a.get("reglas") or [],
+            "etiquetas": a.get("etiquetas") or {}}
 
 
 def _escribir(ruta, datos):
@@ -166,9 +168,45 @@ def _a_utf7(nombre):
     return re.sub(r"[^\x20-\x7e]+", trozo, nombre.replace("&", "&-"))
 
 
+# --- etiquetas ---
+# En Gmail son las suyas de verdad. En los demás servidores van como palabras clave IMAP, que se guardan con
+# el mensaje y lo siguen al archivarlo. El servidor no distingue mayúsculas y solo admite signos sencillos:
+# por eso el nombre va codificado («Año» es et_=41=C3=B1o).
+def _a_marca(nombre):
+    return "et_" + re.sub(r"[^a-z0-9_-]", lambda x: "".join(f"={b:02X}" for b in x[0].encode()), nombre)
+
+
+def _de_marca(marca):
+    if not marca.lower().startswith("et_"):
+        return None
+    try:
+        return re.sub(r"(?:=[0-9a-f]{2})+", lambda x: bytes.fromhex(x[0].replace("=", "")).decode(), marca[3:].lower())
+    except UnicodeDecodeError:
+        return None
+
+
+def nombre_etiqueta(texto):
+    """El nombre tal como se puede guardar en el servidor."""
+    return " ".join(texto.replace('"', "'").replace("\\", "-").split())
+
+
+def cabe_etiqueta(nombre):
+    return len(_a_marca(nombre)) <= 50   # el máximo de Dovecot, el servidor más extendido
+
+
+def _etiquetas_gmail(attrs):
+    """Separa las etiquetas de X-GM-LABELS del resto de la respuesta. Las que empiezan por \\ son de Gmail."""
+    x = re.search(rb'X-GM-LABELS \(((?:"(?:\\.|[^"\\])*"|[^()"])*)\)', attrs)
+    if not x:
+        return [], attrs
+    crudas = [re.sub(rb"\\(.)", rb"\1", a) if a else b for a, b in re.findall(rb'"((?:\\.|[^"\\])*)"|([^\s"]+)', x[1])]
+    return ([_utf7(c.decode("utf-8", "replace")) for c in crudas if c and not c.startswith(b"\\")],
+            attrs[:x.start()] + attrs[x.end():])
+
+
 class Mensaje:
     __slots__ = ("cuenta", "carpeta", "uid", "de", "de_correo", "para", "asunto", "fecha", "resumen",
-                 "leido", "destacado", "adjuntos", "id", "hilo")
+                 "leido", "destacado", "adjuntos", "id", "hilo", "etiquetas")
 
 
 class Cuenta:
@@ -179,6 +217,7 @@ class Cuenta:
         self.con = None
         self.carpetas = {}
         self.abierta, self.gmail, self.puede, self.propias = None, False, [], []
+        self.etiquetas = frozenset()   # las que se sabe que existen en esta cuenta
 
     # --- conexión ---
     def _clave(self, cual):
@@ -242,6 +281,7 @@ class Cuenta:
         self.gmail = "X-GM-EXT-1" in self.puede and "todo" in self.carpetas
         if self.gmail:
             self.carpetas["archivo"] = self.carpetas["todo"]
+            self.etiquetas = frozenset(n for _, n in self.propias)   # en Gmail, cada carpeta es una etiqueta
 
     def _real(self, clave):
         """Las carpetas del usuario se nombran «=nombre»; las demás, por su uso (enviados, spam…)."""
@@ -256,6 +296,54 @@ class Cuenta:
         con.subscribe(f'"{real}"')
         self._listar_carpetas()
         return "=" + real
+
+    def etiquetar(self, ms, nombre, si):
+        """Pone o quita una etiqueta a varios mensajes de esta cuenta."""
+        self.conectar()
+        if self.gmail:
+            if si and nombre not in self.etiquetas:
+                self.crear_carpeta(nombre)
+            orden, valor = "X-GM-LABELS", f'("{_a_utf7(nombre)}")'
+        else:
+            orden, valor = "FLAGS", f"({_a_marca(nombre)})"
+        for carpeta in dict.fromkeys(m.carpeta for m in ms):
+            con = self._abrir(carpeta)
+            if si and not self.gmail and not self.admite:
+                raise ErrorCorreo(f"El servidor de {self.correo} no admite etiquetas")
+            uids = ",".join(m.uid for m in ms if m.carpeta == carpeta)
+            r, d = con.uid("STORE", uids, ("+" if si else "-") + orden, valor)
+            if r != "OK":
+                raise ErrorCorreo(f"No se pudo etiquetar: {d[0].decode(errors='replace')}")
+        if si:
+            self.etiquetas |= {nombre}
+
+    def cambiar_etiqueta(self, viejo, nuevo=None):
+        """Le cambia el nombre en todo el correo; sin nombre nuevo, la elimina. Los mensajes no se borran."""
+        con = self.conectar()
+        if self.gmail:
+            if viejo not in self.etiquetas:
+                return
+            real = _a_utf7(viejo)
+            if self.abierta == real:
+                self._abrir("recibidos")
+            r, d = con.rename(f'"{real}"', f'"{_a_utf7(nuevo)}"') if nuevo else con.delete(f'"{real}"')
+            if r != "OK":
+                raise ErrorCorreo(f"No se pudo cambiar la etiqueta: {d[0].decode(errors='replace')}")
+            self._listar_carpetas()
+            return
+        for carpeta in self._con_etiquetas() + ["spam", "papelera"]:
+            con = self._abrir(carpeta)
+            uids = (con.uid("SEARCH", "KEYWORD", _a_marca(viejo))[1][0] or b"").split() if con else []
+            if uids:
+                uids = b",".join(uids).decode()
+                for orden, n in (("+FLAGS", nuevo), ("-FLAGS", viejo)):
+                    if n and con.uid("STORE", uids, orden, f"({_a_marca(n)})")[0] != "OK":
+                        raise ErrorCorreo("No se pudo cambiar la etiqueta")
+        self.etiquetas = self.etiquetas - {viejo} | ({nuevo} if nuevo else set())
+
+    def _con_etiquetas(self):
+        """Carpetas donde se buscan los mensajes con una etiqueta: todas menos spam y papelera."""
+        return ["recibidos", "enviados", "borradores", "archivo"] + [k for k, _ in self.propias]
 
     def vaciar(self, carpeta):
         """Borra para siempre lo que hay en la papelera o en spam."""
@@ -292,6 +380,7 @@ class Cuenta:
             if r != "OK":
                 raise ErrorCorreo(f"No se pudo abrir {_utf7(real)}")
             self.abierta = real
+            self.admite = b"\\*" in b" ".join(x or b"" for x in con.response("PERMANENTFLAGS")[1])
         return con
 
     # --- lectura ---
@@ -305,8 +394,7 @@ class Cuenta:
         ultimo = max([desde] + [int(x) for x in (d[0] or b"").split()])
         if not uids:
             return [], ultimo
-        d = con.uid("FETCH", ",".join(map(str, uids[-20:])),
-                    "(UID FLAGS INTERNALDATE BODYSTRUCTURE BODY.PEEK[]<0.6000>)")[1]
+        d = con.uid("FETCH", ",".join(map(str, uids[-20:])), f"({PEDIR})")[1]
         return [self._cabecera("recibidos", x) for x in self._juntar(d)], ultimo
 
     def sin_leer(self):
@@ -324,10 +412,24 @@ class Cuenta:
         return ms, total
 
     def listar(self, carpeta, buscar="", limite=POR_PAGINA, filtro=""):
+        """La clave de una etiqueta es «#nombre»: reúne sus mensajes, estén en la carpeta que estén."""
+        etiqueta = carpeta[1:] if carpeta.startswith("#") else ""
+        if etiqueta:
+            self.conectar()
+            if not self.gmail:
+                ms, total = [], 0
+                for k in self._con_etiquetas():
+                    l, n = self._listar(k, buscar, limite, filtro, ["KEYWORD", _a_marca(etiqueta)])
+                    ms, total = ms + l, total + n
+                return sorted(ms, key=lambda m: m.fecha, reverse=True)[:limite], total
+            return self._listar("todo", buscar, limite, filtro, ["X-GM-LABELS", f'"{_a_utf7(etiqueta)}"'])
+        return self._listar(carpeta, buscar, limite, filtro, [])
+
+    def _listar(self, carpeta, buscar, limite, filtro, ademas):
         con = self._abrir(carpeta)
         if con is None:
             return [], 0
-        crit = ["UNDELETED"] + (["FLAGGED"] if carpeta == "destacados" else [])
+        crit = ["UNDELETED"] + ademas + (["FLAGGED"] if carpeta == "destacados" else [])
         if filtro == "sin_leer":
             crit.append("UNSEEN")
         elif filtro == "adjuntos":
@@ -343,8 +445,7 @@ class Cuenta:
         total, uids = len(uids), uids[-limite:]
         if not uids:
             return [], 0
-        d = con.uid("FETCH", b",".join(uids).decode(),
-                    "(UID FLAGS INTERNALDATE BODYSTRUCTURE BODY.PEEK[]<0.6000>)")[1]
+        d = con.uid("FETCH", b",".join(uids).decode(), f"({'X-GM-LABELS ' if self.gmail else ''}{PEDIR})")[1]
         return [self._cabecera(carpeta, x) for x in self._juntar(d)][::-1], total
 
     @staticmethod
@@ -354,7 +455,9 @@ class Cuenta:
         for p in datos:
             if isinstance(p, tuple):
                 if res and not re.match(rb"\d+ \(", p[0]):
-                    res[-1][0] += b" " + p[0]
+                    # lo anterior no era el mensaje, sino un nombre suelto (una etiqueta o un adjunto)
+                    suelto = res[-1][1].replace(b"\\", b"\\\\").replace(b'"', b'\\"')
+                    res[-1][0] = re.sub(rb"\{\d+\}$", b"", res[-1][0]) + b'"' + suelto + b'"' + p[0]
                 else:
                     res.append([p[0], b""])
                 res[-1][1] = p[1]
@@ -367,8 +470,14 @@ class Cuenta:
         e = email.message_from_bytes(crudo, policy=email.policy.default)
         m = Mensaje()
         m.cuenta, m.carpeta = self, carpeta
+        m.etiquetas, attrs = _etiquetas_gmail(attrs)
         m.uid = re.search(rb"UID (\d+)", attrs)[1].decode()
-        marcas = re.search(rb"FLAGS \(([^)]*)\)", attrs)[1].lower()
+        marcas = re.search(rb"FLAGS \(([^)]*)\)", attrs)[1]
+        if not self.gmail:
+            m.etiquetas = [n for n in map(_de_marca, marcas.decode("ascii", "replace").split()) if n]
+            self.etiquetas |= set(m.etiquetas)
+        m.etiquetas.sort(key=str.lower)
+        marcas = marcas.lower()
         m.leido, m.destacado = b"\\seen" in marcas, b"\\flagged" in marcas
         m.adjuntos = b'"attachment"' in attrs.lower()
         de = getaddresses([str(e.get("From", ""))]) or [("", "")]

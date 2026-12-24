@@ -24,6 +24,28 @@ import titan_mail_motor as M
 c, = M.cuentas(); assert c.oauth
 l, n = c.listar("recibidos"); assert n > 20; print("entra con permiso OAuth2:", n, "mensajes")
 c.enviar(c.componer("lucia@correo.example", "Con permiso", "Hola")); assert "Con permiso" in open("/tmp/correo-prueba/enviado.eml").read(); print("envía con permiso OAuth2")
+# Etiquetas de Gmail: respuestas con la forma que documenta Google, sin conectarse a él
+class Falso:
+    def __init__(s): s.dicho = []; s.cajas = [(r"\HasNoChildren", "INBOX"), (r"\All", "[Gmail]/Todos"), (r"\HasNoChildren", "Casa"), (r"\HasNoChildren", "A&APE-o")]
+    def noop(s): pass
+    def list(s): return "OK", [f'({m}) "/" "{n}"'.encode() for m, n in s.cajas]
+    def select(s, x): s.dicho.append(("SELECT", x)); return "OK", [b"1"]
+    def response(s, x): return x, [None]
+    def subscribe(s, x): pass
+    def create(s, x): s.dicho.append(("CREATE", x)); s.cajas.append(("", x.strip('"'))); return "OK", [b""]
+    def rename(s, a, b): s.dicho.append(("RENAME", a, b)); s.cajas = [(m, b.strip('"') if n == a.strip('"') else n) for m, n in s.cajas]; return "OK", [b""]
+    def delete(s, a): s.dicho.append(("DELETE", a)); s.cajas = [x for x in s.cajas if x[1] != a.strip('"')]; return "OK", [b""]
+    def uid(s, *a):
+        s.dicho.append(a); cab = b"From: Pau <pau@x.example>\r\nSubject: Hola\r\n\r\nque tal"
+        if a[0] == "SEARCH": return "OK", [b"7 9"]
+        if a[0] == "FETCH": return "OK", [(b'1 (X-GM-LABELS ("\\\\Inbox" "\\\\Important" Casa "A&APE-o" "Con (todo) UID 5") UID 7 FLAGS (\\Seen) INTERNALDATE "01-Dec-2026 10:00:00 +0000" BODYSTRUCTURE ("TEXT" "PLAIN" NIL NIL NIL "7BIT" 7 1) BODY[]<0> {54}', cab), b")",
+            (b"2 (X-GM-LABELS (Casa {6}", b'Di "a"'), (b' "\\\\Starred") UID 9 FLAGS (\\Flagged) INTERNALDATE "01-Dec-2026 10:00:00 +0000" BODYSTRUCTURE ("TEXT" "PLAIN" NIL NIL NIL "7BIT" 7 1) BODY[]<0> {54}', cab), b")"]
+        return "OK", [b""]
+g = M.Cuenta("/x", {}, {"EmailAddress": "yo@gmail.example"}, True); g.con = Falso(); g.puede = ["X-GM-EXT-1", "MOVE"]; g._listar_carpetas(); assert g.gmail and g.etiquetas == {"Casa", "Año"}
+(b, a), n = g.listar("#Año"); assert g.con.dicho[0] == ("SELECT", '"[Gmail]/Todos"') and g.con.dicho[1][-2:] == ("X-GM-LABELS", '"A&APE-o"'), g.con.dicho
+assert (a.uid, a.etiquetas, a.leido, a.asunto) == ("7", ["Año", "Casa", "Con (todo) UID 5"], True, "Hola") and (b.uid, b.etiquetas, b.destacado) == ("9", ["Casa", 'Di "a"'], True), (a.etiquetas, b.etiquetas)
+g.con.dicho.clear(); g.etiquetar([a, b], "Viaje ñ", True); assert ("CREATE", '"Viaje &APE-"') in g.con.dicho and g.con.dicho[-1] == ("STORE", "7,9", "+X-GM-LABELS", '("Viaje &APE-")'), g.con.dicho
+g.etiquetar([a], "Casa", False); assert g.con.dicho[-1] == ("STORE", "7", "-X-GM-LABELS", '("Casa")'); g.cambiar_etiqueta("Casa", "Hogar"); g.cambiar_etiqueta("Año"); assert g.con.dicho[-2:] == [("RENAME", '"Casa"', '"Hogar"'), ("DELETE", '"A&APE-o"')] and g.etiquetas == {"Hogar", "Viaje ñ"}, g.etiquetas; print("etiquetas de Gmail (simuladas) bien")
 permiso[0] = "caducado"; c.con = None
 try: c.listar("recibidos"); sys.exit("no debía entrar")
 except M.ErrorCorreo as e: print("permiso malo, error claro:", e)

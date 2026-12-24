@@ -70,6 +70,28 @@ v.modelo.marcadas = {pau[0]}; v.carpeta_nueva([pau[0]], v.cuentas[0]); quieto();
 clave, nombre = v.cuentas[0].propias[0]; v.crear_regla([pau[1]], v.cuentas[0], "pau@correo.example", clave, nombre); quieto(); quieto()
 espera(lambda: v.modelo.filas, "tras regla"); assert not [c for c in v.modelo.filas if c.ultimo.de == "Pau Riera"]
 v.b_carpetas[clave].click(); espera(lambda: len(v.modelo.filas) == len(pau), "carpeta propia"); print("carpetas y reglas bien", len(pau))
+# etiquetas: crear con color, archivar conservándola, ver, cambiar de nombre, quitar y eliminar
+def dialogo(nombre, color):
+    def ex(d): d.nombre.setText(nombre); d.b_colores[color].click(); return A.QDialog.Accepted
+    A.EditarEtiqueta.exec = ex
+def servidor(c, carpeta, uid): c._abrir(carpeta); return c.con.uid("FETCH", uid, "(FLAGS)")[1][0].decode()
+c0 = v.cuentas[0]; v.b_carpetas["recibidos"].click(); assert not v.b_carpetas[clave].isChecked(), "dos carpetas marcadas"; espera(lambda: len(v.modelo.filas) > 5, "recibidos")
+f = v.modelo.filas[3]; v.modelo.marcadas = {f}; v.botones(); assert v.b_etiq.isVisible(); dialogo("Año & Viaje", "#d93025"); v.etiqueta_nueva([f]); quieto(); quieto()
+assert "#Año & Viaje" in v.b_carpetas and f.etiquetas == ["Año & Viaje"] and v.color_etiqueta("Año & Viaje") == "#d93025"; assert "et_=41=c3=b1o" in servidor(c0, "recibidos", f.ultimo.uid).lower()
+f2 = v.modelo.filas[4]; v.etiquetar([f, f2], "Casa", True); quieto(); quieto(); 
+def en_menu():
+    m = app.activePopupWidget(); a = next(a for a in m.actions() if a.text() == "Casa"); assert a.isChecked()
+    for si in (False, True): QTest.mouseClick(m, Qt.LeftButton, Qt.NoModifier, m.actionGeometry(a).center()); visto.append(m.isVisible() and a.isChecked() == si and ("Casa" in f.etiquetas) == si)
+    m.close()
+visto = []; v.modelo.marcadas = {f}; v.botones(); QTimer.singleShot(200, en_menu); v.menu_etiquetas(); assert visto == [True, True], visto; quieto()
+v.modelo.marcadas = set(); n = len(v.modelo.filas); v.mover([f], "archivo"); quieto(); v.cargar(); espera(lambda: len(v.modelo.filas) == n - 1, "archivada")
+v.b_carpetas["#Casa"].click(); espera(lambda: len(v.modelo.filas) == 2, "ver etiqueta"); assert {m.carpeta for c in v.modelo.filas for m in c.visibles} == {"archivo", "recibidos"} and v.b_editar.isVisible() and v.b_carpetas["#Casa"].isChecked()
+x = next(c for c in v.modelo.filas if c.ultimo.carpeta == "recibidos"); v.mover([x], "archivo"); quieto(); quieto(); espera(lambda: len(v.modelo.filas) == 2 and all(c.ultimo.carpeta == "archivo" for c in v.modelo.filas), "archivar desde la etiqueta")
+clic(0, None); espera(lambda: v.pila.currentWidget() is v.area, "abrir"); assert "Casa" in [b.text() for b in v.zona_chips.findChildren(QPushButton)]; v.volver()
+dialogo("Hogar", "#188038"); v.editar_etiqueta("Casa"); quieto(); espera(lambda: v.carpeta == "#Hogar" and len(v.modelo.filas) == 2 and "#Casa" not in v.b_carpetas and "#Hogar" in v.b_carpetas, "cambiar nombre"); assert all("Hogar" in c.etiquetas and "Casa" not in c.etiquetas for c in v.modelo.filas)
+v.etiquetar([v.modelo.filas[0]], "Hogar", False); quieto(); assert len(v.modelo.filas) == 1; v.borrar_etiqueta("Hogar"); quieto(); espera(lambda: v.carpeta == "recibidos" and len(v.modelo.filas) > 5 and "#Hogar" not in v.b_carpetas, "eliminar"); assert v.b_carpetas["recibidos"].isChecked()
+v.b_carpetas["archivo"].click(); espera(lambda: v.modelo.filas, "archivados"); assert len([c for c in v.modelo.filas if c.ultimo.asunto in (f.ultimo.asunto, f2.ultimo.asunto)]) == 2, "eliminar una etiqueta no borra mensajes"
+v.colores = {}; M.guardar_ajustes({"firmas": {}, "reglas": M.leer_ajustes()["reglas"]}); v.cargar(); espera(lambda: "#Año & Viaje" in v.b_carpetas, "etiqueta de otro equipo"); dialogo("ñ" * 20, "#188038"); assert v.pedir_etiqueta() is None; print("etiquetas bien")
 # filtros
 v.b_carpetas["recibidos"].click(); espera(lambda: len(v.modelo.filas) > 5, "recibidos")
 v.b_filtros["sin_leer"].click(); espera(lambda: v.modelo.filas and all(not c.leida for c in v.modelo.filas), "sin leer")

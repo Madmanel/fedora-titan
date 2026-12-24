@@ -65,6 +65,6 @@ username_attribute = email
 username_format = %u
 C
 mkdir -p $P/mail; chown -R vmail $P/mail; chmod 755 $P
-dovecot -c $P/dovecot.conf
+dovecot -c $P/dovecot.conf >/dev/null 2>&1
 curl -s -m 2 127.0.0.1:8099/?token=x >/dev/null || (setsid python3 smtp.py >$P/smtp.log 2>&1 &)
 python3 sembrar.py

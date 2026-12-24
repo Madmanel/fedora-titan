@@ -6,6 +6,7 @@ import os
 import re
 import sys
 import tempfile
+import zlib
 from concurrent.futures import ThreadPoolExecutor
 from email.utils import getaddresses
 from urllib.parse import parse_qs, unquote, urlsplit
@@ -14,19 +15,21 @@ from PySide6.QtCore import (QAbstractListModel, QEvent, QPoint, QStringListModel
                             QTimer, QUrl, Signal)
 from PySide6.QtGui import (QColor, QDesktopServices, QFont, QFontMetrics, QIcon, QKeySequence, QPainter, QPen, QPixmap,
                            QShortcut, QTextCharFormat, QTextDocument, QTextListFormat)
-from PySide6.QtWidgets import (QApplication, QComboBox, QCompleter, QDialog, QFileDialog, QFrame, QHBoxLayout, QInputDialog, QLabel,
+from PySide6.QtWidgets import (QApplication, QButtonGroup, QComboBox, QCompleter, QDialog, QFileDialog, QFrame, QHBoxLayout, QInputDialog, QLabel,
                                QLineEdit, QListView, QMainWindow, QMenu, QMessageBox, QPushButton, QScrollArea,
                                QStackedWidget, QStyle, QStyledItemDelegate, QTextBrowser, QTextEdit, QToolButton, QVBoxLayout,
                                QWidget)
 
-from titan_mail_motor import (CARPETAS, POR_PAGINA, ErrorCorreo, cuentas, enviar_programados, guardar_ajustes,
-                              leer_ajustes, programados, programar, tomar_programado)
+from titan_mail_motor import (CARPETAS, POR_PAGINA, ErrorCorreo, cabe_etiqueta, cuentas, enviar_programados,
+                              guardar_ajustes, leer_ajustes, nombre_etiqueta, programados, programar, tomar_programado)
 from titan_common import (_colores_dialogos, estilo, init_app, instancia_unica, is_dark, seguir_modo, theme_icon,
                           vivo)
 
 MESES = "ene feb mar abr may jun jul ago sept oct nov dic".split()
 # Un punto por cuenta, para distinguirlas cuando se ven todas juntas
 PUNTOS = ["#1a73e8", "#e8710a", "#188038", "#a142f4", "#d93025", "#129eaf"]
+COLORES = [("Azul", "#1a73e8"), ("Turquesa", "#129eaf"), ("Verde", "#188038"), ("Amarillo", "#d9a400"),
+           ("Naranja", "#e8710a"), ("Rojo", "#d93025"), ("Rosa", "#d81b78"), ("Morado", "#a142f4"), ("Gris", "#6b7280")]
 
 # Iconos del tema de Titan (hereda de Papirus): nombre en la app -> nombre en el tema
 ICONOS = {
@@ -39,7 +42,7 @@ ICONOS = {
     "programados": "clock", "mas": "overflow-menu", "firma": "document-properties", "todas": "edit-select-all",
     "marca": "dialog-ok", "negrita": "format-text-bold", "cursiva": "format-text-italic",
     "subrayado": "format-text-underline", "vinetas": "format-list-unordered", "enlace": "insert-link",
-    "cerrar": "window-close", "abajo": "go-down",
+    "cerrar": "window-close", "abajo": "go-down", "etiqueta": "tag", "nueva": "list-add",
 }
 _CACHE = {}
 
@@ -69,6 +72,13 @@ def trazo(nombre, tam=18, color=None):
             p.end()
         _CACHE[k] = pm
     return _CACHE[k]
+
+
+def tinte(color):
+    """(fondo, texto) de una etiqueta: el mismo color, suave de fondo y legible en claro y en oscuro."""
+    fondo, texto = QColor(color), QColor(color)
+    fondo.setAlpha(70 if is_dark() else 36)
+    return fondo, texto.lighter(155) if is_dark() else texto.darker(140)
 
 
 def fecha_corta(f):
@@ -141,6 +151,7 @@ class Conversacion:
     leida = property(lambda s: all(m.leido for m in s.visibles))
     destacada = property(lambda s: any(m.destacado for m in s.visibles))
     adjuntos = property(lambda s: any(m.adjuntos for m in s.mensajes))
+    etiquetas = property(lambda s: sorted({e for m in s.mensajes for e in m.etiquetas}, key=str.lower))
 
     def persona(self, carpeta):
         """(nombre, correo) de quien se muestra en la inicial: el otro, no yo."""
@@ -173,7 +184,8 @@ class Modelo(QAbstractListModel):
             return self.filas[i.row()]
         if rol in (Qt.DisplayRole, Qt.AccessibleTextRole):
             c = self.filas[i.row()]
-            return f"{'' if c.leida else 'Sin leer. '}{c.quien('')}. {c.ultimo.asunto}. {fecha_corta(c.ultimo.fecha)}"
+            return f"{'' if c.leida else 'Sin leer. '}{c.quien('')}. {c.ultimo.asunto}. {fecha_corta(c.ultimo.fecha)}" + (
+                f". Etiquetas: {', '.join(c.etiquetas)}" if c.etiquetas else "")
 
     def poner(self, filas):
         self.beginResetModel()
@@ -289,6 +301,20 @@ class Fila(QStyledItemDelegate):
                 fin -= 28
         if c.destacada or encima:
             pon("estrella" if c.destacada else "destacados", z["estrella"], k["estrella"] if c.destacada else None)
+        # Etiquetas, delante del asunto; si no caben todas, cuántas faltan
+        etiquetas, chica = [e for e in c.etiquetas if "#" + e != v.carpeta], QFont(o.font)
+        chica.setPointSizeF(max(7.5, o.font.pointSizeF() - 1))
+        caben = 2 if fin - x > 420 else 1 if fin - x > 240 else 0
+        rotulos = [(e, tinte(v.color_etiqueta(e))) for e in etiquetas[:caben]]
+        if caben and len(etiquetas) > caben:
+            rotulos.append((f"+{len(etiquetas) - caben}", (QColor(k["hover"]), QColor(k["dim"]))))
+        for t, (fondo, tinta) in rotulos:
+            w = min(QFontMetrics(chica).horizontalAdvance(t) + 2, 110)
+            p.setPen(Qt.NoPen)
+            p.setBrush(fondo)
+            p.drawRoundedRect(QRect(x, medio - 10, w + 14, 21), 6, 6)
+            texto(t, x + 7, w, chica, tinta)
+            x += w + 20
         ancho = min(QFontMetrics(f).horizontalAdvance(c.ultimo.asunto) + 2, fin - x)
         if ancho > 20:
             texto(c.ultimo.asunto, x, ancho, f, k["text"])
@@ -668,6 +694,54 @@ class Direcciones(QCompleter):
         return (antes + ", " if antes else "") + i.data()
 
 
+class MenuEtiquetas(QMenu):
+    """No se cierra al marcar una etiqueta: así se ponen varias de una vez."""
+
+    def mouseReleaseEvent(self, e):
+        a = self.actionAt(e.position().toPoint())
+        if a and a.isCheckable():
+            a.trigger()
+        else:
+            super().mouseReleaseEvent(e)
+
+
+class EditarEtiqueta(QDialog):
+    """Nombre y color de una etiqueta, nueva o ya existente."""
+
+    def __init__(self, v, nombre="", color=COLORES[0][1]):
+        super().__init__(v)
+        self.setWindowTitle("Editar etiqueta" if nombre else "Etiqueta nueva")
+        self.setObjectName("raiz")
+        self.color = color
+        l = QVBoxLayout(self)
+        l.setContentsMargins(22, 20, 22, 18)
+        l.setSpacing(12)
+        self.nombre = QLineEdit(nombre, objectName="firma", placeholderText="Nombre", maxLength=40)
+        l.addWidget(self.nombre)
+        h = QHBoxLayout()
+        h.setSpacing(4)
+        self.b_colores = {}
+        for t, c in COLORES:
+            b = QToolButton(objectName="color", checkable=True, autoExclusive=True, toolTip=t, accessibleName=t)
+            b.setIcon(v.punto(c, 28))
+            b.setIconSize(QSize(16, 16))
+            b.setChecked(c == color)
+            b.clicked.connect(lambda _, c=c: setattr(self, "color", c))
+            self.b_colores[c] = b
+            h.addWidget(b)
+        l.addLayout(h)
+        l.addSpacing(6)
+        h = QHBoxLayout()
+        h.addStretch(1)
+        for t, n, fn in (("Cancelar", "normal", self.reject), ("Guardar", "principal", self.accept)):
+            b = QPushButton(t, objectName=n, default=n == "principal")
+            b.clicked.connect(fn)
+            h.addWidget(b)
+        b.setEnabled(bool(nombre))
+        self.nombre.textChanged.connect(lambda t, b=b: b.setEnabled(bool(nombre_etiqueta(t))))
+        l.addLayout(h)
+
+
 class Opciones(QDialog):
     """Firma de cada cuenta y reglas. Nada más: el resto funciona solo."""
 
@@ -724,7 +798,8 @@ class Ventana(QMainWindow):
         self.tareas, self.modelo = Tareas(), Modelo()
         self.cuentas, self.sel, self.carpeta, self.busca, self.peticion = [], None, "recibidos", "", 0
         self.limite, self.pendiente, self.conocidas = POR_PAGINA, None, {}
-        self.conv = None
+        self.conv, self.colores = None, leer_ajustes()["etiquetas"]
+        self.grupo = QButtonGroup(self)   # solo una carpeta o etiqueta marcada a la vez
         raiz = QWidget(objectName="raiz")
         self.setCentralWidget(raiz)
         todo = QHBoxLayout(raiz)
@@ -752,6 +827,7 @@ class Ventana(QMainWindow):
         for clave, nombre in CARPETAS:
             self.l_lado.addWidget(self.boton_carpeta(clave, nombre))
         self.b_programados = self.boton_carpeta("programados", "Programados")
+        self.grupo.removeButton(self.b_programados)
         self.b_programados.setCheckable(False)
         self.b_programados.clicked.disconnect()
         self.b_programados.clicked.connect(self.menu_programados)
@@ -762,6 +838,19 @@ class Ventana(QMainWindow):
         self.l_propias.setSpacing(2)
         self.l_lado.addWidget(self.zona_propias)
         self.b_carpetas["recibidos"].setChecked(True)
+        self.zona_etiquetas = QWidget()
+        l = QVBoxLayout(self.zona_etiquetas)
+        l.setContentsMargins(0, 12, 0, 0)
+        l.setSpacing(2)
+        h = QHBoxLayout()
+        h.addWidget(QLabel("Etiquetas", objectName="seccion"), 1)
+        h.addWidget(self.boton("nueva", "Etiqueta nueva", self.etiqueta_nueva, 16))
+        l.addLayout(h)
+        self.l_etiquetas = QVBoxLayout()
+        self.l_etiquetas.setSpacing(2)
+        l.addLayout(self.l_etiquetas)
+        self.zona_etiquetas.hide()
+        self.l_lado.addWidget(self.zona_etiquetas)
         self.l_lado.addSpacing(12)
         self.zona_cuentas = QWidget()
         self.l_cuentas = QVBoxLayout(self.zona_cuentas)
@@ -812,7 +901,9 @@ class Ventana(QMainWindow):
         self.b_leer = self.boton("sin_leer", "Marcar como no leído", self.alternar_leidas)
         self.b_spam = self.boton("spam", "Es spam", self.spam)
         self.b_mover = self.boton("mover", "Mover a…", self.menu_mover)
-        for b in (self.b_volver, self.b_todas, self.b_act, self.b_arch, self.b_pap, self.b_spam, self.b_mover, self.b_leer):
+        self.b_etiq = self.boton("etiqueta", "Etiquetas (Ctrl+L)", self.menu_etiquetas)
+        for b in (self.b_volver, self.b_todas, self.b_act, self.b_arch, self.b_pap, self.b_spam, self.b_mover, self.b_etiq,
+                  self.b_leer):
             barra.addWidget(b)
         self.filtro, self.b_filtros = "", {}
         self.zona_filtros = QWidget()
@@ -829,6 +920,9 @@ class Ventana(QMainWindow):
         self.b_vaciar = QPushButton("Vaciar", objectName="normal")
         self.b_vaciar.clicked.connect(self.vaciar)
         barra.addWidget(self.b_vaciar)
+        self.b_editar = QPushButton("Editar etiqueta", objectName="normal")
+        self.b_editar.clicked.connect(lambda: self.menu_etiqueta(self.carpeta[1:], self.b_editar))
+        barra.addWidget(self.b_editar)
         barra.addStretch(1)
         self.l_total = QLabel(objectName="tenue")
         barra.addWidget(self.l_total)
@@ -865,7 +959,8 @@ class Ventana(QMainWindow):
         estilo(self, self.hoja)
         for tecla, fn in (("Return", lambda: self.con_actual(self.abrir)), ("Escape", self.volver),
                           ("Delete", lambda: self.mover(self.elegidas(), "papelera")),
-                          ("Ctrl+N", self.redactar), ("Ctrl+F", self.e_buscar.setFocus), ("F5", self.cargar)):
+                          ("Ctrl+N", self.redactar), ("Ctrl+F", self.e_buscar.setFocus), ("F5", self.cargar),
+                          ("Ctrl+L", self.menu_etiquetas)):
             # Intro solo abre desde la lista: en el buscador y al redactar es suyo
             atajo = QShortcut(QKeySequence(tecla), self.lista if tecla == "Return" else self)
             atajo.setContext(Qt.WidgetShortcut if tecla == "Return" else Qt.WindowShortcut)
@@ -886,10 +981,13 @@ class Ventana(QMainWindow):
 
     # --- piezas ---
     def boton_carpeta(self, clave, nombre):
-        b = QPushButton(nombre, objectName="carpeta", checkable=True, autoExclusive=True)
+        b = QPushButton(nombre, objectName="carpeta", checkable=True)
+        self.grupo.addButton(b)
         b.setIconSize(QSize(18, 18))
-        que = "carpeta" if clave.startswith("=") else clave
-        b.setIcon(icono(que))
+        if clave.startswith("#"):
+            b.setIcon(QIcon(trazo("etiqueta", 18, self.color_etiqueta(clave[1:]))))
+        else:
+            b.setIcon(icono("carpeta" if clave.startswith("=") else clave))
         b.clicked.connect(lambda: self.ir(clave))
         ly = QHBoxLayout(b)
         ly.setContentsMargins(0, 0, 14, 0)
@@ -936,6 +1034,8 @@ QPushButton#redactar_b:disabled, QPushButton#principal:disabled {{ background: {
 #filtro {{ background: transparent; color: {k['dim']}; border: none; border-radius: 8px; padding: 6px 12px; }}
 #filtro:hover, #filtro:focus {{ background: {k['hover']}; }}
 #filtro:checked {{ background: {k['sel']}; color: {k['sel_text']}; }}
+#color {{ border: 2px solid transparent; padding: 5px; }}
+#color:checked {{ border: 2px solid {k['accent']}; }}
 #tarjeta {{ background: {k['card']}; border: 1px solid {k['line']}; border-radius: 12px; }}
 QAbstractItemView {{ background: {k['card']}; color: {k['text']}; border: 1px solid {k['line']}; selection-background-color: {k['sel']}; selection-color: {k['sel_text']}; }}
 #lista {{ background: {k['card']}; border: none; outline: 0; }}
@@ -962,6 +1062,10 @@ QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::su
 
     def color_de(self, cuenta):
         return PUNTOS[self.cuentas.index(cuenta) % len(PUNTOS)]
+
+    def color_etiqueta(self, nombre):
+        """El elegido; si no hay ninguno, uno fijo según el nombre."""
+        return self.colores.get(nombre) or COLORES[zlib.crc32(nombre.encode()) % (len(COLORES) - 1)][1]
 
     unificada = property(lambda s: s.sel is None)
 
@@ -1080,20 +1184,178 @@ QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::su
 
     def poner_propias(self):
         cs = [self.sel] if self.sel else self.cuentas
-        claves = {k: n for c in cs for k, n in c.propias}
-        while self.l_propias.count():
-            w = self.l_propias.takeAt(0).widget()
-            w.hide()
-            w.deleteLater()
-        for k in [k for k in self.b_carpetas if k.startswith("=")]:
-            del self.b_carpetas[k]
+        claves = {k: n for c in cs if not c.gmail for k, n in c.propias}   # las de Gmail salen como etiquetas
+        # Las vistas en el servidor y puestas desde otro equipo se apuntan, para que no desaparezcan de la lista
+        otras = {n: self.color_etiqueta(n) for c in self.cuentas if not c.gmail for n in c.etiquetas - set(self.colores)}
+        if otras:
+            self.guardar_colores(otras)
+        claves.update({"#" + n: n for n in self.etiquetas()})
+        for caja in (self.l_propias, self.l_etiquetas):
+            while caja.count():
+                w = caja.takeAt(0).widget()
+                w.hide()
+                w.deleteLater()
+        for k in [k for k in self.b_carpetas if k[0] in "=#"]:
+            self.grupo.removeButton(self.b_carpetas.pop(k))
         for k, n in sorted(claves.items(), key=lambda x: x[1].lower()):
             b = self.boton_carpeta(k, "")
             b.setText(QFontMetrics(b.font()).elidedText(n, Qt.ElideRight, 140))
             b.setToolTip(n)
             b.setChecked(k == self.carpeta)
-            self.l_propias.addWidget(b)
-        self.zona_propias.setVisible(bool(claves))
+            if k.startswith("#"):
+                b.setContextMenuPolicy(Qt.CustomContextMenu)
+                b.customContextMenuRequested.connect(lambda _, n=n, b=b: self.menu_etiqueta(n, b))
+                self.l_etiquetas.addWidget(b)
+            else:
+                self.l_propias.addWidget(b)
+        self.zona_propias.setVisible(any(k.startswith("=") for k in claves))
+        self.zona_etiquetas.show()
+
+    # --- etiquetas ---
+    def etiquetas(self):
+        """Nombres de las etiquetas de las cuentas que se están viendo."""
+        cs = [self.sel] if self.sel else self.cuentas
+        res = set().union(*(c.etiquetas for c in cs))
+        if not all(c.gmail for c in cs):   # Gmail sabe cuáles tiene; en las demás cuentas, las de este equipo
+            res |= set(self.colores)
+        return sorted(res, key=str.lower)
+
+    def guardar_colores(self, pon={}, quita=()):
+        a = leer_ajustes()
+        a["etiquetas"].update(pon)
+        for n in quita:
+            a["etiquetas"].pop(n, None)
+        guardar_ajustes(a)
+        self.colores = a["etiquetas"]
+
+    def menu_etiquetas(self):
+        cs = self.elegidas()
+        if not cs:
+            return
+        menu = MenuEtiquetas(self)
+        for n in self.etiquetas():
+            a = menu.addAction(n.replace("&", "&&"))
+            a.setCheckable(True)
+            a.setChecked(all(n in c.etiquetas for c in cs))
+            a.setIcon(self.casilla(self.color_etiqueta(n), a.isChecked()))
+            a.toggled.connect(lambda si, a=a, n=n: a.setIcon(self.casilla(self.color_etiqueta(n), si)))
+            a.toggled.connect(lambda si, n=n: self.etiquetar(cs, n, si))
+        menu.addSeparator()
+        menu.addAction(icono("nueva"), "Etiqueta nueva…", lambda: self.etiqueta_nueva(cs))
+        if self.b_arch.isVisible():
+            menu.addAction(icono("archivo"), "Archivar", lambda: self.mover(cs, "archivo"))
+        menu.exec(self.b_etiq.mapToGlobal(QPoint(0, self.b_etiq.height())))
+
+    def etiquetar(self, cs, nombre, si):
+        por_cuenta = {}
+        for m in (m for c in cs for m in c.mensajes if (nombre in m.etiquetas) != si):
+            m.etiquetas = sorted({*m.etiquetas, nombre} if si else {*m.etiquetas} - {nombre}, key=str.lower)
+            por_cuenta.setdefault(m.cuenta, []).append(m)
+        if self.conv:
+            self.pintar_etiquetas()
+        if not si and self.carpeta == "#" + nombre and not self.busca:
+            self.modelo.quitar(cs)
+            self.volver()
+            if not self.modelo.filas:
+                self.estado("No hay mensajes.")
+        self.lista.viewport().update()
+        self.al_servidor(lambda: [c.etiquetar(ms, nombre, si) for c, ms in por_cuenta.items()])
+        self.tareas(lambda: None, lambda *_: self.poner_propias())
+
+    def pedir_etiqueta(self, viejo=""):
+        """Pregunta nombre y color. Devuelve None si se cancela o el nombre no vale."""
+        d = EditarEtiqueta(self, viejo, self.color_etiqueta(viejo) if viejo else COLORES[len(self.colores) % len(COLORES)][1])
+        if d.exec() != QDialog.Accepted:
+            return None
+        nombre = nombre_etiqueta(d.nombre.text())
+        if not all(c.gmail for c in self.cuentas) and not cabe_etiqueta(nombre):
+            self.aviso("Ese nombre es demasiado largo")
+            return None
+        igual = next((n for n in self.etiquetas() if n.lower() == nombre.lower() and n != viejo), None)
+        if igual and viejo:
+            self.aviso(f"Ya hay una etiqueta «{igual}»")
+            return None
+        return igual or nombre, d.color
+
+    def etiqueta_nueva(self, cs=()):
+        r = self.pedir_etiqueta()
+        if not r:
+            return
+        self.guardar_colores({r[0]: r[1]})
+        if cs:
+            self.etiquetar(cs, r[0], True)
+            return
+        gm = [c for c in ([self.sel] if self.sel else self.cuentas) if c.gmail and r[0] not in c.etiquetas]
+        self.tareas(lambda: [c.crear_carpeta(r[0]) for c in gm],
+                    lambda _, e: (self.poner_propias(), self.aviso(e) if e else None))
+
+    def menu_etiqueta(self, nombre, boton):
+        menu = QMenu(self)
+        menu.addAction("Nombre y color…", lambda: self.editar_etiqueta(nombre))
+        menu.addAction("Eliminar etiqueta…", lambda: self.borrar_etiqueta(nombre))
+        menu.exec(boton.mapToGlobal(QPoint(0, boton.height())))
+
+    def editar_etiqueta(self, viejo):
+        r = self.pedir_etiqueta(viejo)
+        if r and r[0] == viejo:
+            self.guardar_colores({viejo: r[1]})
+            self.poner_propias()
+            self.lista.viewport().update()
+        elif r:
+            self.cambiar_etiqueta(viejo, *r)
+
+    def borrar_etiqueta(self, nombre):
+        if QMessageBox.question(self, "Correo", f"¿Eliminar la etiqueta «{nombre}» de todas las cuentas?\n"
+                                "Los mensajes no se borran.") == QMessageBox.Yes:
+            self.cambiar_etiqueta(nombre)
+
+    def cambiar_etiqueta(self, viejo, nuevo=None, color=None):
+        cs = list(self.cuentas)
+
+        def fin(_, error):
+            if error:
+                self.aviso(error)
+                self.cargar()
+                return
+            self.guardar_colores({nuevo: color} if nuevo else {}, [viejo])
+            a = leer_ajustes()   # en Gmail una regla puede llevar a esa etiqueta
+            gm = {c.correo for c in cs if c.gmail}
+            for g in [g for g in a["reglas"] if g.get("cuenta") in gm and g.get("nombre") == viejo]:
+                if nuevo:
+                    g["carpeta"] = next(k for c in cs if c.correo == g["cuenta"] for k, n in c.propias if n == nuevo)
+                    g["nombre"] = nuevo
+                else:
+                    a["reglas"].remove(g)
+            guardar_ajustes(a)
+            if self.carpeta == "#" + viejo:
+                self.ir("#" + nuevo if nuevo else "recibidos")
+            else:
+                self.cargar()
+            self.aviso("Etiqueta cambiada" if nuevo else "Etiqueta eliminada")
+        self.tareas(lambda: [c.cambiar_etiqueta(viejo, nuevo) for c in cs], fin)
+
+    def pintar_etiquetas(self):
+        """Las etiquetas de la conversación abierta, bajo el asunto. Pulsar una lleva a sus mensajes."""
+        if self.pila.currentWidget() is not self.area:
+            return
+        while self.l_chips.count():
+            w = self.l_chips.takeAt(0).widget()
+            if w:
+                w.hide()
+                w.deleteLater()
+        nombres = self.conv.etiquetas
+        for n in nombres[:6]:
+            fondo, tinta = tinte(self.color_etiqueta(n))
+            b = QPushButton(toolTip=f"Ver todo lo de «{n}»")
+            b.setText(QFontMetrics(b.font()).elidedText(n, Qt.ElideRight, 130).replace("&", "&&"))
+            b.setStyleSheet(f"background: rgba({fondo.red()},{fondo.green()},{fondo.blue()},{fondo.alpha()}); color: "
+                            f"{tinta.name()}; border: none; border-radius: 6px; padding: 3px 9px;")
+            b.clicked.connect(lambda _, n=n: self.ir("#" + n))
+            self.l_chips.addWidget(b)
+        if len(nombres) > 6:
+            self.l_chips.addWidget(QLabel(f"+{len(nombres) - 6}", objectName="tenue"))
+        self.l_chips.addStretch(1)
+        self.zona_chips.setVisible(bool(nombres))
 
     def menu_mover(self):
         cs = self.elegidas()
@@ -1257,16 +1519,32 @@ QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::su
         e.accept()
 
     @staticmethod
-    def punto(color):
+    def punto(color, tam=14):
         pm = QPixmap(32, 32)
         pm.fill(Qt.transparent)
         p = QPainter(pm)
         p.setRenderHint(QPainter.Antialiasing)
         p.setPen(Qt.NoPen)
         p.setBrush(QColor(color))
-        p.drawEllipse(9, 9, 14, 14)
+        p.drawEllipse(16 - tam // 2, 16 - tam // 2, tam, tam)
         p.end()
         pm.setDevicePixelRatio(2)
+        return QIcon(pm)
+
+    @staticmethod
+    def casilla(color, si):
+        """Casilla del color de la etiqueta: el menú, si hay icono, no dibuja la suya."""
+        pm = QPixmap(36, 36)
+        pm.setDevicePixelRatio(2)
+        pm.fill(Qt.transparent)
+        p = QPainter(pm)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setPen(QPen(QColor(color), 1.6))
+        p.setBrush(QColor(color) if si else Qt.NoBrush)
+        p.drawRoundedRect(QRect(2, 2, 14, 14), 4, 4)
+        if si:
+            p.drawPixmap(QPointF(3, 3), trazo("marca", 12, "#ffffff"))
+        p.end()
         return QIcon(pm)
 
     def elegir_cuenta(self, c):
@@ -1275,6 +1553,8 @@ QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::su
 
     def ir(self, carpeta):
         self.carpeta = carpeta
+        if carpeta in self.b_carpetas:
+            self.b_carpetas[carpeta].setChecked(True)
         self.busca, self.limite, self.filtro = "", POR_PAGINA, ""
         self.b_filtros[""].setChecked(True)
         self.e_buscar.clear()
@@ -1371,15 +1651,17 @@ QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::su
         self.b_volver.setVisible(leyendo)
         self.b_todas.setVisible(not leyendo)
         self.b_act.setVisible(not leyendo and not marcadas)
-        for b in (self.b_arch, self.b_pap, self.b_leer, self.b_spam, self.b_mover):
+        for b in (self.b_arch, self.b_pap, self.b_leer, self.b_spam, self.b_mover, self.b_etiq):
             b.setVisible(leyendo or marcadas)
         self.zona_filtros.setVisible(not leyendo and not marcadas and not self.busca)
         self.b_vaciar.setVisible(not leyendo and not marcadas and not self.busca and bool(self.modelo.filas)
                                  and self.carpeta in ("papelera", "spam"))
+        self.b_editar.setVisible(not leyendo and not marcadas and not self.busca and self.carpeta.startswith("#"))
         if self.carpeta in ("enviados", "borradores"):
             self.b_spam.hide()
         self.b_spam.setToolTip("No es spam" if self.carpeta == "spam" else "Es spam")
-        self.b_arch.setVisible((leyendo or marcadas) and (self.carpeta in ("recibidos", "destacados") or bool(self.busca)))
+        self.b_arch.setVisible((leyendo or marcadas) and (self.carpeta in ("recibidos", "destacados")
+                                                             or self.carpeta.startswith("#") or bool(self.busca)))
         self.l_total.setVisible(not leyendo)
         if leyendo:
             self.b_mas.hide()
@@ -1443,7 +1725,11 @@ QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::su
         if not ms:
             self.aviso("Ya está en esa carpeta")
             return
-        self.modelo.quitar(cs)
+        sigue = destino == "archivo" and self.carpeta.startswith("#")   # archivado, pero con su etiqueta
+        if sigue:
+            self.modelo.marcadas = set()
+        else:
+            self.modelo.quitar(cs)
         self.volver()
         if not self.modelo.filas:
             self.estado("No hay mensajes.")
@@ -1451,6 +1737,8 @@ QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::su
         que = "Conversación movida" if len(cs) == 1 else f"{len(cs)} conversaciones movidas"
         que += f" a {nombre}"
         self.al_servidor(lambda: [m.cuenta.mover(m, destino) for m in ms], que)
+        if sigue:
+            self.cargar(callado=True)
 
     def volver(self):
         self.conv = None
@@ -1499,6 +1787,11 @@ QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::su
         l.setSpacing(14)
         t = QLabel(c.ultimo.asunto, objectName="asunto", wordWrap=True, textInteractionFlags=Qt.TextSelectableByMouse)
         l.addWidget(t)
+        self.zona_chips = QWidget()
+        self.l_chips = QHBoxLayout(self.zona_chips)
+        self.l_chips.setContentsMargins(0, 0, 0, 0)
+        self.l_chips.setSpacing(6)
+        l.addWidget(self.zona_chips)
         for n, (m, k) in enumerate(zip(c.mensajes, contenidos)):
             l.addWidget(self.mensaje(m, k, abierto=n == len(contenidos) - 1 or not m.leido))
         pie = QHBoxLayout()
@@ -1517,6 +1810,7 @@ QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::su
         l.addStretch(1)
         self.area.setWidget(w)
         self.pila.setCurrentWidget(self.area)
+        self.pintar_etiquetas()
         self.area.verticalScrollBar().setValue(0)
 
     def mensaje(self, m, k, abierto):

@@ -24,11 +24,20 @@ def foto(n):
         x = m + W - 10 - 25 * i; p.setPen(Qt.NoPen); p.setBrush(QColor("#8b8f96")); p.drawEllipse(QPointF(x, m + 14), 9, 9)
         p.setPen(QColor("#ffffff")); p.drawText(QRectF(x - 9, m + 4, 18, 19), Qt.AlignCenter, t)
     p.end(); im.save(f"{sal}/{n}-{'oscuro' if osc else 'claro'}.png")
+espera(lambda: v.modelo.filas)
+import titan_mail_motor as M
+ETIQ = {"Casa": "#188038", "Facturas": "#d93025", "Familia": "#a142f4", "Trabajo": "#e8710a"}; v.guardar_colores(ETIQ)
+for quien, nombres in (("Lucía Ferrer", ["Familia"]), ("Andrés Pol", ["Trabajo"]), ("Nadia Vidal", ["Trabajo"]), ("Compañía del Agua", ["Casa", "Facturas"]), ("Comunidad de vecinos", ["Casa"]), ("Clínica Dental Sol", ["Familia"])):
+    f = [c for c in v.modelo.filas if c.ultimo.de == quien][:1]; [v.etiquetar(f, n, True) for n in nombres]
+v.tareas.ex.submit(lambda: 0).result(); espera(lambda: "#Casa" in v.b_carpetas)
 espera(lambda: v.modelo.filas and v.b_carpetas["recibidos"].cuantos.text())
 foto("1-recibidos")
 v.panel.hide()
 c = next(c for c in v.modelo.filas if len(c.mensajes) == 3); v.abrir(c); espera(lambda: v.pila.currentWidget() is v.area); foto("2-conversacion")
 h = next(c for c in v.modelo.filas if "huerto" in c.ultimo.asunto); v.abrir(h); espera(lambda: v.pila.currentWidget() is v.area and v.conv is h); foto("4-boletin")
 v.volver(); P = v.panel; v.redactar(cuenta=v.cuentas[0], para="Lucía Ferrer <lucia@correo.example>", asunto="Postre del día 30", formato="<div>Hola, Lucía:</div><div><br></div><div>Al final llevamos <b>tarta de manzana</b>. Falta comprar:</div><ul><li>Velas</li><li>Helado</li></ul><div>¡Nos vemos el miércoles!</div>", adjuntos=[("receta.pdf", b"x" * 91000)]); espera(lambda: True); foto("3-redactar")
-P.hide(); d = A.Opciones(v); d.show(); espera(lambda: True); d.grab().save(f"{sal}/5-opciones-{'oscuro' if modo == 'dark' else 'claro'}.png"); d.close()
+P.hide(); v.ir("#Trabajo"); espera(lambda: len(v.modelo.filas) == 2); foto("6-etiqueta"); v.ir("recibidos"); espera(lambda: len(v.modelo.filas) > 9)
+def suelta(n, w): w.grab().save(f"{sal}/{n}-{'oscuro' if modo == 'dark' else 'claro'}.png")
+v.modelo.marcadas = {v.modelo.filas[3]}; v.botones(); QTimer.singleShot(400, lambda: (suelta("7-menu", app.activePopupWidget()), app.activePopupWidget().close())); v.menu_etiquetas(); v.modelo.marcadas = set()
+d = A.EditarEtiqueta(v, "Facturas", "#d93025"); d.show(); espera(lambda: True); suelta("8-editar", d); d.close(); d = A.Opciones(v); d.show(); espera(lambda: True); d.grab().save(f"{sal}/5-opciones-{'oscuro' if modo == 'dark' else 'claro'}.png"); d.close()
 [m.cuenta.marcar(m, "\\Seen", False) for x in (c, h) for m in x.visibles[-1:]]
