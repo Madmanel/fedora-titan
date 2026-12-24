@@ -59,6 +59,7 @@ Requires:       xfsprogs
 Requires:       dosfstools
 Requires:       exfatprogs
 Requires:       ntfsprogs
+Requires:       smartmontools
 # Vídeos
 Requires:       mpv-libs
 # Móvil Android: kcd (conexión), scrcpy (pantalla y apps) y sshfs (ver sus archivos).
@@ -73,6 +74,8 @@ Requires:       libwinpr
 Requires:       libvncserver
 Requires:       openssh-clients
 Requires:       libsecret
+# Primeros pasos: clave con la que se comprueba RPM Fusion antes de añadirlo
+Requires:       distribution-gpg-keys
 # USB de arranque (wimlib: instaladores de Windows con install.wim de más de 4 GB)
 Requires:       wimlib-utils
 

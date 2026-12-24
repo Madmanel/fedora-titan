@@ -1,4 +1,4 @@
-#!/usr/bin/python3
+#!/usr/bin/python3 -s
 """Calculadora de Titan: modo básico y científico, historial, memoria y copiar/pegar."""
 import ast
 import json
@@ -129,8 +129,8 @@ class Calculator(QMainWindow):
         self.settings = QSettings("Titan", "Calculator")
         self.setWindowTitle("Calculadora")
         self.setWindowIcon(QIcon.fromTheme("titan-calculator", QIcon.fromTheme("accessories-calculator")))
-        self.resize(330, 500)
-        self.setMinimumSize(290, 400)
+        self.resize(270, 380)
+        self.setMinimumSize(250, 340)
         self.expr = ""
         self.just_evaluated = False
         self.ans = 0.0
@@ -144,7 +144,7 @@ class Calculator(QMainWindow):
         central = QWidget()
         self.setCentralWidget(central)
         outer = QVBoxLayout(central)
-        outer.setContentsMargins(14, 14, 14, 14)
+        outer.setContentsMargins(10, 10, 10, 10)
         outer.setSpacing(0)
         body = QHBoxLayout()
         body.setSpacing(10)
@@ -153,23 +153,23 @@ class Calculator(QMainWindow):
         left = QWidget()
         root = QVBoxLayout(left)
         root.setContentsMargins(0, 0, 0, 0)
-        root.setSpacing(10)
+        root.setSpacing(6)
         body.addWidget(left, 1)
 
         self.display = QLineEdit("0")
         self.display.setReadOnly(True)
         self.display.setFocusPolicy(Qt.NoFocus)
         self.display.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-        self.display.setMinimumHeight(72)
+        self.display.setMinimumHeight(54)
         estilo(self.display, lambda: 
             f"QLineEdit {{ background: {self.card}; color: {self.fg}; border: 1px solid rgba(128,128,128,0.25);"
-            f" border-radius: 14px; padding: 8px 14px; font-size: 28px; font-weight: 400; }}")
+            f" border-radius: 14px; padding: 4px 12px; font-size: 25px; font-weight: 400; }}")
         root.addWidget(self.display)
 
         self.preview = QLabel("")
         self.preview.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
         estilo(self.preview, lambda: f"color: {self.dim}; font-size: 13px; padding-right: 6px;")
-        self.preview.setMinimumHeight(20)
+        self.preview.setMinimumHeight(16)
         root.addWidget(self.preview)
 
         # ------------------------- fila de teclados: científico (izq.) + básico (der.)
@@ -179,7 +179,7 @@ class Calculator(QMainWindow):
         self.sci_panel = QWidget()
         sci_grid = QGridLayout(self.sci_panel)
         sci_grid.setContentsMargins(0, 0, 0, 0)
-        sci_grid.setSpacing(8)
+        sci_grid.setSpacing(6)
         sci_buttons = [
             ("(", "("), (")", ")"), ("√", "√("), ("x²", "²"),
             ("xʸ", "^"), ("π", "π"), ("1/x", "1/("), ("n!", "fact("),
@@ -190,7 +190,7 @@ class Calculator(QMainWindow):
         for i, (text, action) in enumerate(sci_buttons):
             b = QPushButton(text)
             b.setFocusPolicy(Qt.NoFocus)
-            b.setMinimumHeight(46)
+            b.setMinimumHeight(36)
             b.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
             estilo(b, lambda: 
                 f"QPushButton {{ background: {self.btn_bg}; color: {self.accent};"
@@ -212,7 +212,7 @@ class Calculator(QMainWindow):
         keypad_widget = QWidget()
         grid = QGridLayout(keypad_widget)
         grid.setContentsMargins(0, 0, 0, 0)
-        grid.setSpacing(8)
+        grid.setSpacing(6)
         keypad_row.addWidget(keypad_widget, 1)
         root.addLayout(keypad_row, 1)
 
@@ -226,22 +226,22 @@ class Calculator(QMainWindow):
         for i, (text, action) in enumerate(buttons):
             b = QPushButton(text)
             b.setFocusPolicy(Qt.NoFocus)
-            b.setMinimumHeight(46)
+            b.setMinimumHeight(36)
             b.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
             if action in ("÷", "×", "−", "+", "="):
                 estilo(b, lambda: 
-                    f"QPushButton {{ background: {self.accent}; color: white; border: none; border-radius: 13px;"
+                    f"QPushButton {{ background: {self.accent}; color: white; border: none; border-radius: 10px;"
                     f" font-size: 20px; font-weight: 400; }}"
                     f"QPushButton:pressed {{ background: {self.btn_hover}; color: {self.fg}; }}")
             elif action in ("C", "back", "percent", "negate"):
                 estilo(b, lambda: 
                     f"QPushButton {{ background: {self.btn_bg}; color: {self.accent}; border: 1px solid rgba(128,128,128,0.22);"
-                    f" border-radius: 13px; font-size: 18px; font-weight: 400; }}"
+                    f" border-radius: 10px; font-size: 18px; font-weight: 400; }}"
                     f"QPushButton:hover {{ background: {self.btn_hover}; }}")
             else:
                 estilo(b, lambda: 
                     f"QPushButton {{ background: {self.num_bg}; color: {self.fg}; border: 1px solid rgba(128,128,128,0.18);"
-                    f" border-radius: 13px; font-size: 19px; font-weight: 400; }}"
+                    f" border-radius: 10px; font-size: 19px; font-weight: 400; }}"
                     f"QPushButton:hover {{ background: {self.btn_hover}; }}")
             b.clicked.connect(lambda checked=False, a=action: self.press(a))
             grid.addWidget(b, i // 4, i % 4)
@@ -251,14 +251,14 @@ class Calculator(QMainWindow):
         bar.setSpacing(8)
         btn_style = lambda: (
             f"QPushButton {{ background: {self.num_bg}; color: {self.fg};"
-            f" border: 1px solid rgba(128,128,128,0.28); border-radius: 11px;"
-            f" padding: 7px 12px; font-size: 13px; font-weight: 400; }}"
+            f" border: 1px solid rgba(128,128,128,0.28); border-radius: 9px;"
+            f" padding: 5px 10px; font-size: 13px; font-weight: 400; }}"
             f"QPushButton:hover {{ background: {self.btn_hover}; }}"
             f"QPushButton:checked {{ background: {self.accent}; color: white; border: 1px solid {self.accent}; }}")
         self.btn_sci = QPushButton("Científica")
         self.btn_sci.setCheckable(True)
         self.btn_sci.setFocusPolicy(Qt.NoFocus)
-        self.btn_sci.setMinimumHeight(34)
+        self.btn_sci.setMinimumHeight(30)
         self.btn_sci.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.btn_sci.setToolTip("Mostrar u ocultar las funciones científicas (Ctrl+E)")
         estilo(self.btn_sci, btn_style)
@@ -267,7 +267,7 @@ class Calculator(QMainWindow):
         self.btn_hist = QPushButton("Historial")
         self.btn_hist.setCheckable(True)
         self.btn_hist.setFocusPolicy(Qt.NoFocus)
-        self.btn_hist.setMinimumHeight(34)
+        self.btn_hist.setMinimumHeight(30)
         self.btn_hist.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.btn_hist.setToolTip("Mostrar u ocultar el historial de operaciones (Ctrl+H)")
         estilo(self.btn_hist, btn_style)
@@ -338,7 +338,7 @@ class Calculator(QMainWindow):
             self.set_scientific(True)
         if saved_hist:
             self.set_history(True)
-        geo = self.settings.value("geometry")
+        geo = self.settings.value("ventana")
         if geo:
             try:
                 self.restoreGeometry(geo)
@@ -424,12 +424,12 @@ class Calculator(QMainWindow):
             return
         c.layout().activate()
         ms = c.layout().minimumSize()
-        min_w = 280
+        min_w = 250
         if self.scientific:
             min_w += 280
         if self.history_visible:
             min_w += 215
-        self.setMinimumSize(min_w, max(380, ms.height()))
+        self.setMinimumSize(min_w, max(340, ms.height()))
 
     def set_scientific(self, on, adjust=True):
         was = self.scientific
@@ -659,7 +659,7 @@ class Calculator(QMainWindow):
 
     def closeEvent(self, event):
         try:
-            self.settings.setValue("geometry", self.saveGeometry())
+            self.settings.setValue("ventana", self.saveGeometry())
             self.settings.setValue("scientific", "true" if self.scientific else "false")
             self.settings.setValue("history_visible", "true" if self.history_visible else "false")
             self._save_history()

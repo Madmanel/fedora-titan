@@ -1,4 +1,4 @@
-#!/usr/bin/python3
+#!/usr/bin/python3 -s
 """
 qt-appearance — Ajustes de apariencia unificados para todo el escritorio Qt.
 Un único sitio para: tema/paleta/fuente/iconos Qt, ventanas y panel de Qt Shell,
@@ -1457,6 +1457,9 @@ class AppearanceWindow(QMainWindow):
             ("Cuentas", "Google, Microsoft y otras cuentas de correo, calendario, contactos y archivos.", "goa-panel",
              ["cuentas", "google", "gmail", "microsoft", "outlook", "hotmail", "correo", "imap", "calendario",
               "contactos", "onedrive"], 9),
+            ("Códecs y Chrome", "Instalar los códecs de vídeo y sonido y Google Chrome.", "titan-welcome",
+             ["codecs", "video", "sonido", "h264", "h265", "rpm fusion", "chrome", "navegador", "primeros pasos"],
+             ("titan-welcome", [])),
             ("Sistema", "Información del equipo, del escritorio y versiones.", "computer",
              ["sistema", "informacion", "acerca", "version", "kernel", "equipo"], 10),
         ]

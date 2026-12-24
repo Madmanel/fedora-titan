@@ -81,6 +81,11 @@ enum decoration_layout_action_t
     DECORATION_ACTION_MINIMIZE        = 5,
 };
 
+/* Zona de agarre invisible por fuera del marco, sobre la sombra (px) */
+static constexpr int RESIZE_OUTER_MARGIN = 8;
+/* Largo de las esquinas a lo largo de cada borde: ahí se redimensiona en diagonal (px) */
+static constexpr int RESIZE_CORNER_LENGTH = 16;
+
 class decoration_theme_t;
 /**
  * Manages the layout of the decorations, i.e positioning of the title,
@@ -120,6 +125,9 @@ class decoration_layout_t
         uint32_t edges;
     };
 
+    /** Handle the pointer entering the decoration at (x, y) */
+    void handle_enter(int x, int y);
+
     /** Handle motion event to (x, y) relative to the decoration */
     action_response_t handle_motion(int x, int y);
 
@@ -145,6 +153,10 @@ class decoration_layout_t
     const int button_padding;
     const decoration_theme_t& theme;
 
+    /* Size of the whole decoration, as given to resize() */
+    int total_width  = 0;
+    int total_height = 0;
+
     std::function<void(wlr_box)> damage_callback;
 
     std::vector<std::unique_ptr<decoration_area_t>> layout_areas;
@@ -163,8 +175,11 @@ class decoration_layout_t
 
     /** Calculate resize edges based on @current_input */
     uint32_t calculate_resize_edges() const;
-    /** Update the cursor based on @current_input */
-    void update_cursor() const;
+    /**
+     * Update the cursor based on @current_input
+     * @param force Set it even if Wayfire believes it is already set.
+     */
+    void update_cursor(bool force = false) const;
 
     /**
      * Find the layout area at the given coordinates, if any

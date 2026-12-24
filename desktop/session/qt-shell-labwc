@@ -26,7 +26,7 @@ panel)
 msg)
     shift; exec quickshell -p "$SHELL_DIR" ipc call shell "$@" ;;
 modo)
-    exec python3 "$BASE/modo.py" "$2" ;;
+    exec /usr/bin/python3 -s "$BASE/modo.py" "$2" ;;
 bloquear)
     # Vuelve cuando la pantalla ya está bloqueada (lo necesita swayidle antes de suspender)
     f="${XDG_RUNTIME_DIR:?}/titan-bloqueada"
@@ -102,5 +102,5 @@ done
 CONF="${XDG_RUNTIME_DIR:?}/titan-labwc"
 rm -rf "$CONF"; cp -r "$BASE/config" "$CONF"
 trap 'rm -rf "$CONF"' EXIT
-/usr/bin/python3 "$BASE/modo.py" actual >/dev/null 2>&1 || true
+/usr/bin/python3 -s "$BASE/modo.py" actual >/dev/null 2>&1 || true
 labwc -C "$CONF" >"$LOG" 2>&1

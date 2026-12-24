@@ -1,4 +1,4 @@
-#!/usr/bin/python3
+#!/usr/bin/python3 -s
 """Escritorio remoto: usar otros equipos (Windows por RDP, VNC y SSH) desde pestañas.
 
 La imagen, el ratón y el teclado los lleva titan_pantalla.py; SSH usa el emulador de titan-terminal.

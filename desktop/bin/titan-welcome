@@ -1,0 +1,440 @@
+#!/usr/bin/python3 -s
+"""Primeros pasos: la primera vez que se entra ofrece lo que la ISO no puede llevar (códecs y Chrome).
+
+Esta ventana corre sin permisos; instala /usr/libexec/titan-welcome-helper, que se abre con pkexec.
+Al cerrarla no queda nada en marcha. Con «--inicio» (al entrar en la sesión) solo se enseña si falta
+algo y quien entra puede administrar el equipo."""
+import grp
+import json
+import os
+import shutil
+import subprocess
+import sys
+
+MARCA = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"),
+                     "titan", "primeros-pasos")
+AYUDANTE = ["pkexec", "/usr/libexec/titan-welcome-helper"]
+ANCHO = 400             # herramienta pequeña: ventana compacta
+
+
+def instalado(que):
+    if que == "chrome":
+        return os.path.exists("/opt/google/chrome/chrome")
+    # Valen los que se suman al ffmpeg de Fedora y el ffmpeg completo de RPM Fusion
+    try:
+        return any(subprocess.run(["rpm", "-q", "--quiet", p]).returncode == 0
+                   for p in ("libavcodec-freeworld", "ffmpeg-libs"))
+    except OSError:
+        return False
+
+
+def en_vivo():
+    """Sesión de la ISO, sin instalar."""
+    try:
+        with open("/proc/cmdline", encoding="utf-8") as fh:
+            return "rd.live.image" in fh.read().split()
+    except OSError:
+        return False
+
+
+def administra():
+    try:
+        return grp.getgrnam("wheel").gr_gid in os.getgroups()
+    except KeyError:
+        return False
+
+
+def apuntar():
+    """No volver a salir sola."""
+    try:
+        os.makedirs(os.path.dirname(MARCA), exist_ok=True)
+        open(MARCA, "w").close()
+    except OSError:
+        pass
+
+
+# Antes de cargar Qt: en casi todos los inicios de sesión no hay nada que enseñar
+if __name__ == "__main__" and "--inicio" in sys.argv[1:]:
+    if os.path.exists(MARCA) or en_vivo() or not administra():
+        sys.exit(0)
+    if instalado("codecs") and instalado("chrome"):
+        apuntar()
+        sys.exit(0)
+
+from PySide6.QtCore import QPointF, QProcess, QRectF, QSize, Qt, QTimer, Signal  # noqa: E402
+from PySide6.QtGui import QColor, QPainter, QPen, QPixmap  # noqa: E402
+from PySide6.QtNetwork import QNetworkInformation  # noqa: E402
+from PySide6.QtWidgets import (  # noqa: E402
+    QAbstractButton, QApplication, QFrame, QHBoxLayout, QLabel, QMainWindow, QProgressBar, QPushButton,
+    QVBoxLayout, QWidget,
+)
+
+from titan_common import accent, init_app, instancia_unica, is_dark, seguir_modo, theme_icon  # noqa: E402
+
+COSAS = (
+    ("codecs", "Códecs de vídeo y sonido", "Hacen falta para ver muchos vídeos", "applications-multimedia"),
+    ("chrome", "Google Chrome", "De la web oficial de Google", "google-chrome"),
+)
+
+
+# ------------------------------------------------------------------ aspecto
+
+def colores():
+    """Los mismos valores que usa el Centro de control."""
+    a = accent()
+    luma = 0.299 * a.red() + 0.587 * a.green() + 0.114 * a.blue()
+    if is_dark():
+        c = dict(bg="#171922", card="#222633", fg="#f2f5fb", dim="#9aa5b8", line="#343a4a", hover="#2c303d",
+                 panel="#222633", peligro="#ff7b86", peligro_bg="#4b2a30", bien="#8bd49c", sobre_bien="#1d1d1f",
+                 apagado="#3a4050")
+    else:
+        c = dict(bg="#f3f5fa", card="#ffffff", fg="#1d1d1f", dim="#6f7680", line="#dce2ec", hover="#e5ebf4",
+                 panel="#f0f3f8", peligro="#c62828", peligro_bg="#fdecea", bien="#2e7d32", sobre_bien="#ffffff",
+                 apagado="#d5dbe5")
+    c.update(acento=a.name(), acento2=a.lighter(110).name(), sobre="#1d1d1f" if luma > 165 else "#ffffff")
+    return c
+
+
+def hoja(c):
+    return f"""
+QMainWindow {{ background: {c['bg']}; }}
+QWidget {{ color: {c['fg']}; }}
+QLabel {{ background: transparent; }}
+QLabel#fuerte {{ font-weight: 600; }}
+QLabel#dim {{ color: {c['dim']}; }}
+QLabel#aviso {{ background: {c['peligro_bg']}; color: {c['peligro']}; border-radius: 8px; padding: 9px 12px; }}
+QFrame#tarjeta {{ background: {c['card']}; border: 1px solid {c['line']}; border-radius: 12px; }}
+QFrame#raya {{ background: {c['line']}; border: none; max-height: 1px; min-height: 1px; }}
+QPushButton {{ background: {c['card']}; border: 1px solid {c['line']}; border-radius: 8px; padding: 6px 14px; }}
+QPushButton:hover {{ background: {c['hover']}; }}
+QPushButton:focus {{ border: 1px solid {c['acento']}; }}
+QPushButton:disabled {{ color: {c['dim']}; background: {c['panel']}; }}
+QPushButton#primario {{ background: {c['acento']}; color: {c['sobre']}; border: 1px solid {c['acento']}; padding: 6px 22px; }}
+QPushButton#primario:hover {{ background: {c['acento2']}; }}
+QPushButton#primario:disabled {{ background: {c['panel']}; color: {c['dim']}; border-color: {c['line']}; }}
+QProgressBar {{ background: {c['line']}; border: none; border-radius: 2px; max-height: 4px; min-height: 4px; }}
+QProgressBar::chunk {{ background: {c['acento']}; border-radius: 2px; }}
+"""
+
+
+def etiqueta(texto="", nombre="", ajustar=False):
+    e = QLabel(texto)
+    e.setTextFormat(Qt.PlainText)
+    e.setObjectName(nombre)
+    e.setWordWrap(ajustar)
+    return e
+
+
+class Interruptor(QAbstractButton):
+    """El interruptor del Centro de control (36x20)."""
+
+    def __init__(self, nombre):
+        super().__init__()
+        self.setCheckable(True)
+        self.setChecked(True)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setFixedSize(40, 24)
+        self.setAccessibleName(nombre)
+
+    def paintEvent(self, _):
+        c = colores()
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.translate(2, 2)
+        if self.hasFocus():
+            p.setPen(QPen(QColor(c["acento"]), 1))
+            p.drawRoundedRect(QRectF(-1.5, -1.5, 39, 23), 11.5, 11.5)
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(c["acento"] if self.isChecked() else c["apagado"]))
+        p.drawRoundedRect(QRectF(0.5, 0.5, 35, 19), 9.5, 9.5)
+        p.setBrush(QColor("#ffffff"))
+        p.setOpacity(0.9)
+        p.drawEllipse(QPointF(26 if self.isChecked() else 10, 10), 7.5, 7.5)
+
+
+def marca(tipo, lado, dpr):
+    """Círculo con el estado: bien o mal."""
+    c = colores()
+    pm = QPixmap(QSize(lado, lado) * dpr)
+    pm.setDevicePixelRatio(dpr)
+    pm.fill(Qt.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.Antialiasing)
+    p.scale(lado / 20, lado / 20)
+    p.setPen(Qt.NoPen)
+    p.setBrush(QColor(c["bien" if tipo == "bien" else "peligro"]))
+    p.drawEllipse(QPointF(10, 10), 9, 9)
+    p.setPen(QPen(QColor(c["sobre_bien"]), 1.8, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+    if tipo == "bien":
+        p.drawPolyline([QPointF(6, 10.3), QPointF(8.8, 13), QPointF(14, 7.4)])
+    else:
+        p.drawLine(QPointF(10, 5.8), QPointF(10, 10.8))
+        p.drawPoint(QPointF(10, 14))
+    p.end()
+    return pm
+
+
+class Fila(QWidget):
+    cambiada = Signal()
+
+    def __init__(self, que, nombre, detalle, icono):
+        super().__init__()
+        self.que, self.nombre, self.detalle, self.nombre_icono = que, nombre, detalle, icono
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(12, 9, 12, 9)
+        lay.setSpacing(10)
+        self.icono = QLabel()
+        self.icono.setFixedSize(32, 32)
+        lay.addWidget(self.icono)
+        col = QVBoxLayout()
+        col.setSpacing(0)
+        col.addWidget(etiqueta(nombre, "fuerte"))
+        self.d = etiqueta("", "dim")
+        col.addWidget(self.d)
+        lay.addLayout(col, 1)
+        self.boton = Interruptor(nombre)
+        self.boton.toggled.connect(self.cambiada)
+        lay.addWidget(self.boton)
+        self.senal = QLabel()
+        self.senal.setFixedSize(20, 20)
+        lay.addWidget(self.senal)
+        self.poner("hecho" if instalado(que) else "elegir")
+
+    def poner(self, estado, detalle=""):
+        """elegir, espera, ahora, hecho o mal"""
+        self.estado = estado
+        self.d.setText(detalle or {"espera": "En espera", "ahora": "Preparando…", "hecho": "Instalado",
+                                   "mal": "Sin instalar"}.get(estado, self.detalle))
+        self.boton.setVisible(estado == "elegir")
+        self.senal.setVisible(estado in ("hecho", "mal"))
+        self.pintar()
+
+    def elegida(self):
+        return self.estado == "elegir" and self.boton.isChecked()
+
+    def pintar(self):
+        self.icono.setPixmap(theme_icon(self.nombre_icono, "video-x-generic").pixmap(QSize(32, 32)))
+        self.senal.setPixmap(marca("mal" if self.estado == "mal" else "bien", 20, self.devicePixelRatioF()))
+
+
+# ------------------------------------------------------------------ ventana
+
+class Ventana(QMainWindow):
+    def __init__(self):
+        super().__init__()
+        self.setWindowTitle("Primeros pasos")
+        self.proceso, self.resto, self.error, self.fase = None, b"", "", "elegir"
+        w = QWidget()
+        self.setCentralWidget(w)
+        self.lay = lay = QVBoxLayout(w)
+        lay.setContentsMargins(14, 12, 14, 12)
+        lay.setSpacing(10)
+        self.texto = etiqueta("", "", True)
+        lay.addWidget(self.texto)
+        t = QFrame()
+        t.setObjectName("tarjeta")
+        tl = QVBoxLayout(t)
+        tl.setContentsMargins(0, 0, 0, 0)
+        tl.setSpacing(0)
+        self.filas = {}
+        for c in COSAS:
+            if self.filas:
+                raya = QFrame()
+                raya.setObjectName("raya")
+                tl.addWidget(raya)
+            f = self.filas[c[0]] = Fila(*c)
+            f.cambiada.connect(self.pintar)
+            tl.addWidget(f)
+        lay.addWidget(t)
+        self.barra = QProgressBar()
+        self.barra.setTextVisible(False)
+        lay.addWidget(self.barra)
+        self.aviso = etiqueta("", "aviso", True)
+        lay.addWidget(self.aviso)
+        pie = QHBoxLayout()
+        self.b_red = QPushButton("Conectar…")
+        self.b_red.clicked.connect(lambda: subprocess.Popen(["qt-net-tray", "--window"], start_new_session=True))
+        self.b_no = QPushButton("Ahora no")
+        self.b_no.clicked.connect(self.izquierdo)
+        self.b_si = QPushButton("Instalar")
+        self.b_si.setObjectName("primario")
+        self.b_si.setDefault(True)
+        self.b_si.clicked.connect(self.principal)
+        for b in (self.b_red, self.b_no, self.b_si):
+            b.setCursor(Qt.PointingHandCursor)
+        pie.addWidget(self.b_no)
+        pie.addStretch(1)
+        pie.addWidget(self.b_red)
+        pie.addWidget(self.b_si)
+        lay.addLayout(pie)
+
+        QNetworkInformation.loadBackendByFeatures(QNetworkInformation.Feature.Reachability)
+        self.red = QNetworkInformation.instance()
+        if self.red:
+            self.red.reachabilityChanged.connect(lambda _: self.pintar())
+        self.tema()
+        seguir_modo(lambda _: self.tema())
+        self.b_si.setFocus()
+
+    def tema(self):
+        self.setStyleSheet(hoja(colores()))
+        for f in self.filas.values():
+            f.pintar()
+        self.pintar()
+
+    def conectado(self):
+        """Solo dice que no si es seguro: sin NetworkManager se intenta igual."""
+        r = QNetworkInformation.Reachability
+        return not self.red or self.red.reachability() not in (r.Disconnected, r.Local, r.Site)
+
+    def pintar(self):
+        faltan = [f for f in self.filas.values() if f.estado != "hecho"]
+        elegir = self.fase == "elegir"
+        sin_red = elegir and bool(faltan) and not self.conectado()
+        self.texto.setText({
+            "elegir": "Por sus licencias no pueden venir de serie. Se instalan ahora y luego se actualizan con el sistema."
+                      if faltan else "Ya está todo instalado.",
+            "trabajo": "Puedes seguir usando el equipo mientras se instala.",
+            "fin": "Ya está todo listo.",
+            "mal": "Algo no se ha podido instalar.",
+        }[self.fase])
+        self.barra.setVisible(self.fase == "trabajo")
+        aviso = "Conéctate a Internet para poder instalarlos." if sin_red else self.error if self.fase == "mal" else ""
+        self.aviso.setText(aviso)
+        self.aviso.setVisible(bool(aviso))
+        self.b_red.setVisible(sin_red)
+        cerrar = self.fase == "fin" or (elegir and not faltan)
+        self.b_no.setVisible(not cerrar)
+        self.b_no.setText({"trabajo": "Cancelar", "mal": "Cerrar"}.get(self.fase, "Ahora no"))
+        self.b_si.setVisible(self.fase != "trabajo")
+        self.b_si.setText("Cerrar" if cerrar else "Reintentar" if self.fase == "mal" else "Instalar")
+        self.b_si.setEnabled(cerrar or self.fase == "mal"
+                             or (not sin_red and any(f.elegida() for f in faltan)))
+        self.lay.activate()
+        self.setFixedSize(ANCHO, self.lay.totalHeightForWidth(ANCHO))
+
+    # ---- botones
+
+    def izquierdo(self):
+        if self.fase == "trabajo":
+            self.b_no.setEnabled(False)
+            self.proceso.write(b"cancelar\n")
+            return
+        if self.fase == "elegir":
+            apuntar()                   # «Ahora no»: no insistir en cada inicio
+        self.close()
+
+    def principal(self):
+        if self.fase == "mal":
+            for f in self.filas.values():
+                if f.estado == "mal":
+                    f.poner("elegir")
+            self.empezar()
+        elif self.fase == "fin" or not any(f.estado == "elegir" for f in self.filas.values()):
+            self.close()
+        else:
+            self.empezar()
+
+    # ---- instalación
+
+    def empezar(self):
+        cosas = [q for q, f in self.filas.items() if f.elegida()]
+        if not cosas:
+            return
+        self.pedidas = cosas
+        for q in cosas:
+            self.filas[q].poner("espera")
+        for f in self.filas.values():
+            f.boton.setEnabled(False)
+        self.fase, self.error, self.resto = "trabajo", "", b""
+        self.b_no.setEnabled(True)
+        self.barra.setRange(0, 0)
+        self.proceso = QProcess(self)
+        self.proceso.setProcessChannelMode(QProcess.ForwardedErrorChannel)
+        self.proceso.readyReadStandardOutput.connect(self.leer)
+        self.proceso.finished.connect(lambda codigo, _e: self.acabar(codigo))
+        self.proceso.errorOccurred.connect(
+            lambda e: self.acabar(1) if e == QProcess.FailedToStart else None)
+        self.proceso.start(AYUDANTE[0], AYUDANTE[1:] + cosas)
+        self.pintar()
+
+    def leer(self):
+        *lineas, self.resto = (self.resto + bytes(self.proceso.readAllStandardOutput())).split(b"\n")
+        for ln in lineas:
+            try:
+                m = json.loads(ln)
+            except ValueError:
+                continue
+            f = self.filas.get(m.get("que"))
+            if f:
+                f.poner(m["estado"], m.get("texto", ""))
+            if m.get("error"):
+                self.error = m["error"]
+            if "parte" in m:                # None: no se sabe cuánto falta
+                self.barra.setRange(0, 0 if m["parte"] is None else 1000)
+                self.barra.setValue(int((m["parte"] or 0) * 1000))
+            if "cancelable" in m:
+                self.b_no.setEnabled(m["cancelable"])
+
+    def acabar(self, codigo):
+        self.leer()
+        self.proceso = None
+        for f in self.filas.values():
+            f.boton.setEnabled(True)
+        pedidas = [self.filas[q] for q in self.pedidas]
+        for f in pedidas:
+            if f.estado in ("espera", "ahora"):
+                f.poner("elegir")
+        self.b_no.setEnabled(True)
+        if any(f.estado == "mal" for f in pedidas):
+            self.fase = "mal"
+        elif all(f.estado == "hecho" for f in pedidas):
+            self.fase = "fin"
+            apuntar()
+        elif codigo in (126, 127, 130):     # contraseña no dada o cancelado: como estaba
+            self.fase = "elegir"
+        else:
+            self.fase, self.error = "mal", self.error or "La instalación se ha cortado. Vuelve a intentarlo."
+            for f in pedidas:
+                if f.estado == "elegir":
+                    f.poner("mal")
+        self.pintar()
+        if not self.isVisible():
+            self.avisar()
+            QApplication.quit()
+        elif not self.isActiveWindow():
+            QApplication.alert(self)
+
+    def avisar(self):
+        """La ventana se cerró a medias: el resultado llega como notificación."""
+        textos = {"fin": "Ya está todo instalado.", "mal": self.error}
+        if self.fase in textos and shutil.which("notify-send"):
+            subprocess.run(["notify-send", "-a", "Primeros pasos", "-i", "titan-welcome", "Primeros pasos",
+                            textos[self.fase]])
+
+    def closeEvent(self, e):
+        e.accept()
+        if self.proceso:
+            self.hide()                     # sigue sin ventana hasta acabar y entonces termina
+        else:
+            QTimer.singleShot(0, QApplication.quit)
+
+
+def main():
+    app = QApplication(sys.argv[:1])
+    app.setQuitOnLastWindowClosed(False)
+    v = None
+
+    def recibir(*_):
+        if v:
+            v.show()
+    if not instancia_unica("titan-welcome", sys.argv[1:], recibir):
+        return 0
+    init_app(app, "titan-welcome", "titan-welcome")
+    v = Ventana()
+    v.show()
+    return app.exec()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

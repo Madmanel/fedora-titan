@@ -1,8 +1,7 @@
-#!/usr/bin/python3
+#!/usr/bin/python3 -s
 """Vídeos: reproductor de vídeo. Lo abre todo, como VLC, pero sin nada que configurar.
 
 El motor (libmpv) está en titan_mpv.py; aquí solo está la ventana."""
-import glob
 import hashlib
 import json
 import os
@@ -10,7 +9,7 @@ import re
 import sys
 import time
 
-from PySide6.QtCore import QEvent, QPoint, QPointF, QRectF, QSize, Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import QEvent, QPoint, QPointF, QProcess, QRectF, QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QActionGroup, QColor, QIcon, QImage, QKeySequence, QPainter, QPainterPath, QPen, QPixmap, QShortcut
 from PySide6.QtWidgets import (
     QApplication, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QInputDialog, QLabel, QMainWindow, QMenu,
@@ -73,25 +72,6 @@ QPushButton#primario:hover {{ background: {c['acento2']}; }}
 QPushButton#plano {{ background: transparent; border-color: transparent; color: {c['dim']}; }}
 QPushButton#plano:hover {{ background: {c['hover']}; color: {c['fg']}; }}
 """
-
-
-def orden_codecs():
-    """Orden que instala todos los códecs de una vez y la aceleración de la gráfica de este equipo.
-    libavcodec-freeworld se suma al ffmpeg de Fedora: no quita ni sustituye nada."""
-    marcas = set()
-    for f in glob.glob("/sys/class/drm/card*/device/vendor"):
-        try:
-            with open(f) as fh:
-                marcas.add(fh.read().strip())
-        except OSError:
-            pass
-    rf = "https://mirrors.rpmfusion.org/{0}/fedora/rpmfusion-{0}-release-$(rpm -E %fedora).noarch.rpm"
-    orden = [f"sudo dnf install {rf.format('free')} {rf.format('nonfree')}",
-             "sudo dnf install libavcodec-freeworld"
-             + (" mesa-va-drivers-freeworld" if "0x1002" in marcas else "")]     # AMD
-    if "0x8086" in marcas:                                                        # Intel
-        orden.append("sudo dnf install intel-media-driver --allowerasing")
-    return " && ".join(orden)
 
 
 def reloj(s):
@@ -595,11 +575,11 @@ class Ventana(QMainWindow):
         fila.addStretch(1)
         b = QPushButton("Volver al inicio")
         b.clicked.connect(self.ver_inicio)
-        self.b_copiar = QPushButton("Copiar la orden")
-        self.b_copiar.setObjectName("primario")
-        self.b_copiar.clicked.connect(self._copiar)
+        self.b_instalar = QPushButton("Instalar…")
+        self.b_instalar.setObjectName("primario")
+        self.b_instalar.clicked.connect(self._instalar)
         fila.addWidget(b)
-        fila.addWidget(self.b_copiar)
+        fila.addWidget(self.b_instalar)
         lay.addLayout(fila)
         self.falta.hide()
 
@@ -923,25 +903,23 @@ class Ventana(QMainWindow):
         if es_codec:
             self.falta_t.setText(f"Falta el códec {nombre} para ver este vídeo")
             self.falta_d.setText("Fedora no lo trae de serie por las patentes, pero se puede instalar gratis desde "
-                                 "RPM Fusion. Copia la orden, pégala en la Terminal y vuelve a abrir el vídeo. "
-                                 "Instala todos los códecs de una vez.")
+                                 "RPM Fusion, con todos los demás de una vez. Cuando acabe, cierra Vídeos y "
+                                 "vuelve a abrir el vídeo.")
         else:
             print(f"vídeos: {self.ruta}: {motivo}", file=sys.stderr)
             existe = es_url(self.ruta) or os.path.exists(self.ruta)
             self.falta_t.setText("No se puede abrir este vídeo")
             self.falta_d.setText("El archivo está dañado o no es un vídeo." if existe else
                                  "El archivo ya no está en esa carpeta.")
-        self.b_copiar.setVisible(es_codec)
-        self.b_copiar.setText("Copiar la orden")
+        self.b_instalar.setVisible(es_codec)
         self.mandos.hide()
         self.aviso.hide()
         self.falta.show()
         self.falta.raise_()
         self._recolocar()
 
-    def _copiar(self):
-        QApplication.clipboard().setText(orden_codecs())
-        self.b_copiar.setText("Copiada")
+    def _instalar(self):
+        QProcess.startDetached("titan-welcome", [])      # «Primeros pasos» instala todos los códecs de una vez
 
     # ---- mandos a la vista
 

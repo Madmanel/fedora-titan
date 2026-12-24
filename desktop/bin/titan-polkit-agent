@@ -1,4 +1,4 @@
-#!/usr/bin/python3
+#!/usr/bin/python3 -s
 """Agente de autenticación PolicyKit con el estilo claro/oscuro de Titan.
 
 Sustituye al agente de LXQt: muestra un diálogo nativo (decoración de Wayfire), con la

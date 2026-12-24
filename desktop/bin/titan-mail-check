@@ -1,4 +1,4 @@
-#!/usr/bin/python3
+#!/usr/bin/python3 -s
 """Avisa del correo nuevo, aplica las reglas y envía lo programado.
 
 Lo lanza un temporizador de systemd cada pocos minutos y termina enseguida: entre una vez y otra no

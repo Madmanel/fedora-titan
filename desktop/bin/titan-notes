@@ -1,4 +1,4 @@
-#!/usr/bin/python3
+#!/usr/bin/python3 -s
 """Bloc de notas de Titan: editor de texto sencillo y rápido."""
 import os
 import sys

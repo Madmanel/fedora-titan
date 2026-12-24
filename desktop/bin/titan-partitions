@@ -1,4 +1,4 @@
-#!/usr/bin/python3
+#!/usr/bin/python3 -s
 """Particiones: editor de particiones.
 
 Se conserva la forma de trabajar de GParted: la barra del disco a escala, la cola de cambios
@@ -9,11 +9,14 @@ pasa al ayudante (titan-partitions-helper), que se abre con la contraseña de ad
 vez que hace falta. El motor está en titan_particiones.py."""
 import copy
 import json
+import math
 import os
 import subprocess
 import sys
 
-from PySide6.QtCore import QEvent, QLocale, QPointF, QProcess, QRectF, QSize, Qt, Signal
+from PySide6.QtCore import (
+    QEasingCurve, QEvent, QFileSystemWatcher, QLocale, QPointF, QProcess, QRectF, QSize, QSocketNotifier, Qt, QTimer,
+    QVariantAnimation, Signal)
 from PySide6.QtGui import QAction, QColor, QFont, QIcon, QKeySequence, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import (
     QAbstractItemView, QApplication, QComboBox, QDialog, QFrame, QGridLayout, QHBoxLayout,
@@ -21,6 +24,7 @@ from PySide6.QtWidgets import (
     QSpinBox, QToolButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget,
 )
 
+import shiboken6
 import titan_particiones as tp
 from titan_common import HOME, accent, init_app, instancia_unica, is_dark, seguir_modo, theme_icon
 
@@ -162,6 +166,10 @@ class Ayudante(QProcess):
             self.start(AYUDANTE[0], AYUDANTE[1:] + (["--pruebas"] if PRUEBAS else []))
         self.write(json.dumps(orden).encode() + b"\n")
 
+    def parar(self):
+        """Pide al ayudante que deje el trabajo largo que tiene entre manos."""
+        self.write(b'{"orden": "parar"}\n')
+
     def _acabar(self, r):
         fin, self.fin, self.avisos = self.fin, None, None
         if fin:
@@ -228,20 +236,13 @@ def hoja(c):
     return f"""
 QMainWindow, QDialog {{ background: {c['bg']}; }}
 QWidget {{ color: {c['fg']}; }}
-QFrame#lateral {{ background: {c['panel']}; border: none; border-right: 1px solid {c['line']}; }}
 QLabel {{ background: transparent; }}
 QLabel#titulo {{ font-size: 17pt; font-weight: 600; }}
-QLabel#pagina {{ font-size: 20pt; font-weight: 600; }}
-QLabel#grupo {{ color: {c['dim']}; font-size: 9pt; font-weight: 600; }}
 QLabel#seccion {{ font-weight: 600; }}
 QLabel#dim {{ color: {c['dim']}; }}
 QLabel#aviso {{ background: {c['peligro_bg']}; color: {c['peligro']}; border-radius: 8px; padding: 9px 12px; }}
 QFrame#tarjeta {{ background: {c['card']}; border: 1px solid {c['line']}; border-radius: 12px; }}
-QFrame#disco {{ background: transparent; border: none; border-radius: 9px; }}
-QFrame#disco:hover {{ background: {c['hover']}; }}
-QFrame#disco[elegido="true"] {{ background: {c['suave']}; }}
-QFrame#disco[elegido="true"] QLabel {{ color: {c['suave_fg']}; }}
-QToolButton#accion {{ background: transparent; border: none; border-radius: 8px; padding: 6px 9px; }}
+QToolButton#accion {{ background: transparent; border: none; border-radius: 8px; padding: 4px 7px; }}
 QToolButton#accion:hover {{ background: {c['hover']}; }}
 QToolButton#accion:pressed {{ background: {c['suave']}; }}
 QToolButton#accion:disabled {{ color: {c['dim']}; }}
@@ -253,12 +254,12 @@ QPushButton#primario {{ background: {c['acento']}; color: {c['sobre']}; border: 
 QPushButton#primario:hover {{ background: {c['acento2']}; }}
 QPushButton#primario:disabled {{ background: {c['panel']}; color: {c['dim']}; border-color: {c['line']}; }}
 QTreeWidget {{ background: transparent; border: none; outline: none; }}
-QTreeWidget::item {{ height: 34px; border: none; }}
+QTreeWidget::item {{ height: 26px; border: none; }}
 QTreeWidget::item:hover:!selected {{ background: {c['hover']}; }}
 QTreeWidget::item:selected {{ background: {c['suave']}; color: {c['suave_fg']}; }}
 QHeaderView {{ background: transparent; border: none; }}
 QHeaderView::section {{ background: transparent; color: {c['dim']}; border: none;
-  border-bottom: 1px solid {c['line']}; padding: 5px 6px; }}
+  border-bottom: 1px solid {c['line']}; padding: 3px 6px; }}
 QLineEdit, QComboBox, QSpinBox {{ background: {c['campo']}; border: 1px solid {c['line']}; border-radius: 8px;
   padding: 5px 10px; min-height: 22px; selection-background-color: {c['acento']}; selection-color: {c['sobre']}; }}
 QLineEdit:focus, QComboBox:focus, QSpinBox:focus {{ border: 1px solid {c['acento']}; }}
@@ -328,7 +329,7 @@ class BarraDisco(QWidget):
 
     def __init__(self):
         super().__init__()
-        self.setFixedHeight(92)
+        self.setFixedHeight(56)
         self.setMouseTracking(True)
         self.disco, self.sel = None, ""
 
@@ -362,17 +363,17 @@ class BarraDisco(QWidget):
         c = colores()
         for t, r in self.rects():
             pintar_trozo(p, r, t.fs, (t.usado or 0) / t.tamano, t.id == self.sel)
-            if r.width() < 74:
+            if r.width() < 58:
                 continue
-            q = r.adjusted(12, 0, -8, 0)
+            q = r.adjusted(10, 0, -6, 0)
             f = QFont(self.font())
             f.setWeight(QFont.DemiBold)
             p.setFont(f)
             p.setPen(QColor(c["dim"] if t.fs is None else c["fg"]))
-            p.drawText(QRectF(q.left(), 24, q.width(), 22), Qt.AlignLeft | Qt.AlignVCenter,
+            p.drawText(QRectF(q.left(), 8, q.width(), 20), Qt.AlignLeft | Qt.AlignVCenter,
                        p.fontMetrics().elidedText(t.nombre, Qt.ElideRight, int(q.width())))
             p.setFont(self.font())
-            p.drawText(QRectF(q.left(), 46, q.width(), 22), Qt.AlignLeft | Qt.AlignVCenter,
+            p.drawText(QRectF(q.left(), 28, q.width(), 20), Qt.AlignLeft | Qt.AlignVCenter,
                        p.fontMetrics().elidedText(tam(t.tamano), Qt.ElideRight, int(q.width())))
 
     def mousePressEvent(self, e):
@@ -729,6 +730,487 @@ class DialogoAplicar(QDialog):
                        "curso": f"{self.avance:.0f} %" if self.avance else "En curso"}[tipo])
 
 
+def tam_malo(n):
+    return f"{max(1, n // 1024)} KB" if n < MIB else tam(n)
+
+
+def duracion(seg):
+    if seg < 90:
+        return "queda alrededor de un minuto"
+    if seg < 5400:
+        return f"quedan unos {round(seg / 60)} minutos"
+    h = round(seg / 3600)
+    return f"quedan unas {h} horas" if h < 48 else f"quedan unos {round(h / 24)} días"
+
+
+def ritmo(b):
+    m, n = b / 1e6, QLocale(QLocale.Spanish).toString
+    return f"{n(m / 1000, 'f', 1)} GB/s" if m >= 1000 else f"{n(m, 'f', 0 if m >= 10 else 1)} MB/s"
+
+
+class GraficoVelocidad(QWidget):
+    """La curva de lectura a lo largo del disco y, a trazos, lo que permite la conexión."""
+    ALTO, IZQ = 112, 72          # del gráfico y de los números del eje
+
+    def __init__(self):
+        super().__init__()
+        self.setFixedHeight(self.ALTO)
+        self.setMouseTracking(True)
+        self.empezar()
+
+    def empezar(self, conexion=None):
+        self.conexion, self.lecturas, self.de, self.raton = conexion, [], 0, None
+        self.update()
+
+    def punto(self, v, de):
+        self.lecturas.append(v)
+        self.de = de
+        self.update()
+
+    def terminar(self, x):
+        self.conexion, self.lecturas, self.de = x["conexion"], x["lecturas"], len(x["lecturas"])
+        self.update()
+
+    def _x(self, i):
+        return self.IZQ + (self.width() - self.IZQ - 4) * i / max(1, self.de - 1)
+
+    def mouseMoveEvent(self, e):
+        x = e.position().x()
+        n = len(self.lecturas)
+        self.raton = min(range(n), key=lambda i: abs(self._x(i) - x)) if n and x >= self.IZQ - 6 else None
+        self.setToolTip("" if self.raton is None else
+                        f"{ritmo(self.lecturas[self.raton])} al {self.raton / max(1, self.de - 1) * 100:.0f} % del disco")
+        self.update()
+
+    def leaveEvent(self, _):
+        self.raton = None
+        self.update()
+
+    def paintEvent(self, _):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        c, w = colores(), self.width()
+        dim, tope = QColor(c["dim"]), self.conexion["limite"] if self.conexion else 0
+        techo = max([tope] + self.lecturas) or 100e6
+        arriba, abajo = 10, self.ALTO - 20
+
+        def y(v):
+            return abajo - (abajo - arriba) * v / techo
+        for v in (0, techo / 2, techo):
+            p.setPen(QPen(QColor(c["line"]), 1))
+            p.drawLine(QPointF(self.IZQ, y(v)), QPointF(w - 4, y(v)))
+            p.setPen(dim)
+            p.drawText(QRectF(0, y(v) - 9, self.IZQ - 8, 18), Qt.AlignRight | Qt.AlignVCenter, ritmo(v) if v else "0")
+        p.drawText(QRectF(self.IZQ, abajo + 2, 200, 18), Qt.AlignLeft | Qt.AlignVCenter, "Principio del disco")
+        p.drawText(QRectF(w - 204, abajo + 2, 200, 18), Qt.AlignRight | Qt.AlignVCenter, "Final")
+        if tope:
+            p.setPen(QPen(dim, 2, Qt.DashLine))
+            p.drawLine(QPointF(self.IZQ, y(tope)), QPointF(w - 4, y(tope)))
+        if self.lecturas:
+            pts = [QPointF(self._x(i), y(v)) for i, v in enumerate(self.lecturas)]
+            relleno = QPainterPath(QPointF(pts[0].x(), abajo))
+            for q in pts + [QPointF(pts[-1].x(), abajo)]:
+                relleno.lineTo(q)
+            suave = QColor(accent())
+            suave.setAlpha(36)
+            p.fillPath(relleno, suave)
+            p.setPen(QPen(accent(), 2, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+            p.drawPolyline(pts)
+            i = self.raton if self.raton is not None else len(pts) - 1 if len(pts) < self.de else None
+            if i is not None:                  # el punto del ratón, o por dónde va la medida
+                if self.raton is not None:
+                    p.setPen(QPen(dim, 1))
+                    p.drawLine(QPointF(pts[i].x(), arriba), QPointF(pts[i].x(), abajo))
+                p.setPen(QPen(QColor(c["card"]), 2))
+                p.setBrush(accent())
+                p.drawEllipse(pts[i], 5, 5)
+        if tope:
+            p.setPen(dim)
+            p.drawText(QRectF(self.IZQ + 6, arriba + 3, w, 18), Qt.AlignLeft | Qt.AlignVCenter,
+                       f"Teórica: {self.conexion['nombre']}")
+
+
+class Reloj(QWidget):
+    """Un cuentarrevoluciones: el final de la escala es la velocidad teórica y la aguja, la real."""
+    DESDE, GIRO = 210, 240          # grados: empieza abajo a la izquierda y recorre dos tercios
+
+    def __init__(self, nombre):
+        super().__init__()
+        self.nombre, self.real, self.aguja, self.tope, self.teorica, self.maximo, self.nota = nombre, None, 0.0, 100e6, False, 0, ""
+        self.setFixedHeight(162)
+        self.anim = QVariantAnimation(self, duration=260)
+        self.anim.setEasingCurve(QEasingCurve.OutCubic)
+        self.anim.valueChanged.connect(self._mover)
+
+    def _mover(self, v):
+        self.aguja = v
+        self.update()
+
+    def empezar(self, limite=None):
+        self.anim.stop()
+        self.real, self.aguja, self.maximo, self.nota = None, 0.0, 0, ""
+        self.tope, self.teorica = limite or 100e6, bool(limite)
+        self.update()
+
+    def poner(self, v, nota=""):
+        """v en bytes por segundo, o None si no se ha podido medir."""
+        self.real, self.nota, self.maximo = v, nota, max(self.maximo, v or 0)
+        if v and v > self.tope:                    # sin límite conocido, la escala crece a números redondos
+            self.tope = next(m * 10 ** e for e in range(6, 12) for m in (1, 2, 5) if m * 10 ** e >= v)
+        self.anim.stop()
+        self.anim.setStartValue(float(self.aguja))
+        self.anim.setEndValue(float(v or 0))
+        self.anim.start()
+        self.setAccessibleName(f"{self.nombre}: {ritmo(v)}" if v else f"{self.nombre}: sin medir")
+
+    def paintEvent(self, _):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        c, r = colores(), 74.0
+        cx, cy = self.width() / 2, r + 12
+        dim, gris = QColor(c["dim"]), QColor(c["line"])
+
+        def en(parte, radio):
+            a = math.radians(self.DESDE - self.GIRO * parte)
+            return QPointF(cx + radio * math.cos(a), cy - radio * math.sin(a))
+        arco = QRectF(cx - r, cy - r, 2 * r, 2 * r)
+        lleno = min(1.0, self.aguja / self.tope)
+        p.setPen(QPen(gris, 9, Qt.SolidLine, Qt.RoundCap))
+        p.drawArc(arco, self.DESDE * 16, -self.GIRO * 16)
+        if lleno > 0.005:
+            p.setPen(QPen(accent(), 9, Qt.SolidLine, Qt.RoundCap))
+            p.drawArc(arco, self.DESDE * 16, int(-self.GIRO * 16 * lleno))
+        for i in range(11):
+            p.setPen(QPen(dim, 1.6 if i % 5 == 0 else 1))
+            p.drawLine(en(i / 10, r - 9), en(i / 10, r - (16 if i % 5 == 0 else 13)))
+        if self.maximo and self.real:              # hasta dónde llegó la aguja
+            t = min(1.0, self.maximo / self.tope)
+            p.setPen(QPen(QColor(c["fg"]), 2.5))
+            p.drawLine(en(t, r - 5), en(t, r + 5))
+        if self.real is not None or not self.nota:
+            p.setPen(QPen(QColor(c["fg"]), 3, Qt.SolidLine, Qt.RoundCap))
+            p.drawLine(en(lleno, r - 40), en(lleno, r - 19))
+        chica, grande, media = QFont(self.font()), QFont(self.font()), QFont(self.font())
+        chica.setPointSizeF(self.font().pointSizeF() * 0.85)
+        grande.setPointSizeF(self.font().pointSizeF() * 1.7)
+        grande.setWeight(QFont.DemiBold)
+        media.setWeight(QFont.DemiBold)
+
+        def texto(y, alto, fuente, color, t, x=None, ancho=None):
+            p.setFont(fuente)
+            p.setPen(QColor(color))
+            ancho = ancho or self.width()
+            p.drawText(QRectF((cx if x is None else x) - ancho / 2, y, ancho, alto), Qt.AlignCenter, t)
+        if self.real is None and self.nota:
+            texto(cy - 14, 28, chica, dim, self.nota)
+        else:
+            numero, unidad = ritmo(self.aguja).split(" ") if self.aguja >= 1e5 else ("0", "MB/s")
+            texto(cy - 14, 28, grande, c["fg"], numero)
+            texto(cy + 12, 16, chica, dim, unidad)
+        texto(cy + 28, 18, media, c["fg"], self.nombre)
+        a, b = en(0, r), en(1, r)
+        texto(a.y() + 7, 16, chica, dim, "0", a.x(), 60)
+        texto(b.y() + 7, 16, chica, dim, ritmo(self.tope), b.x(), 90)
+        if self.teorica and self.real:
+            texto(self.height() - 18, 18, chica, dim, f"{self.real / self.tope * 100:.0f} % de la teórica")
+
+
+class Medidor(QWidget):
+    """Los dos relojes y, debajo, la curva de lectura."""
+
+    def __init__(self):
+        super().__init__()
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(8)
+        h = QHBoxLayout()
+        self.lectura, self.escritura, self.curva = Reloj("Lectura"), Reloj("Escritura"), GraficoVelocidad()
+        h.addWidget(self.lectura)
+        h.addWidget(self.escritura)
+        lay.addLayout(h)
+        lay.addWidget(self.curva)
+
+    def empezar(self, conexion=None):
+        for r in (self.lectura, self.escritura):
+            r.empezar(conexion["limite"] if conexion else None)
+        self.curva.empezar(conexion)
+
+    def avisar(self, m):
+        if "conexion" in m:
+            self.empezar(m["conexion"])
+        if "lectura" in m:
+            self.lectura.poner(m["lectura"])
+            self.curva.punto(m["lectura"], m["de"])
+        if "escritura" in m:
+            self.escritura.poner(m["escritura"])
+
+    def terminar(self, x):
+        self.lectura.poner(x["lectura"])
+        self.escritura.poner(x["escritura"], "" if x["escritura"] else "Sin medir")
+        self.curva.terminar(x)
+
+
+class DialogoSalud(QDialog):
+    """Estado del disco según él mismo, buscar sectores dañados y recuperarlo borrándolo entero."""
+    ESTADOS = {"bien": ("hecho", "El disco está bien"), "riesgo": ("aviso", "El disco tiene daños"),
+               "fallando": ("fallo", "El disco está fallando"), "sin_datos": ("espera", "No se puede saber su estado")}
+    VALE = {"si": ("hecho", "El disco se puede volver a usar"), "ojo": ("aviso", "Se puede usar con cuidado"),
+            "no": ("fallo", "No te fíes de este disco")}
+    FASES = {"leer": "Leyendo el disco", "escribir": "Paso 1 de 2: escribiendo el disco",
+             "comprobar": "Paso 2 de 2: comprobando lo escrito", "v_leer": "Midiendo la lectura",
+             "v_azar": "Midiendo el tiempo de respuesta", "v_escribir": "Midiendo la escritura"}
+    PRIMERA = {"superficie": "leer", "velocidad": "v_leer", "recuperar": "escribir"}
+
+    def __init__(self, v, d):
+        super().__init__(v)
+        self.v, self.d, self.trabajando, self.orden = v, d, False, ""
+        self.setWindowTitle("Salud y velocidad")
+        self.setMinimumWidth(520)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(18, 14, 18, 14)
+        lay.setSpacing(10)
+        lay.addWidget(etiqueta(d.nombre, "titulo"))
+        lay.addWidget(etiqueta(f"{d.tipo} · {tam(d.tamano)} · {d.dev}", "dim"))
+        self.tarjeta = tar = QFrame()
+        tar.setObjectName("tarjeta")
+        g = QGridLayout(tar)
+        g.setContentsMargins(12, 10, 12, 10)
+        g.setHorizontalSpacing(10)
+        g.setColumnStretch(1, 1)
+        self.ic, self.estado, self.detalle = QLabel(), etiqueta("Preguntando al disco…", "seccion"), etiqueta("", "dim")
+        self.detalle.setWordWrap(True)
+        g.addWidget(self.ic, 0, 0)
+        g.addWidget(self.estado, 0, 1)
+        self.grafico = Medidor()
+        self.grafico.hide()
+        g.addWidget(self.grafico, 1, 0, 1, 2)
+        g.addWidget(self.detalle, 2, 1)
+        lay.addWidget(tar)
+        self.filas = QWidget()
+        f = QGridLayout(self.filas)
+        f.setContentsMargins(0, 0, 0, 0)
+        f.setHorizontalSpacing(12)
+        f.setVerticalSpacing(10)
+        f.setColumnStretch(0, 1)
+        self.b_buscar, self.b_vel, self.b_recup = boton("Buscar"), boton("Medir"), boton("Recuperar…")
+        self.t_recup = "Lo escribe y lo comprueba entero para que aparte los sectores malos. Borra todo lo que tiene."
+        for i, (t, x, b, fn) in enumerate((
+                ("Buscar sectores dañados", "Lee el disco entero sin cambiar nada.", self.b_buscar, self.buscar),
+                ("Medir la velocidad", "Compara la velocidad real con la teórica. No borra nada.", self.b_vel, self.medir),
+                ("Recuperar el disco", self.t_recup, self.b_recup, self.recuperar))):
+            c = QVBoxLayout()
+            c.setSpacing(1)
+            c.addWidget(etiqueta(t, "seccion"))
+            x = etiqueta(x, "dim")
+            x.setWordWrap(True)
+            c.addWidget(x)
+            f.addLayout(c, i, 0)
+            f.addWidget(b, i, 1, Qt.AlignVCenter)
+            b.clicked.connect(fn)
+        self.x_recup = x
+        lay.addWidget(self.filas)
+        self.fase, self.barra, self.marcha = etiqueta("", "seccion"), QProgressBar(), etiqueta("", "dim")
+        self.barra.setTextVisible(False)
+        self.barra.setRange(0, 1000)
+        for w in (self.fase, self.barra, self.marcha):
+            w.hide()
+            lay.addWidget(w)
+        pie = QHBoxLayout()
+        self.b_volver, self.estado_disco = boton("Volver"), None
+        self.b_volver.clicked.connect(self.volver)
+        self.b_volver.hide()
+        pie.addWidget(self.b_volver)
+        pie.addStretch(1)
+        self.b_cerrar = boton("Cerrar", True)
+        self.b_cerrar.clicked.connect(self.cerrar)
+        pie.addWidget(self.b_cerrar)
+        lay.addLayout(pie)
+        self.botones(False)
+        v.pedir({"orden": "salud", "disco": d.ruta}, self.salud)
+
+    def poner(self, tipo, titulo, lineas):
+        self.grafico.hide()
+        self.ic.setPixmap(marca(tipo, self.devicePixelRatioF()))
+        self.estado.setText(titulo)
+        self.detalle.setText("\n".join(lineas))
+        self.detalle.setVisible(bool(lineas))
+        self.ajustar()
+
+    def ajustar(self):
+        QTimer.singleShot(0, self, self._ajustar)
+
+    def _ajustar(self):
+        # adjustSize no cuenta bien los textos de varias líneas y los corta
+        lay = self.layout()
+        lay.activate()
+        alto = lay.totalHeightForWidth(self.width()) if lay.hasHeightForWidth() else lay.totalSizeHint().height()
+        self.setMinimumHeight(alto)
+        self.resize(self.width(), alto)
+
+    def botones(self, si):
+        """Recuperar solo se ofrece si nadie está usando el disco."""
+        usado = self.d.d["usos"] or any(p.montaje for p in self.d.partes)
+        no = "Es de solo lectura." if self.d.d["solo_lectura"] else \
+            "Está en uso: para recuperarlo, desmonta antes sus particiones." if usado else ""
+        self.b_buscar.setEnabled(si)
+        self.b_vel.setEnabled(si)
+        self.b_recup.setEnabled(si and not no)
+        self.x_recup.setText(no or self.t_recup)
+
+    def volver(self):
+        self.b_volver.hide()
+        self.filas.show()
+        self.salud(self.estado_disco)
+
+    def salud(self, r):
+        self.estado_disco = r
+        self.botones(r is not None)
+        if not r or "error" in r:
+            self.poner("fallo", "No se ha podido leer el estado", [r["error"] if r else "No se ha dado permiso."])
+            return
+        s = r["salud"]
+        tipo, titulo = self.ESTADOS[s["estado"]]
+        self.poner(tipo, titulo, s["motivos"] + self.cifras(s["datos"]))
+
+    @staticmethod
+    def cifras(d):
+        n = QLocale(QLocale.Spanish).toString
+        out = []
+        if "horas" in d:
+            out.append(f"{n(d['horas'])} horas encendido")
+        if "grados" in d:
+            out.append(f"{d['grados']} °C")
+        if d.get("cable"):
+            out.append(f"{n(d['cable'])} errores de conexión (suele ser el cable)")
+        return [" · ".join(out)] if out else []
+
+    # ---- trabajos largos
+    def lanzar(self, orden):
+        self.trabajando, self.orden = True, orden["orden"]
+        self.filas.hide()
+        if self.orden == "velocidad":          # el gráfico se va dibujando mientras mide
+            self.poner("curso", "Velocidad teórica y real", [])
+            self.grafico.empezar()
+            self.grafico.show()
+        else:
+            self.tarjeta.hide()                # lo que ponía era de antes de empezar
+        for w in (self.fase, self.barra, self.marcha):
+            w.show()
+        self.fase.setText(self.FASES[self.PRIMERA[self.orden]])
+        self.marcha.setText("")
+        self.barra.setValue(0)
+        self.b_cerrar.setText("Parar")
+        self.ajustar()
+        self.v.pedir(orden, self.fin, self.avance)
+
+    def avance(self, m):
+        self.fase.setText(self.FASES[m["fase"]])
+        self.barra.setValue(int(m["avance"] * 10))
+        if self.orden == "velocidad":
+            self.grafico.avisar(m)
+        t = [QLocale(QLocale.Spanish).toString(float(m["avance"]), "f", 1) + " %"]
+        if m.get("queda"):
+            t.append(duracion(m["queda"]))
+        if "malo" in m:
+            t.append(f"{tam_malo(m['malo'])} con errores" if m["malo"] else "sin errores")
+        self.marcha.setText(" · ".join(t))
+
+    def cerrar(self):
+        if not self.trabajando:
+            self.accept()
+            return
+        self.b_cerrar.setEnabled(False)
+        self.b_cerrar.setText("Parando…")
+        self.v.ayudante.parar()
+
+    def reject(self):          # no se cierra a medias: antes hay que parar
+        if not self.trabajando:
+            super().reject()
+
+    def fin(self, r):
+        self.trabajando = False
+        self.b_cerrar.setEnabled(True)
+        self.b_cerrar.setText("Cerrar")
+        self.filas.show()
+        self.tarjeta.show()
+        for w in (self.fase, self.barra, self.marcha):
+            w.hide()
+        if r and r.get("discos"):
+            self.v.leer(r["discos"])
+            self.v.refrescar()
+            self.d = self.v.disco(self.d.ruta) or self.d
+        self.botones(r is not None)
+        x = (r or {}).get("resultado")
+        if not r or "error" in r:
+            self.poner("fallo", "No se ha podido terminar", [r["error"] if r else "No se ha dado permiso."])
+        elif r.get("parado"):
+            self.poner("espera", "Parado antes de terminar",
+                       ["El disco se ha quedado a medio borrar." if self.orden == "recuperar" else "No se ha cambiado nada."])
+        elif self.orden == "velocidad":
+            self.velocidad(x)
+        elif self.orden == "recuperar":
+            tipo, titulo = self.VALE[x["vale"]]
+            t = [x["por"]]
+            if x["malo"] or x["sin_escribir"]:
+                t.append(f"{tam_malo(max(x['malo'], x['sin_escribir']))} con errores.")
+            if x["vale"] != "no":
+                t.append("El disco está vacío: usa «Vaciar el disco entero» para prepararlo.")
+            self.poner(tipo, titulo, t + self.lento(x))
+        elif x["malo"]:
+            t = [f"{tam_malo(x['malo'])} con errores, en {x['zonas']} {'zona' if x['zonas'] == 1 else 'zonas'}."]
+            if x["partes"]:
+                t.append("Particiones afectadas: " + ", ".join(p.removeprefix("/dev/") for p in x["partes"]) + ".")
+            self.poner("fallo", "Hay sectores dañados", t + self.lento(x))
+        else:
+            self.poner("aviso" if x["lentos"] else "hecho", "No hay sectores dañados", self.lento(x))
+
+    def velocidad(self, x):
+        """El gráfico terminado y qué significa."""
+        c, t = x["conexion"], []
+        if not x["escritura"]:
+            t.append("Para medir la escritura hace falta una partición montada con 2 GB libres.")
+        t.append(f"Tiempo de respuesta: {QLocale(QLocale.Spanish).toString(x['respuesta'], 'f', 2 if x['respuesta'] < 1 else 1)} ms.")
+        frenada = c and x["lectura"] > c["limite"] * 0.55
+        if x["mecanico"] and x["lectura"] < 50e6 and not frenada:
+            t.append("Es muy lento para un disco duro: puede ser señal de daños.")
+        elif x["mecanico"] and c and not frenada:
+            t.append("Un disco duro no llega al límite de la conexión: lo normal es entre 80 y 250 MB/s.")
+        if c and c["aviso"]:
+            t.append(c["aviso"])
+        self.poner("hecho", "Velocidad teórica y real" if c else "Velocidad del disco", t)
+        self.grafico.terminar(x)
+        self.grafico.show()
+        self.filas.hide()                      # que la ventana no crezca más que la pantalla
+        self.b_volver.show()
+
+    def medir(self):
+        self.lanzar({"orden": "velocidad", "disco": self.d.ruta})
+
+    @staticmethod
+    def lento(x):
+        n = x["lentos"]
+        return [f"Al disco le ha costado leer en {n} {'sitio' if n == 1 else 'sitios'}: puede ser el principio de un fallo."] \
+            if n else []
+
+    def buscar(self):
+        self.lanzar({"orden": "superficie", "disco": self.d.ruta})
+
+    def recuperar(self):
+        d = self.d
+        m = QMessageBox(self)
+        m.setIcon(QMessageBox.Warning)
+        m.setWindowTitle("Recuperar el disco")
+        m.setText(f"¿Borrar «{d.nombre}» ({tam(d.tamano)}, {d.dev}) entero?")
+        lista = ", ".join(f"{p.nombre} ({tam(p.tamano)})" for p in d.partes)
+        m.setInformativeText((f"Se perderá para siempre: {lista}.\n" if lista else "Se perderá para siempre todo lo que tenga.\n")
+                             + "Puede tardar muchas horas. No desconectes el disco ni apagues el equipo.")
+        si = m.addButton("Borrar y recuperar", QMessageBox.DestructiveRole)
+        m.setDefaultButton(m.addButton("Cancelar", QMessageBox.RejectRole))
+        m.exec()
+        if m.clickedButton() is si:
+            self.lanzar({"orden": "recuperar", "disco": d.ruta, "huella": d.d["huella"]})
+
+
 def lienzo(n, dpr):
     px = QPixmap(int(n * dpr), int(n * dpr))
     px.setDevicePixelRatio(dpr)
@@ -741,9 +1223,9 @@ def lienzo(n, dpr):
 def marca(tipo, dpr=1.0):
     px, p = lienzo(20, dpr)
     c = colores()
-    if tipo == "fallo":
+    if tipo in ("fallo", "aviso"):
         p.setPen(Qt.NoPen)
-        p.setBrush(QColor(c["peligro"]))
+        p.setBrush(QColor(c["peligro"] if tipo == "fallo" else "#d98200"))
         p.drawEllipse(QRectF(2, 2, 16, 16))
         p.setPen(QPen(QColor("#ffffff"), 2, Qt.SolidLine, Qt.RoundCap))
         p.drawLine(QPointF(10, 6), QPointF(10, 10.5))
@@ -780,44 +1262,12 @@ def punto(fs):
 
 # ------------------------------------------------------------------ ventana
 
-class FilaDisco(QFrame):
-    pulsado = Signal(str)
-
-    def __init__(self, d):
-        super().__init__()
-        self.setObjectName("disco")
-        self.ruta = d.ruta
-        lay = QHBoxLayout(self)
-        lay.setContentsMargins(8, 7, 8, 7)
-        lay.setSpacing(10)
-        self.ic, self.icono = QLabel(), "drive-removable-media" if d.externo else "drive-harddisk"
-        lay.addWidget(self.ic)
-        col = QVBoxLayout()
-        col.setSpacing(0)
-        n = etiqueta(d.nombre)
-        n.setText(n.fontMetrics().elidedText(d.nombre, Qt.ElideRight, 158))
-        self.setToolTip(d.nombre)
-        col.addWidget(n)
-        col.addWidget(etiqueta(f"{tam(d.tamano)} · {d.dev}", "dim"))
-        lay.addLayout(col, 1)
-
-    def marcar(self, si):
-        self.ic.setPixmap(theme_icon(self.icono, "drive-harddisk").pixmap(32, 32))   # sigue al modo
-        self.setProperty("elegido", "true" if si else "false")
-        for w in [self] + self.findChildren(QLabel):
-            w.style().unpolish(w)
-            w.style().polish(w)
-
-    def mousePressEvent(self, _):
-        self.pulsado.emit(self.ruta)
-
-
 class Ventana(QMainWindow):
     def __init__(self):
         super().__init__()
         self.setWindowTitle("Particiones")
-        self.resize(1060, 720)
-        self.setMinimumSize(900, 600)
+        self.resize(700, 490)
+        self.setMinimumSize(660, 400)
         self.reales, self.cola, self.sel, self.ruta = [], [], None, ""
         self.cuenta, self.copiada, self.medidas = 0, None, {}
         self.ocupado = False                  # hay una orden en marcha
@@ -825,34 +1275,21 @@ class Ventana(QMainWindow):
 
         c = QWidget()
         self.setCentralWidget(c)
-        raiz = QHBoxLayout(c)
-        raiz.setContentsMargins(0, 0, 0, 0)
-        raiz.setSpacing(0)
-        lat = QFrame()
-        lat.setObjectName("lateral")
-        lat.setFixedWidth(250)
-        ll = QVBoxLayout(lat)
-        ll.setContentsMargins(14, 18, 14, 14)
-        ll.setSpacing(4)
-        t = etiqueta("Discos", "titulo")
-        t.setContentsMargins(6, 0, 0, 6)
-        ll.addWidget(t)
-        self.filas = []
-        self.lista = QVBoxLayout()
-        self.lista.setSpacing(4)
-        ll.addLayout(self.lista)
-        ll.addStretch(1)
-        raiz.addWidget(lat)
-
-        der = QVBoxLayout()
-        der.setContentsMargins(28, 20, 28, 16)
-        der.setSpacing(12)
-        cab = QVBoxLayout()
-        cab.setSpacing(2)
-        self.tit, self.sub = etiqueta("", "pagina"), etiqueta("", "dim")
-        cab.addWidget(self.tit)
-        cab.addWidget(self.sub)
+        der = QVBoxLayout(c)
+        der.setContentsMargins(14, 12, 14, 12)
+        der.setSpacing(8)
+        cab = QHBoxLayout()
+        cab.setSpacing(12)
+        self.discos, self.sub, self.motivo = QComboBox(), etiqueta("", "dim"), etiqueta("", "dim")
+        self.discos.setIconSize(QSize(20, 20))
+        self.discos.setSizeAdjustPolicy(QComboBox.AdjustToContents)
+        self.discos.setAccessibleName("Disco")
+        self.discos.activated.connect(lambda i: self.elegir_disco(self.discos.itemData(i)))
+        self.motivo.setWordWrap(True)
+        cab.addWidget(self.discos)
+        cab.addWidget(self.sub, 1)
         der.addLayout(cab)
+        der.addWidget(self.motivo)
         self.barra = BarraDisco()
         self.barra.elegido.connect(self.elegir)
         self.barra.abrir.connect(self.doble)
@@ -873,14 +1310,16 @@ class Ventana(QMainWindow):
                 ("montar", "Montar", "media-eject", self.montar, ""),
                 ("nombre", "Cambiar el nombre", "edit-rename", self.renombrar, "F2"),
                 ("comprobar", "Comprobar y reparar", "document-properties", self.comprobar, ""),
-                ("vaciar", "Vaciar el disco entero", "edit-delete", self.vaciar, "")):
+                ("salud", "Salud y velocidad del disco", "drive-harddisk", self.salud, ""),
+                ("vaciar", "Vaciar el disco entero", "edit-delete", self.vaciar, ""),
+                ("actualizar", "Actualizar", "view-refresh", self.actualizar, "F5")):
             a = QAction(theme_icon(icono), texto, self)
             a.triggered.connect(lambda _=False, fn=fn: fn())
             if tecla:
                 a.setShortcut(QKeySequence(tecla))
             self.addAction(a)
             self.acc[clave] = a
-            if clave in ("montar", "nombre", "comprobar", "vaciar"):
+            if clave in ("montar", "nombre", "comprobar", "salud", "vaciar", "actualizar"):
                 continue
             b = QToolButton()
             b.setObjectName("accion")
@@ -896,6 +1335,9 @@ class Ventana(QMainWindow):
         mm = QMenu(mas)
         mm.addActions([self.acc[k] for k in ("montar", "nombre", "comprobar")])
         mm.addSeparator()
+        mm.addAction(self.acc["salud"])
+        mm.addAction(self.acc["actualizar"])
+        mm.addSeparator()
         mm.addAction(self.acc["vaciar"])
         mas.setMenu(mm)
         fila.addWidget(mas)
@@ -904,7 +1346,7 @@ class Ventana(QMainWindow):
         tar = QFrame()
         tar.setObjectName("tarjeta")
         tl = QVBoxLayout(tar)
-        tl.setContentsMargins(8, 6, 8, 8)
+        tl.setContentsMargins(6, 4, 6, 6)
         self.tabla = QTreeWidget()
         self.tabla.setRootIsDecorated(False)
         self.tabla.setHeaderLabels(["Partición", "Sistema", "Montada en", "Ocupado", "Tamaño"])
@@ -915,7 +1357,7 @@ class Ventana(QMainWindow):
         h = self.tabla.header()
         h.setStretchLastSection(False)
         h.setSectionResizeMode(0, QHeaderView.Stretch)
-        for i, w in ((1, 120), (2, 130), (3, 110), (4, 110)):
+        for i, w in ((1, 90), (2, 130), (3, 80), (4, 80)):
             h.setSectionResizeMode(i, QHeaderView.Fixed)
             self.tabla.setColumnWidth(i, w)
         for i in (3, 4):
@@ -933,7 +1375,7 @@ class Ventana(QMainWindow):
         self.pend = QFrame()
         self.pend.setObjectName("tarjeta")
         self.pend_l = QVBoxLayout(self.pend)
-        self.pend_l.setContentsMargins(14, 6, 8, 6)
+        self.pend_l.setContentsMargins(12, 3, 8, 3)
         self.pend_l.setSpacing(0)
         der.addWidget(self.pend)
 
@@ -947,10 +1389,35 @@ class Ventana(QMainWindow):
         pie.addWidget(self.b_desh)
         pie.addWidget(self.b_apl)
         der.addLayout(pie)
-        raiz.addLayout(der, 1)
         self.leer()
         self.tema()
         seguir_modo(lambda oscuro: self.tema())
+        self.vigilar()
+
+    def vigilar(self):
+        """Avisa al conectar o quitar un disco (/dev) y al montar o desmontar (mountinfo), sin sondear."""
+        # dos lecturas: udev tarda un poco en saber qué hay en un disco recién conectado
+        self.relojes = [QTimer(self, singleShot=True, interval=ms) for ms in (600, 3000)]
+        for t in self.relojes:
+            t.timeout.connect(lambda t=t: self.actualizar() if self.se_puede_leer() else t.start())
+        self.dev = QFileSystemWatcher(["/dev"], self)
+        self.dev.directoryChanged.connect(self.algo_cambia)
+        self.montajes = open("/proc/self/mountinfo", encoding="utf-8")
+        self.aviso_montajes = QSocketNotifier(self.montajes.fileno(), QSocketNotifier.Exception, self)
+        self.aviso_montajes.activated.connect(self.algo_cambia)
+
+    def algo_cambia(self, *_):
+        for t in self.relojes:
+            t.start()
+
+    def se_puede_leer(self):
+        """Con cambios preparados o una orden en marcha no se relee: la lista se quedaría sin sentido."""
+        return not self.cola and not self.ocupado and QApplication.activeModalWidget() is None \
+            and QApplication.activePopupWidget() is None
+
+    def actualizar(self):
+        self.leer()
+        self.refrescar()
 
     def tema(self):
         self.setStyleSheet(hoja(colores()))
@@ -969,32 +1436,14 @@ class Ventana(QMainWindow):
                 m = self.medidas.get(p.ruta)
                 if m and not p.montaje:
                     p.usado, p.minimo = m["usado"], m["minimo"]
-        while self.lista.count():
-            w = self.lista.takeAt(0).widget()
-            w.hide()
-            w.deleteLater()
-        self.filas = []
-        for ext, texto in ((False, "Internos"), (True, "Externos")):
-            suyos = [d for d in self.reales if d.externo == ext]
-            if not suyos:
-                continue
-            g = etiqueta(texto, "grupo")
-            g.setContentsMargins(8, 8, 0, 2)
-            self.lista.addWidget(g)
-            for d in suyos:
-                f = FilaDisco(d)
-                f.pulsado.connect(self.elegir_disco)
-                self.lista.addWidget(f)
-                self.filas.append(f)
+        self.reales.sort(key=lambda d: d.externo)       # primero los internos
         if self.ruta not in [d.ruta for d in self.reales]:
             self.ruta, self.sel = (self.reales[0].ruta if self.reales else ""), None
 
     def event(self, e):
         # al volver a la ventana se releen los discos (un USB nuevo, algo montado…), salvo con cambios a medias
-        if e.type() == QEvent.WindowActivate and self.reales and not self.cola and not self.ocupado \
-                and QApplication.activeModalWidget() is None:
-            self.leer()
-            self.refrescar()
+        if e.type() == QEvent.WindowActivate and self.reales and self.se_puede_leer():
+            self.actualizar()
         return super().event(e)
 
     def closeEvent(self, e):
@@ -1038,6 +1487,18 @@ class Ventana(QMainWindow):
         self.cola.append(Cambio(self.ruta, *a, **k))
         self.refrescar()
 
+    def pintar_discos(self):
+        """El selector de discos; se rehace entero para que los iconos sigan al modo claro u oscuro."""
+        self.discos.clear()
+        for d in self.reales:
+            ic = theme_icon("drive-removable-media" if d.externo else "drive-harddisk", "drive-harddisk")
+            nombre = self.discos.fontMetrics().elidedText(d.nombre, Qt.ElideRight, 200)
+            self.discos.addItem(ic, f"{nombre} · {tam(d.tamano)} · {d.dev}", d.ruta)
+            self.discos.setItemData(self.discos.count() - 1, f"{d.nombre} · {'Externo' if d.externo else 'Interno'}",
+                                    Qt.ToolTipRole)
+        self.discos.setCurrentIndex(self.discos.findData(self.ruta))
+        self.discos.setVisible(bool(self.reales))
+
     def refrescar(self):
         d = self.disco()
         # sin señales: al vaciar la tabla, Qt va cambiando de fila y elegiría otra partición
@@ -1045,8 +1506,9 @@ class Ventana(QMainWindow):
         self.tabla.clear()
         self.tabla.blockSignals(False)
         if not d:
-            self.tit.setText("No hay discos")
-            self.sub.setText("")
+            self.pintar_discos()
+            self.sub.setText("No hay discos")
+            self.motivo.hide()
             self.barra.poner(None, None)
             self.pintar_cola()
             self.acciones()
@@ -1054,12 +1516,11 @@ class Ventana(QMainWindow):
         tr = d.trozos()
         if self.sel not in [t.id for t in tr]:
             self.sel = max(tr, key=lambda t: t.tamano).id
-        for f in self.filas:
-            f.marcar(f.ruta == self.ruta)
-        self.tit.setText(d.nombre)
+        self.pintar_discos()
         libre = sum(t.tamano for t in tr if t.fs is None)
-        self.sub.setText(d.motivo if d.motivo else f"{d.tipo} · {tam(d.tamano)}"
-                         + (f" · {tam(libre)} sin asignar" if libre >= 16 * MIB else ""))
+        self.sub.setText(d.tipo + (f" · {tam(libre)} sin asignar" if libre >= 16 * MIB else ""))
+        self.motivo.setText(d.motivo)
+        self.motivo.setVisible(bool(d.motivo))
         self.barra.poner(d, self.sel)
         self.tabla.blockSignals(True)
         dim = QColor(colores()["dim"])
@@ -1098,7 +1559,7 @@ class Ventana(QMainWindow):
         for ch in self.cola if n <= 4 else self.cola[-3:]:
             w = QWidget()
             h = QHBoxLayout(w)
-            h.setContentsMargins(0, 5, 0, 5)
+            h.setContentsMargins(0, 3, 0, 3)
             h.setSpacing(10)
             ic = QLabel()
             ic.setPixmap(theme_icon(ch.icono).pixmap(18, 18))
@@ -1135,6 +1596,7 @@ class Ventana(QMainWindow):
             "nombre": conocida, "comprobar": conocida and t.fs != "swap",
             "montar": es and not t.nueva and not self.cola and bool(t.fs) and t.fs != "swap"
             and not set(t.montaje.split(", ")) & DEL_SISTEMA,
+            "actualizar": not self.cola, "salud": d is not None and not self.cola,
             "vaciar": d is not None and not d.d["solo_lectura"] and not d.d["usos"]
             and not any(p.montaje for p in d.partes)}
         for k, v in permitido.items():
@@ -1311,6 +1773,10 @@ class Ventana(QMainWindow):
         self.anadir("document-properties", f"Comprobar y reparar «{p.nombre}»", "",
                     {"op": "comprobar", "parte": p.id}, lambda d: None)
 
+    def salud(self):
+        if not self.ocupado:
+            DialogoSalud(self, self.disco()).exec()
+
     def vaciar(self):
         d = self.disco()
 
@@ -1392,7 +1858,11 @@ def main():
     v = Ventana()
     v.show()
     v.reanudar()
-    return app.exec()
+    r = app.exec()
+    # Sin esto, al salir PySide borra por su cuenta los campos de los diálogos que la ventana ya ha
+    # borrado, y la aplicación se cierra de golpe.
+    shiboken6.delete(v)
+    return r
 
 
 if __name__ == "__main__":

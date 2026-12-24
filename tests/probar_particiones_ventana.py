@@ -5,6 +5,7 @@ import json
 import os
 import sys
 import tempfile
+import time
 from importlib.machinery import SourceFileLoader
 from importlib.util import module_from_spec, spec_from_loader
 
@@ -55,6 +56,31 @@ def modo_en_vivo(v):
         assert v.sel == 3
 
 
+def discos_en_vivo(v, app):
+    """Un USB conectado con la ventana delante aparece solo; con cambios preparados, espera."""
+    def pasa(cond, seg=6):
+        fin = time.monotonic() + seg
+        while time.monotonic() < fin and not cond():
+            app.processEvents()
+            time.sleep(0.02)
+        return cond()
+    v.elegir_disco("/dev/x")
+    v.elegir(3)
+    v.borrar()
+    usb = dict(discos()[1], ruta="/dev/z", dev="z", nombre="USB", externo=True)
+    tp.leer_discos = lambda pruebas=False: discos() + [usb]
+    v.algo_cambia()
+    assert not pasa(lambda: len(v.reales) == 3, 1.5) and len(v.cola) == 1
+    assert not v.acc["actualizar"].isEnabled()
+    v.deshacer()
+    elegida = v.sel
+    assert pasa(lambda: v.discos.count() == 3), "no ha aparecido el USB"
+    assert (v.ruta, v.sel) == ("/dev/x", elegida)
+    tp.leer_discos = discos
+    v.acc["actualizar"].trigger()
+    assert v.discos.count() == 2
+
+
 def main():
     app = app_mod.QApplication([])
     v = app_mod.Ventana()
@@ -93,6 +119,7 @@ def main():
             assert v.cola[-1].op["parte"] == num
             v.deshacer()
     modo_en_vivo(v)
+    discos_en_vivo(v, app)
     print("TODO BIEN")
 
 

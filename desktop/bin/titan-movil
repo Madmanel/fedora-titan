@@ -1,4 +1,4 @@
-#!/usr/bin/python3
+#!/usr/bin/python3 -s
 """Móvil — tu teléfono Android en el escritorio: avisos, mensajes, archivos, pantalla y llamadas."""
 import os
 import subprocess
@@ -118,11 +118,11 @@ class Accion(QFrame):
         self.setFocusPolicy(Qt.TabFocus)
         self._icono, self._fn, self._sub = icono, al_pulsar, sub
         lay = QHBoxLayout(self)
-        lay.setContentsMargins(14, 10, 14, 10)
-        lay.setSpacing(12)
+        lay.setContentsMargins(10, 7, 10, 7)
+        lay.setSpacing(10)
         self.ic = QLabel()
         self.ic.setObjectName("icAccion")
-        self.ic.setFixedSize(34, 34)
+        self.ic.setFixedSize(30, 30)
         self.ic.setAlignment(Qt.AlignCenter)
         lay.addWidget(self.ic)
         col = QVBoxLayout()
@@ -158,8 +158,8 @@ class Ventana(QWidget):
         self.setObjectName("movil")
         self.setWindowTitle("Móvil")
         self.setWindowIcon(theme_icon("titan-movil", "phone"))
-        self.resize(930, 640)
-        self.setMinimumSize(720, 500)
+        self.resize(700, 500)
+        self.setMinimumSize(580, 420)
         self.setAcceptDrops(True)
         self.m = motor.Movil(self)
         self.hilos = {}             # conversación → {"numero", "mensajes": {id: sms}}
@@ -232,7 +232,7 @@ QLabel#linea {{ color: {c['dim']}; border-top: 1px solid {c['line']}; padding: 8
 QLabel#linea[mal="true"] {{ color: {c['mal']}; }}
 QFrame#lateral {{ background: {c['panel']}; border: none; border-right: 1px solid {c['line']}; }}
 QListWidget#nav {{ background: transparent; border: none; outline: none; }}
-QListWidget#nav::item {{ height: 34px; padding-left: 8px; border-radius: 8px; color: {c['fg']}; }}
+QListWidget#nav::item {{ height: 30px; padding-left: 4px; border-radius: 8px; color: {c['fg']}; }}
 QListWidget#nav::item:selected {{ background: {c['soft']}; color: {c['soft_t']}; }}
 QListWidget#nav::item:hover:!selected {{ background: {c['hover']}; }}
 QFrame#tarjeta, QFrame#accion {{ background: {c['card']}; border: 1px solid {c['line']}; border-radius: 12px; }}
@@ -294,7 +294,7 @@ QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
     def _lateral(self):
         f = QFrame()
         f.setObjectName("lateral")
-        f.setFixedWidth(196)
+        f.setFixedWidth(164)
         lay = QVBoxLayout(f)
         lay.setContentsMargins(10, 14, 10, 12)
         self.nav = QListWidget()
@@ -306,7 +306,7 @@ QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
         self.nav.currentRowChanged.connect(self._ir)
         lay.addWidget(self.nav, 1)
         pie = QHBoxLayout()
-        pie.setContentsMargins(8, 4, 4, 0)
+        pie.setContentsMargins(4, 4, 0, 0)
         pie.setSpacing(10)
         self.ic_pie = QLabel()
         pie.addWidget(self.ic_pie)
@@ -328,16 +328,16 @@ QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
         w.setObjectName("lienzo")
         a.setWidget(w)
         lay = QVBoxLayout(w)
-        lay.setContentsMargins(20, 18, 20, 18)
-        lay.setSpacing(10)
+        lay.setContentsMargins(12, 12, 12, 12)
+        lay.setSpacing(8)
         return a, lay
 
     def _tarjeta(self, horizontal=False):
         f = QFrame()
         f.setObjectName("tarjeta")
         lay = (QHBoxLayout if horizontal else QVBoxLayout)(f)
-        lay.setContentsMargins(16, 12, 16, 12)
-        lay.setSpacing(10)
+        lay.setContentsMargins(12, 8, 12, 8)
+        lay.setSpacing(8)
         return f, lay
 
     def _boton(self, texto, fn, primario=False):
@@ -360,11 +360,11 @@ QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
     def _pagina_resumen(self):
         a, lay = self._desplazable()
         f, l1 = self._tarjeta(True)
-        l1.setContentsMargins(16, 16, 16, 16)
-        l1.setSpacing(16)
+        l1.setContentsMargins(12, 10, 12, 10)
+        l1.setSpacing(12)
         self.r_ic = QLabel()
         self.r_ic.setObjectName("icAccion")
-        self.r_ic.setFixedSize(48, 48)
+        self.r_ic.setFixedSize(38, 38)
         self.r_ic.setAlignment(Qt.AlignCenter)
         l1.addWidget(self.r_ic)
         col = QVBoxLayout()
@@ -378,7 +378,7 @@ QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
         lay.addWidget(f)
 
         rej = QGridLayout()
-        rej.setSpacing(10)
+        rej.setSpacing(8)
         self.a_camara = Accion("camera-web-symbolic", "Usar como cámara", "En las videollamadas del PC", self.camara)
         self.a_internet = Accion("network-wireless-symbolic", "Compartir internet", "Con el cable conectado",
                                  self.internet)
@@ -436,7 +436,7 @@ QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
     def _fila_aviso(self, d):
         w = QWidget()
         v = QVBoxLayout(w)
-        v.setContentsMargins(16, 10, 16, 10)
+        v.setContentsMargins(12, 7, 12, 7)
         h = QHBoxLayout()
         h.setSpacing(14)
         ic = QLabel()
@@ -483,7 +483,7 @@ QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
         h.setSpacing(0)
         self.l_hilos = QListWidget()
         self.l_hilos.setObjectName("hilos")
-        self.l_hilos.setFixedWidth(230)
+        self.l_hilos.setFixedWidth(190)
         self.l_hilos.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.l_hilos.setVerticalScrollMode(QListWidget.ScrollPerPixel)
         self.l_hilos.currentItemChanged.connect(self._elegir_hilo)
@@ -556,7 +556,7 @@ QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
         for k in sorted(ult, key=lambda k: -(ult[k].get("date") or 0)):
             it = QListWidgetItem()
             it.setData(Qt.UserRole, k)
-            it.setSizeHint(QSize(200, 54))
+            it.setSizeHint(QSize(160, 50))
             self.l_hilos.addItem(it)
             w = QWidget()
             w.setAttribute(Qt.WA_TransparentForMouseEvents)
@@ -1114,7 +1114,7 @@ QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
         else:
             si = self.m.conectado
             nombre = d.get("name") or "Móvil"
-            self.pie_n.setText(self.pie_n.fontMetrics().elidedText(nombre, Qt.ElideRight, 126))
+            self.pie_n.setText(self.pie_n.fontMetrics().elidedText(nombre, Qt.ElideRight, 106))
             self.pie_e.setText(" · ".join(x for x in ("Conectado", carga) if x) if si else "Sin conexión")
             self.r_nombre.setText(nombre)
             partes = ["Conectado" + (" por Bluetooth" if d.get("transport") == "bluetooth" else " por Wi-Fi")]

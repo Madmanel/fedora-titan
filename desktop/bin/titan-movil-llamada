@@ -1,4 +1,4 @@
-#!/usr/bin/python3
+#!/usr/bin/python3 -s
 """Llamadas del móvil por Bluetooth, a través del servicio de telefonía de PipeWire.
 
 Uso: titan-movil-llamada estado | contestar | colgar | marcar NÚMERO

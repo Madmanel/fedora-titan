@@ -1,4 +1,4 @@
-#!/usr/bin/python3
+#!/usr/bin/python3 -s
 """Genera el tema de iconos «Titan»: carpetas con el estilo de los iconos de Titan
 (degradado azul suave, esquinas redondeadas, símbolo blanco). El resto de iconos se
 hereda de Papirus. Uso: python3 generar.py  → escribe Titan/ y Titan-Dark/ junto a este archivo."""
