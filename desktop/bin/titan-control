@@ -143,7 +143,7 @@ BUILTIN_HIDDEN = {
     "lxqt-logout", "lxqt-leave", "lxqt-lockscreen", "lxqt-config-globalkeyshortcuts",
     "lxqt-config-session", "lxqt-panel", "qt-shell-test", "lxqt-config-appearance",
     "firewall-config", "nm-connection-editor", "org.mageia.dnfdragora",
-    "org.mageia.dnfdragora-localinstall", "org.mageia.dnfdragora-updater",
+    "org.mageia.dnfdragora-localinstall", "org.mageia.dnfdragora-updater", "xfce4-mail-reader",
 }
 
 def as_bool(v, default=True):

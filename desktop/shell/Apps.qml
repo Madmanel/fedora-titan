@@ -82,29 +82,40 @@ Singleton {
         return i < 0
     }
     // Dependen de lxqt-session o de X11; aquí los sustituyen los ajustes rápidos y rc.xml
-    readonly property var hidden: ["lxqt-logout", "lxqt-leave", "lxqt-lockscreen", "lxqt-config-globalkeyshortcuts", "lxqt-config-session", "lxqt-panel", "qt-shell-test", "lxqt-config-appearance", "firewall-config", "nm-connection-editor", "org.mageia.dnfdragora", "org.mageia.dnfdragora-localinstall", "org.mageia.dnfdragora-updater"]
+    readonly property var hidden: ["lxqt-logout", "lxqt-leave", "lxqt-lockscreen", "lxqt-config-globalkeyshortcuts", "lxqt-config-session", "lxqt-panel", "qt-shell-test", "lxqt-config-appearance", "firewall-config", "nm-connection-editor", "org.mageia.dnfdragora", "org.mageia.dnfdragora-localinstall", "org.mageia.dnfdragora-updater", "xfce4-mail-reader"]
     readonly property var groups: [
         ["Internet", ["Network"]], ["Oficina", ["Office"]], ["Gráficos", ["Graphics"]],
         ["Sonido y vídeo", ["AudioVideo", "Audio", "Video"]], ["Juegos", ["Game"]],
         ["Programación", ["Development"]], ["Educación", ["Education", "Science"]],
         ["Accesorios", ["Utility"]], ["Sistema", ["System", "Settings"]]]
-    function configuredCat(app, name) {
-        var c = root.menuCats.find(x => x.name === name)
-        return !!c && c.apps.indexOf(app.id) >= 0
-    }
-    function inAnyConfiguredCat(app) {
-        return root.menuCats.some(c => c.apps.indexOf(app.id) >= 0)
+    // Categorías de menu.json. Las apps que aún no están en ninguna (recién instaladas) van a su
+    // grupo por defecto, igual que en Ajustes → Menú de aplicaciones; lo ya ordenado no se mueve.
+    readonly property var configured: {
+        var cats = root.menuCats.map(c => ({ name: c.name, apps: c.apps.slice() }))
+        var placed = {}
+        cats.forEach(c => c.apps.forEach(id => placed[id] = true))
+        all.forEach(a => {
+            if (placed[a.id]) return
+            var g = groups.find(x => inGroup(a, x))
+            var name = g ? g[0] : "Otras"
+            var c = cats.find(x => x.name === name)
+            if (!c) {
+                c = { name: name, apps: [] }
+                var i = cats.findIndex(x => x.name === "Otras")
+                cats.splice(name === "Otras" || i < 0 ? cats.length : i, 0, c)
+            }
+            c.apps.push(a.id)
+        })
+        return cats
     }
     readonly property var categories: {
         if (root.menuCats.length > 0) {
             var names = []
-            for (var i = 0; i < root.menuCats.length; ++i) {
-                var c = root.menuCats[i]
+            for (var i = 0; i < configured.length; ++i) {
+                var c = configured[i]
                 if (names.indexOf(c.name) < 0 && all.some(a => c.apps.indexOf(a.id) >= 0))
                     names.push(c.name)
             }
-            if (all.some(a => !inAnyConfiguredCat(a)) && names.indexOf("Otras") < 0)
-                names.push("Otras")
             return names
         }
         return groups.filter(g => all.some(a => inGroup(a, g))).map(g => g[0]).concat(
@@ -128,20 +139,35 @@ Singleton {
                 .sort((x, y) => x.s - y.s || x.a.name.localeCompare(y.a.name)).map(x => x.a)
         }
         if (root.menuCats.length > 0) {
-            if (category === "Otras")
-                return all.filter(a => configuredCat(a, "Otras") || !inAnyConfiguredCat(a))
-            var c = root.menuCats.find(x => x.name === category)
+            var c = configured.find(x => x.name === category)
             return c ? all.filter(a => c.apps.indexOf(a.id) >= 0) : []
         }
         if (category === "Otras") return all.filter(a => ungrouped(a))
         var g = groups.find(x => x[0] === category)
         return g ? all.filter(a => inGroup(a, g)) : all
     }
+    // Ventanas para la lista de abiertas: las secundarias (diálogos y avisos) van con su principal
+    readonly property var windows: ToplevelManager.toplevels.values.filter(t => !t.parent)
+    // La ventana y sus secundarias, de abajo arriba
+    function family(win) {
+        var out = [win], tops = ToplevelManager.toplevels.values
+        for (var i = 0; i < out.length; i++)
+            out = out.concat(tops.filter(t => t.parent === out[i] && out.indexOf(t) < 0))
+        return out
+    }
+    // Se activa la última secundaria: si espera respuesta, la principal no atiende
+    function show(win) {
+        var f = family(win)
+        f.forEach(t => { if (t.minimized) t.minimized = false })
+        f[f.length - 1].activate()
+    }
+    function minimize(win) { family(win).reverse().forEach(t => t.minimized = true) }
+
     // En Titan cada aplicación se abre una sola vez: si ya tiene ventana, se activa esa.
     function windowOf(appId) {
         if (!appId) return null
         var id = String(appId).toLowerCase().replace(/\.desktop$/, "")
-        var tops = ToplevelManager.toplevels.values
+        var tops = root.windows
         for (var i = 0; i < tops.length; i++) {
             var t = tops[i]
             var tid = String(t.appId || "").toLowerCase()
@@ -154,7 +180,7 @@ Singleton {
     }
     function activate(appId) {
         var t = windowOf(appId)
-        if (t) { t.activate(); return true }
+        if (t) { show(t); return true }
         return false
     }
     function launch(app) {

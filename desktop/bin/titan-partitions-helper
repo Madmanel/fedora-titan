@@ -77,7 +77,8 @@ def atender(m, pruebas, entrada):
         p = motor.parte(motor.disco(m["disco"]), int(m["parte"]))
         return tp.medir(p["ruta"], p["fs"], p["tamano"])
     if m["orden"] == "salud":
-        return {"salud": titan_salud.leer_salud(motor.disco(m["disco"])["ruta"])}
+        d = motor.disco(m["disco"])
+        return {"salud": titan_salud.leer_salud(d["ruta"]), "a_medias": titan_salud.resumen(titan_salud.a_medias(d))}
     if m["orden"] not in ("aplicar", "reanudar", "superficie", "velocidad", "recuperar"):
         raise tp.Fallo("Orden desconocida.")
     r, vela = {}, sin_dormir()
@@ -89,7 +90,8 @@ def atender(m, pruebas, entrada):
         elif m["orden"] == "velocidad":
             r["resultado"] = titan_salud.velocidad(motor, m["disco"], entrada.parar)
         elif m["orden"] == "recuperar":
-            r["resultado"] = titan_salud.recuperar(motor, m["disco"], m["huella"], entrada.parar)
+            r["resultado"] = titan_salud.recuperar(motor, m["disco"], m["huella"], entrada.parar,
+                                                   bool(m.get("seguir")))
         else:
             motor.reanudar()
     except titan_salud.Parado:
@@ -103,6 +105,9 @@ def atender(m, pruebas, entrada):
             vela.stdin.close()
             vela.wait()
     r["discos"] = tp.leer_discos(pruebas)      # cómo han quedado de verdad
+    if m["orden"] == "recuperar":
+        d = next((x for x in r["discos"] if x["ruta"] == m["disco"]), None)
+        r["a_medias"] = titan_salud.resumen(titan_salud.a_medias(d)) if d else None
     return r
 
 

@@ -150,6 +150,16 @@ write("usr/lib/systemd/system-preset/80-titan-hardware.preset", "disable fwupd-r
 os.makedirs(d("etc/systemd/system"), exist_ok=True)
 if not os.path.islink(d("etc/systemd/system/passim.service")):
     os.symlink("/dev/null", d("etc/systemd/system/passim.service"))
+# Instalador: el icono no va al menú, porque solo sirve en la sesión en vivo (lo pone titan-wayfire-session)
+copy_file(os.path.join(SRC, "bin", "titan-instalador"), "usr/bin/titan-instalador", 0o755)
+copy_file(os.path.join(SRC, "bin", "titan_instalador.py"), f"{PY_SITE}/titan_instalador.py", 0o644)
+copy_file(os.path.join(SRC, "bin", "titan-instalador-helper"), "usr/libexec/titan-instalador-helper", 0o755)
+copy_file(os.path.join(SRC, "polkit", "org.titan.instalador.policy"),
+          "usr/share/polkit-1/actions/org.titan.instalador.policy", 0o644)
+copy_file(os.path.join(SRC, "polkit", "org.titan.instalador.rules"),
+          "usr/share/polkit-1/rules.d/org.titan.instalador.rules", 0o644)
+copy_file(os.path.join(SRC, "desktop-entries", "titan-instalador.desktop"),
+          "usr/share/titan/instalador/titan-instalador.desktop", 0o644)
 print("apps copiadas")
 
 # 2. Parches de titan-control
@@ -501,6 +511,16 @@ systemctl --user start titan-session.target >/dev/null 2>&1 || true
 # en cada inicio para que ningún ajuste antiguo o externo deje el escritorio a medias.
 timeout 10 /usr/bin/qt-shell-labwc modo actual >/dev/null 2>&1 || true
 
+# Sesión en vivo de la ISO: el instalador sale el primero en el menú y se abre solo
+VIVO=
+if grep -qw rd.live.image /proc/cmdline; then
+    VIVO=1
+    mkdir -p "$HOME/.local/share/applications"
+    cp -f /usr/share/titan/instalador/titan-instalador.desktop "$HOME/.local/share/applications/"
+    FIJAS="$HOME/.config/qt-shell/pinned.json"
+    grep -q titan-instalador "$FIJAS" || sed -i 's/"pinned": \[/&\n    "titan-instalador",/' "$FIJAS"
+fi
+
 # Shell de Titan (fondo, widget, lanzador, hot corner, notificaciones...)
 (sleep 0.4; /usr/bin/qt-shell-labwc panel >/dev/null 2>&1) &
 
@@ -517,6 +537,7 @@ swayidle -w timeout 600 "$LOCK" "$@" before-sleep "$LOCK" lock "$LOCK" >/dev/nul
     (sleep 3; exec /usr/bin/titan-welcome --inicio >/dev/null 2>&1) &
 # Aviso si algo del equipo no funciona por falta de driver: mira una vez y termina
 (sleep 8; exec /usr/bin/python3 -I -m titan_hardware >/dev/null 2>&1) &
+[ -n "$VIVO" ] && (sleep 3; /usr/bin/titan-instalador >/dev/null 2>&1) &
 exit 0
 ''', 0o755)
 
@@ -726,6 +747,14 @@ if not os.path.exists(wf) and os.path.isfile("/usr/share/titan/wayfire.ini"):
     ensure(CFG)
     with open("/usr/share/titan/wayfire.ini", encoding="utf-8") as fh:
         content = fh.read()
+    # El teclado que se eligió al instalar
+    try:
+        with open("/etc/vconsole.conf", encoding="utf-8") as fh:
+            m = re.search(r"^XKBLAYOUT=[\"']?([a-z]+)", fh.read(), re.M)
+        if m:
+            content = re.sub(r"(?m)^xkb_layout *=.*$", "xkb_layout = " + m.group(1), content, count=1)
+    except OSError:
+        pass
     with open(wf, "w", encoding="utf-8") as fh:
         fh.write(content)
 elif os.path.exists(wf):
