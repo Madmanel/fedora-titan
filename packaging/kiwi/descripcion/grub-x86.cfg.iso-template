@@ -1,48 +1,55 @@
-# Inspired by the config used for lorax-built live media
+# Menú de arranque de la ISO de Fedora (plantilla de kiwi: el dólar doble queda como uno). Ver LEEME.md
+# Aquí no se pueden definir funciones dentro de un «if»: GRUB no lo admite y llena la pantalla de errores en BIOS.
 
 set default="0"
-
-if [ "$$grub_platform" == "efi" ]; then
-	function load_video {
-		insmod efi_gop
-		insmod efi_uga
-		insmod video_bochs
-		insmod video_cirrus
-		insmod all_video
-	}
-	set basicgfx="nomodeset"
-else
-	function load_video {
-		insmod all_video
-	}
-	set basicgfx="nomodeset vga=791"
-fi
-
-load_video
-set gfxpayload=keep
+insmod all_video
 insmod gzio
 insmod part_gpt
 insmod ext2
+insmod gfxterm
+insmod gfxmenu
+insmod png
 
+# Con el fondo de la animación, y sin cambiar de resolución hasta que entra la gráfica
+if [ "$$grub_platform" = pc ]; then
+	insmod gfxterm_background
+	set gfxmode=1280x800,1024x768,auto
+	set basicgfx="nomodeset vga=791"
+else
+	set gfxmode=auto
+	set basicgfx="nomodeset"
+fi
+set gfxpayload=keep
+
+set tema=$$prefix/themes/linux-titan
+# En UEFI el tipo de letra va dentro del GRUB firmado: con Secure Boot no admite otro
+if [ "$$grub_platform" = pc ]; then set letra=$$tema/unicode.pf2; else set letra=unicode; fi
 terminal_input console
-terminal_output ${terminal_output}
+if loadfont $$letra; then terminal_output gfxterm; else terminal_output console; fi
+if [ "$$grub_platform" = pc ]; then background_color "#0f0f13"; fi
+if [ -f $$tema/theme.txt ]; then
+	set theme=$$tema/theme.txt
+	# GRUB escribe «Booting…» al arrancar solo: en negro no se ve. Cada opción vuelve a encender el texto, por si hay un error
+	set color_normal=black/black
+fi
 
 set timeout=${boot_timeout}
 set timeout_style=${boot_timeout_style}
 
 search ${search_params}
 
-menuentry "Iniciar ${title}" --class fedora --class gnu-linux --class gnu --class os {
+menuentry "Probar o instalar Oliba" --class fedora --class gnu-linux --class gnu --class os {
+	set color_normal=light-gray/black
 	linux ($$root)${bootpath}/${kernel_file} ${boot_options}
 	initrd ($$root)${bootpath}/${initrd_file}
 }
-menuentry "Comprobar el medio e iniciar ${title}" --class fedora --class gnu-linux --class gnu --class os {
+menuentry "Comprobar el USB o el DVD y arrancar" --class fedora --class gnu-linux --class gnu --class os {
+	set color_normal=light-gray/black
 	linux ($$root)${bootpath}/${kernel_file} ${boot_options} rd.live.check
 	initrd ($$root)${bootpath}/${initrd_file}
 }
-submenu "Problemas de arranque -->" {
-	menuentry "Iniciar ${title} en modo gráfico básico" --class fedora --class gnu-linux --class gnu --class os {
-		linux ($$root)${bootpath}/${kernel_file} ${boot_options} $${basicgfx}
-		initrd ($$root)${bootpath}/${initrd_file}
-	}
+menuentry "Arrancar con gráficos básicos" --class fedora --class gnu-linux --class gnu --class os {
+	set color_normal=light-gray/black
+	linux ($$root)${bootpath}/${kernel_file} ${boot_options} $${basicgfx}
+	initrd ($$root)${bootpath}/${initrd_file}
 }

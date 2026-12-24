@@ -48,6 +48,11 @@ def pantalla_entrada():
     return 0
 
 
+def con_sddm():
+    r = subprocess.run(["systemctl", "show", "-p", "Id", "--value", "display-manager.service"], capture_output=True, text=True)
+    return r.stdout.strip() == "sddm.service"
+
+
 def tarjeta(desde):
     """La gráfica que ha abierto quien va a dibujar, o logind por encargo suyo. Solo se miran los procesos posteriores a
     la pantalla de entrada: repasarlos todos sin parar le quitaría procesador justo cuando arranca."""
@@ -118,8 +123,9 @@ def acabar():
 
 
 def soltar():
-    # si no la suelta, la pantalla de entrada no podría dibujar: entonces se cierra
-    if pantalla_entrada() and plymouth("deactivate"):
+    # si no la suelta, la pantalla de entrada no podría dibujar: entonces se cierra. Solo con SDDM, que es quien arranca
+    # titan-animacion.service: GDM ya cierra la animación a su manera, y aquí se quedaría abierta sin nadie que la cierre
+    if con_sddm() and pantalla_entrada() and plymouth("deactivate"):
         try:
             permitir_cambio()
             return
