@@ -36,7 +36,7 @@ La 0.11 usa coordenadas con decimales y otra API, y no compila el código de la 
 - Wayfire 0.11: pasan sus 19 pruebas. Los dos plugins compilan aquí y también con Wayfire 0.10 y wlroots 0.19.
 - RAM en reposo a los 3 minutos, 4 GB, 1920x1080, virtio con 3D, `free -m`: **488 MB** con la 1.3-43 instalada desde la
   ISO (Btrfs, Wi-Fi y firmware), y 464 MB con el sistema mínimo de pruebas (ext4). El tope es 500. Ojo al repetirlo: QEMU
-  pone la pantalla del tamaño de su ventana, y a 640x480 salen unos 35 MB menos (de ahí los 435 que se dieron antes).
+  pone la pantalla del tamaño de su ventana, y a 640x480 salen unos 35 MB menos (seguramente, los 435 que se dieron antes).
   Mirarlo en `/sys/kernel/debug/dri/*/framebuffer`.
 - Abren las 20 apps. Van el menú, maximizar, mover, estirar por la esquina, las flechas de los bordes (también al
   volver desde la app), el modo oscuro con la app abierta, el bloqueo a los 10 minutos y el desbloqueo.
