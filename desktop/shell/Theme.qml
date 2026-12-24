@@ -7,6 +7,7 @@ import Quickshell.Io
 Singleton {
     id: root
     property var data: ({})
+    property bool loaded: false
     function pick(key, fallback) { return data[key] || fallback }
     function val(key, fallback) { return data[key] === undefined || data[key] === null ? fallback : data[key] }
 
@@ -47,8 +48,10 @@ Singleton {
         watchChanges: true
         printErrors: false
         onFileChanged: reload()
+        onLoadFailed: root.loaded = true
         onLoaded: {
             try { root.data = JSON.parse(text()) } catch (e) { console.warn("theme.json no válido:", e) }
+            root.loaded = true
         }
     }
 }

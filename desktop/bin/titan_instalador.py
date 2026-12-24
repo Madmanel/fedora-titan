@@ -33,6 +33,9 @@ GPT_RESERVADA_WINDOWS = "e3c9e316-0b5c-4db8-817d-f92df00215ae"
 SISTEMA = "ComiOS"
 MONTAJE = "btrfs"
 OPCIONES = "compress=zstd:1"
+# Arranque sin texto suelto: ni avisos menores del núcleo ni cursor, y la consola con el fondo de la animación
+OPCIONES_ARRANQUE = ("rhgb quiet loglevel=3 vt.global_cursor_default=0 "
+                     "vt.default_red=15 vt.default_grn=15 vt.default_blu=19")
 FIRMWARE = "/sys/firmware/efi"
 SESION = "titan.desktop"
 CASAS = ("ext4", "btrfs", "xfs")          # sistemas de archivos que valen para reutilizar /home
@@ -528,11 +531,13 @@ class Instalacion(tp.Motor):
         self.paso("ajustar", 15)
 
     def _arranque(self, d, partes, uefi, modo):
-        opciones = f"root=UUID={partes['raiz']['uuid']} ro rootflags=subvol=root rhgb quiet"
+        opciones = f"root=UUID={partes['raiz']['uuid']} ro rootflags=subvol=root {OPCIONES_ARRANQUE}"
         self._escribe("etc/kernel/cmdline", opciones + "\n")
         self._escribe("etc/default/grub", "\n".join([
             "GRUB_TIMEOUT=5", f'GRUB_DISTRIBUTOR="{SISTEMA}"', "GRUB_DEFAULT=saved", "GRUB_DISABLE_SUBMENU=true",
-            'GRUB_TERMINAL_OUTPUT="console"', 'GRUB_CMDLINE_LINUX="rhgb quiet"', 'GRUB_DISABLE_RECOVERY="true"',
+            # «console» deja en pantalla el logo del equipo, y el menú no se ve si no hay otro sistema
+            'GRUB_TERMINAL_OUTPUT="console"',
+            f'GRUB_CMDLINE_LINUX="{OPCIONES_ARRANQUE}"', 'GRUB_DISABLE_RECOVERY="true"',
             "GRUB_ENABLE_BLSCFG=true", "GRUB_DISABLE_OS_PROBER=false", ""]))
         # El primer initramfs lleva todos los controladores: si un núcleo futuro falla o el disco pasa a otro
         # equipo, este sigue arrancando. Los siguientes los hace Fedora como siempre.

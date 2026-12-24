@@ -22,7 +22,8 @@ PanelWindow {
     readonly property color faint: lightInk ? Qt.rgba(1, 1, 1, 0.16) : Qt.rgba(0, 0, 0, 0.12)
     implicitWidth: intVal("width", 252) + 2 * pad
     implicitHeight: body.implicitHeight + 2 * pad
-    visible: val("enabled", true) !== false
+    property bool listo: true      // falso mientras carga el escritorio
+    visible: listo && val("enabled", true) !== false
     color: "transparent"
     exclusionMode: ExclusionMode.Ignore
     WlrLayershell.namespace: "titan-conky"

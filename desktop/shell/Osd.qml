@@ -29,7 +29,9 @@ PanelWindow {
                 value: osd.brightness ? Backlight.value : (Audio.muted ? 0 : Audio.volume) } }
 
     Timer { id: hide; interval: 1300; onTriggered: osd.shown = false }
-    Timer { interval: 2500; running: true; onTriggered: osd.ready = true }
+    // Al arrancar, el volumen y el brillo cambian al leerse por primera vez: eso no se avisa
+    Timer { interval: 2500; running: Audio.available; onTriggered: osd.ready = true }
+    Timer { interval: 15000; running: true; onTriggered: osd.ready = true }   // equipos sin sonido
     Connections { target: Audio; function onVolumeChanged() { osd.show(false) } function onMutedChanged() { osd.show(false) } }
     Connections { target: Backlight; function onChanged() { osd.show(true) } }
 }
