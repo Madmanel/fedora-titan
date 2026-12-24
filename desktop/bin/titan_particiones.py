@@ -133,7 +133,8 @@ def leer_discos(pruebas=False):
         if not ptuuid.strip("0"):
             ptuuid = ""
         disco = {"ruta": d["path"], "dev": d["name"], "tamano": int(d["size"]), "sector": int(d["log-sec"]),
-                 "nombre": " ".join((d.get("model") or d.get("vendor") or "Disco").replace("_", " ").split()),
+                 "nombre": " ".join(re.sub(r"^0x[0-9a-f]+$", "", d.get("model") or d.get("vendor") or "")
+                                    .replace("_", " ").split()) or "Disco",
                  "tipo": "Memoria USB" if d.get("tran") == "usb" and not d["rota"] else
                          "Disco USB" if d.get("tran") == "usb" else "Disco duro" if d["rota"] else "SSD",
                  "externo": bool(d.get("hotplug")) or d.get("tran") == "usb", "solo_lectura": bool(d["ro"]),

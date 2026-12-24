@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Instalador
+Comment=Instalar el sistema en este equipo
+Exec=/usr/bin/titan-instalador
+Icon=titan-instalador
+Terminal=false
+Categories=System;
+Keywords=instalar;instalación;disco;
+StartupNotify=true
