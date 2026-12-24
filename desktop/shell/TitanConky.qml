@@ -359,9 +359,9 @@ PanelWindow {
             color: win.faint
         }
 
-        // Red, temperatura y proceso con más CPU en filas compactas
+        // Red, temperatura, proceso con más CPU y móvil conectado en filas compactas
         Column {
-            visible: win.rowMetrics.length > 0
+            visible: win.rowMetrics.length > 0 || Movil.conectado
             width: parent.width
             spacing: 2
             Repeater {
@@ -374,14 +374,13 @@ PanelWindow {
                     dotColor: win.col(modelData, "#8fa3bf")
                 }
             }
-        }
-
-        Row2 {
-            visible: Movil.conectado
-            width: parent.width
-            title: "Móvil"
-            valueText: Movil.resumen + (Movil.cargando ? " · cargando" : "")
-            dotColor: "#8fa3bf"
+            Row2 {
+                visible: Movil.conectado
+                width: parent.width
+                title: "Móvil"
+                valueText: Movil.resumen + (Movil.cargando ? " · cargando" : "")
+                dotColor: "#8fa3bf"
+            }
         }
 
         Rectangle {
