@@ -11,7 +11,7 @@ PanelWindow {
     // La capa se oculta cuando no hay ninguna, así que cada tanda se coloca con la altura actual del widget.
     property var below: null
     readonly property bool underWidget: below !== null && below.visible
-    visible: !covered && Notifs.popups.values.length > 0
+    visible: !covered && (Notifs.popups.values.length > 0 || Movil.tarjetas.count > 0)
     color: "transparent"
     anchors { top: true; right: true }
     margins {
@@ -24,11 +24,13 @@ PanelWindow {
     exclusiveZone: 0
     WlrLayershell.namespace: "qt-shell-notifications"
     WlrLayershell.layer: WlrLayer.Overlay
+    WlrLayershell.keyboardFocus: Movil.escribiendo ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
 
     Column {
         id: col
         width: parent.width
         spacing: 8
+        MovilAvisos { width: parent.width }
         Repeater {
             model: Notifs.popups
             Rectangle {

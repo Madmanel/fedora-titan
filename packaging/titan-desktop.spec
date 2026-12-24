@@ -61,6 +61,12 @@ Requires:       exfatprogs
 Requires:       ntfsprogs
 # Vídeos
 Requires:       mpv-libs
+# Móvil Android: kcd (conexión), scrcpy (pantalla y apps) y sshfs (ver sus archivos).
+# kcd y scrcpy no están en Fedora: se construyen con packaging/movil/construir.sh
+Requires:       kcd
+Requires:       scrcpy
+Requires:       android-tools
+Requires:       fuse-sshfs
 
 %description
 Escritorio Titan: shell Quickshell (panel, lanzador, widget nativo, notificaciones,
