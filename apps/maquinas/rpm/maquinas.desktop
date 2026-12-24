@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Máquinas
+Comment=Usar otros sistemas dentro de una ventana
+Exec=/usr/libexec/maquinas %F
+Icon=maquinas
+Terminal=false
+Categories=System;Emulator;
+Keywords=virtual;máquina virtual;cajas;boxes;iso;windows;linux;qemu;kvm;vm;
+StartupNotify=true
+StartupWMClass=maquinas
