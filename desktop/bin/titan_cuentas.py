@@ -165,8 +165,17 @@ def renovar_servicio():
     hablando con el depósito que ya no existe: no lee los permisos y pierde sin avisar los de las cuentas
     nuevas. Al terminar, el bus lo vuelve a arrancar en cuanto alguien lo necesita.
     """
-    goa, claves = _proceso(BUS), _proceso("org.freedesktop.secrets")
-    if not goa or not claves or goa[1] >= claves[1]:
+    goa = _proceso(BUS)
+    if not goa:
+        return False
+    # Al volver a entrar, el depósito no atiende en el bus hasta que alguien lo pide
+    try:
+        _bus().call_sync("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "StartServiceByName",
+                         GLib.Variant("(su)", ("org.freedesktop.secrets", 0)), None, Gio.DBusCallFlags.NONE, 5000, None)
+    except GLib.Error:
+        pass
+    claves = _proceso("org.freedesktop.secrets")
+    if not claves or goa[1] >= claves[1]:
         return False
     try:
         with open(f"/proc/{goa[0]}/comm", encoding="utf-8") as f:
