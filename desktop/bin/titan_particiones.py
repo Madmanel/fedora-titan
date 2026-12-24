@@ -782,6 +782,12 @@ class Motor:
         libre_de_uso(p["ruta"])
         self._seguir_moviendo(d, p["ruta"], j)
 
+    def quitar_particiones(self, ruta):
+        """Tras borrar el disco entero, el núcleo todavía recuerda las particiones que tenía."""
+        for p in self.disco(ruta)["partes"]:
+            subprocess.run(["partx", "-d", "--nr", str(p["num"]), ruta], capture_output=True,
+                           stdin=subprocess.DEVNULL, env=ENTORNO)
+
     # ---- la lista entera
     def aplicar(self, ops, huellas):
         """Aplica los cambios en orden y se detiene en el primer fallo."""

@@ -110,6 +110,7 @@ copy_file(os.path.join(SRC, "bin", "titan_mail_motor.py"), f"{PY_SITE}/titan_mai
 copy_file(os.path.join(SRC, "bin", "titan_drive.py"), f"{PY_SITE}/titan_drive.py", 0o644)
 # Particiones: motor compartido y ayudante con permisos (solo se abre a través de pkexec)
 copy_file(os.path.join(SRC, "bin", "titan_particiones.py"), f"{PY_SITE}/titan_particiones.py", 0o644)
+copy_file(os.path.join(SRC, "bin", "titan_salud.py"), f"{PY_SITE}/titan_salud.py", 0o644)
 copy_file(os.path.join(SRC, "bin", "titan-partitions-helper"), "usr/libexec/titan-partitions-helper", 0o755)
 copy_file(os.path.join(SRC, "polkit", "org.titan.partitions.policy"),
           "usr/share/polkit-1/actions/org.titan.partitions.policy", 0o644)
