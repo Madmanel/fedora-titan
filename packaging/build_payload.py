@@ -471,7 +471,10 @@ timeout 10 /usr/bin/qt-shell-labwc modo actual >/dev/null 2>&1 || true
 # Bloqueo/suspensión y carrusel de fondos (el agente PolicyKit va dentro del shell: PolkitDialog.qml)
 # Bloquea a los 10 min y apaga la pantalla poco después; también al suspender y con loginctl lock-session
 LOCK='/usr/bin/qt-shell-labwc bloquear'
-swayidle -w timeout 600 "$LOCK" timeout 610 'wlopm --off "*"' resume 'wlopm --on "*"' before-sleep "$LOCK" lock "$LOCK" >/dev/null 2>&1 &
+# En una máquina virtual la pantalla no se apaga: el visor (Cajas) se quedaría sin imagen
+if systemd-detect-virt --vm --quiet 2>/dev/null; then set --
+else set -- timeout 610 'wlopm --off "*"' resume 'wlopm --on "*"'; fi
+swayidle -w timeout 600 "$LOCK" "$@" before-sleep "$LOCK" lock "$LOCK" >/dev/null 2>&1 &
 /usr/bin/titan-nasa-carousel --daemon >/dev/null 2>&1 &
 exit 0
 ''', 0o755)
