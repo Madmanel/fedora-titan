@@ -17,6 +17,7 @@ import hashlib
 import json
 import os
 import secrets
+import signal
 import time
 import urllib.error
 import urllib.parse
@@ -32,6 +33,7 @@ MANAGER = ROOT + "/Manager"
 IF_ACCOUNT = "org.gnome.OnlineAccounts.Account"
 IF_MANAGER = "org.gnome.OnlineAccounts.Manager"
 IF_OAUTH2 = "org.gnome.OnlineAccounts.OAuth2Based"
+IF_PASSWORD = "org.gnome.OnlineAccounts.PasswordBased"
 
 # Servicios que puede ofrecer una cuenta: (propiedad «…Disabled» de D-Bus, interfaz que lo indica, nombre)
 SERVICIOS = [
@@ -144,6 +146,67 @@ def _call(path, iface, method, params=None, reply=None, timeout=15000):
         raise ErrorCuentas(msg) from None
 
 
+def _proceso(nombre):
+    """(pid, momento de arranque) del proceso que atiende ese nombre del bus, o None si no hay nadie."""
+    try:
+        pid = _bus().call_sync("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
+                               "GetConnectionUnixProcessID", GLib.Variant("(s)", (nombre,)), None,
+                               Gio.DBusCallFlags.NONE, 3000, None).unpack()[0]
+        with open(f"/proc/{pid}/stat", encoding="utf-8", errors="replace") as f:
+            return pid, int(f.read().rpartition(")")[2].split()[19])
+    except (GLib.Error, OSError):
+        return None
+
+
+def renovar_servicio():
+    """Reinicia el servicio de cuentas si es más viejo que el depósito de claves. Devuelve si lo ha hecho.
+
+    goa-daemon puede sobrevivir a un cierre de sesión, pero el depósito de claves no. Entonces se queda
+    hablando con el depósito que ya no existe: no lee los permisos y pierde sin avisar los de las cuentas
+    nuevas. Al terminar, el bus lo vuelve a arrancar en cuanto alguien lo necesita.
+    """
+    goa, claves = _proceso(BUS), _proceso("org.freedesktop.secrets")
+    if not goa or not claves or goa[1] >= claves[1]:
+        return False
+    try:
+        with open(f"/proc/{goa[0]}/comm", encoding="utf-8") as f:
+            if f.read().strip() != "goa-daemon":
+                return False
+        os.kill(goa[0], signal.SIGTERM)
+    except OSError:
+        return False
+    for _ in range(40):
+        p = _proceso(BUS)
+        if not p or p[0] != goa[0]:
+            return True
+        time.sleep(0.05)
+    return False
+
+
+def _nueva(tipo, identidad, presentacion, cred, detalles):
+    """Añade la cuenta y comprueba que su permiso ha quedado guardado: el servicio no avisa si no lo consigue."""
+    path = _call(MANAGER, IF_MANAGER, "AddAccount",
+                 GLib.Variant("(sssa{sv}a{ss})", (tipo, identidad, presentacion, cred, detalles)), "(o)")[0]
+    iface, metodo, args = ((IF_PASSWORD, "GetPassword", GLib.Variant("(s)", ("imap-password",)))
+                           if tipo == "imap_smtp" else (IF_OAUTH2, "GetAccessToken", None))
+    for _ in range(20):
+        try:
+            _bus().call_sync(BUS, path, iface, metodo, args, None, Gio.DBusCallFlags.NONE, 15000, None)
+            return
+        except GLib.Error as e:
+            error = Gio.DBusError.get_remote_error(e) or ""
+            if error.startswith(("org.gnome.OnlineAccounts.Error.", "org.freedesktop.Goa.Error.")):
+                try:
+                    quitar(path)
+                except ErrorCuentas:
+                    pass   # la quita igual; protesta porque no encuentra su permiso en el depósito
+                raise ErrorCuentas("El equipo no ha podido guardar el permiso de la cuenta en el llavero. "
+                                   "Reinicia el equipo y vuelve a añadirla.") from None
+            if not error.startswith("org.freedesktop.DBus.Error.Unknown"):
+                return
+        time.sleep(0.1)   # la cuenta tarda un momento en aparecer en el bus
+
+
 def disponible():
     """¿Está el servicio de cuentas del sistema?"""
     try:
@@ -156,6 +219,7 @@ def disponible():
 
 def listar():
     """Cuentas del sistema: lista de dicts con id, path, proveedor, nombre, identidad, atención y servicios."""
+    renovar_servicio()
     objs = _call(ROOT, "org.freedesktop.DBus.ObjectManager", "GetManagedObjects", None, "(a{oa{sa{sv}}})")[0]
     cuentas = []
     for path, ifaces in objs.items():
@@ -314,9 +378,7 @@ class AltaOAuth:
                 "access_token_expires_at": GLib.Variant("x", int(time.time()) + int(tok.get("expires_in", 3600)))}
         if tok.get("refresh_token"):
             cred["refresh_token"] = GLib.Variant("s", tok["refresh_token"])
-        _call(MANAGER, IF_MANAGER, "AddAccount",
-              GLib.Variant("(sssa{sv}a{ss})", (self.tipo, identidad, presentacion, cred, self.p["detalles"])),
-              "(o)")
+        _nueva(self.tipo, identidad, presentacion, cred, self.p["detalles"])
         return presentacion
 
     def _fin(self, error, identidad):
@@ -359,8 +421,7 @@ def alta_imap(nombre, correo, imap_host, imap_user, imap_pass, smtp_host, smtp_u
         "SmtpAcceptSslErrors": b(aceptar_ssl),
     }
     cred = {"imap-password": GLib.Variant("s", imap_pass), "smtp-password": GLib.Variant("s", smtp_pass)}
-    _call(MANAGER, IF_MANAGER, "AddAccount",
-          GLib.Variant("(sssa{sv}a{ss})", ("imap_smtp", correo, correo, cred, det)), "(o)")
+    _nueva("imap_smtp", correo, correo, cred, det)
 
 
 def bombear_glib():

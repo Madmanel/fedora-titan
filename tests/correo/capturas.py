@@ -49,4 +49,5 @@ for k, *_ in d.PAGINAS: d.ir(k); espera(lambda: True); suelta(f"5-ajustes-{k}", 
 e = J.EditarRegla(d, v); e.valor.setText("factura"); e.show(); espera(lambda: True); suelta("5-regla", e); e.close(); d.close()
 d = DialogoAlta(J.colores_cuentas(v.col()), v); d.setObjectName("alta"); d.setStyleSheet("QDialog {}"); d.show(); espera(lambda: True); suelta("9-cuenta", d); d._abrir_imap(None); espera(lambda: True); suelta("9-cuenta-imap", d); d.close()
 [m.cuenta.marcar(m, "\\Seen", False) for x in (c, h) for m in x.visibles[-1:]]
+v.pedir_permiso(v.cuentas[0]); espera(lambda: True); foto("0-permiso")
 v.con_cuentas([], None); espera(lambda: True); foto("0-bienvenida")

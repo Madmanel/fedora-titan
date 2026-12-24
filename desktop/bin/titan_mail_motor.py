@@ -22,6 +22,8 @@ import gi
 gi.require_version("Gio", "2.0")
 from gi.repository import Gio, GLib  # noqa: E402
 
+from titan_cuentas import renovar_servicio  # noqa: E402
+
 BUS = "org.gnome.OnlineAccounts"
 RAIZ = "/org/gnome/OnlineAccounts"
 IF = BUS + "."
@@ -48,6 +50,10 @@ CAMPOS = {"de": ("El remitente", "FROM"), "para": ("El destinatario", "TO"), "as
 
 class ErrorCorreo(Exception):
     pass
+
+
+class ErrorPermiso(ErrorCorreo):
+    """El equipo no tiene un permiso válido: hay que volver a iniciar sesión en la cuenta."""
 
 
 def leer_ajustes():
@@ -150,11 +156,14 @@ def _dbus(path, iface, metodo, params=None):
             BUS, path, iface, metodo, params, None, Gio.DBusCallFlags.NONE, 30000, None)
         return r.unpack()
     except GLib.Error as e:
+        if (Gio.DBusError.get_remote_error(e) or "").endswith(".Error.NotAuthorized"):
+            raise ErrorPermiso("Hay que volver a iniciar sesión") from None
         raise ErrorCorreo(e.message.split(":", 2)[-1].strip()) from None
 
 
 def cuentas():
     """Cuentas del sistema con el correo encendido."""
+    renovar_servicio()
     res = []
     for path, i in _dbus(RAIZ, "org.freedesktop.DBus.ObjectManager", "GetManagedObjects")[0].items():
         c, m = i.get(IF + "Account"), i.get(IF + "Mail")
@@ -263,7 +272,10 @@ class Cuenta:
                    else imaplib.IMAP4(host, puerto, timeout=30))
             if m.get("ImapUseTls"):
                 con.starttls(self._tls("Imap"))
-            usuario, clave = m["ImapUserName"], self._clave("imap-password")
+            try:
+                usuario, clave = m["ImapUserName"], self._clave("imap-password")
+            except ErrorPermiso:
+                raise ErrorPermiso(f"Hay que volver a iniciar sesión en {self.correo}") from None
             if self.oauth:
                 con.authenticate("XOAUTH2", lambda _: self._xoauth2(usuario, clave))
             else:
