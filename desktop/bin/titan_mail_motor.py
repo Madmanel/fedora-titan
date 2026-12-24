@@ -48,7 +48,8 @@ SALIDA = os.path.expanduser("~/.local/share/titan-mail/salida")
 CACHE = os.path.expanduser("~/.cache/titan-mail/listas")
 REGLAS_VISTO = os.path.expanduser("~/.local/state/titan-mail/reglas.json")
 GENERAL = {"avisos": True, "cada": 5, "conversaciones": True, "compacta": False, "vista_previa": True,
-           "leido_al_abrir": True, "separar": True, "imagenes": False, "imagenes_de": [], "tras_mover": "lista", "defecto": "", "deshacer": 8}
+           "leido_al_abrir": True, "separar": True, "imagenes": False, "imagenes_de": [],
+           "lectura": "no", "lectura_tam": {}, "tras_mover": "lista", "defecto": "", "deshacer": 8}
 # Lo que puede mirar una regla: clave -> (texto, criterio de búsqueda IMAP)
 CAMPOS = {"de": ("El remitente", "FROM"), "para": ("El destinatario", "TO"), "asunto": ("El asunto", "SUBJECT")}
 

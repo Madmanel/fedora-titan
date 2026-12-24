@@ -320,6 +320,7 @@ class Ajustes(QDialog):
         self.fila(t, "Agrupar por conversaciones", "Un mensaje y sus respuestas, en una sola línea", si("conversaciones"))
         self.fila(t, "Lista compacta", "Caben más mensajes", si("compacta"))
         self.fila(t, "Enseñar el principio del texto", "", si("vista_previa"))
+        self.fila(t, "Panel de lectura", "La lista y el mensaje abierto, a la vez", lista("lectura", self.v.LECTURA))
         self.fila(t, "Marcar como leído al abrir", "", si("leido_al_abrir"))
         self.fila(t, "Mostrar las imágenes de internet", "Quien te escribe puede saber que has abierto el mensaje", si("imagenes"))
         if any(c.gmail for c in self.v.cuentas):
