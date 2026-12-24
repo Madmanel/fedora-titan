@@ -127,7 +127,7 @@ def abrir_cortafuegos():
     if not exe:
         return True
     try:
-        if subprocess.run([exe, "--state"], timeout=10, **NULO).returncode:
+        if subprocess.run([exe, "--get-default-zone"], timeout=10, **NULO).returncode:
             return True        # apagado: no hay nada que abrir
         # mdns: para encontrar el móvil al vincular su pantalla por la Wi-Fi
         faltan = [s for s in ("kdeconnect", "mdns")
