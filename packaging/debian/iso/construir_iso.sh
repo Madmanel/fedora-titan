@@ -25,6 +25,10 @@ paquetes=(
     sddm network-manager firewalld rtkit pipewire pipewire-pulse wireplumber libspa-0.2-bluetooth xwayland adb wtype
     libgl1-mesa-dri mesa-vulkan-drivers mesa-va-drivers va-driver-all fonts-dejavu-core firefox-esr firefox-esr-l10n-es-es
     iputils-ping wget nano less
+    # firmware de Wi-Fi, Bluetooth, sonido y gráficas, y arreglos de los procesadores: sin él, en un equipo real no habría red
+    firmware-iwlwifi firmware-atheros firmware-ath9k-htc firmware-brcm80211 firmware-realtek firmware-mediatek firmware-libertas
+    firmware-amd-graphics firmware-intel-graphics firmware-nvidia-graphics firmware-sof-signed firmware-intel-sound firmware-cirrus
+    firmware-misc-nonfree intel-microcode amd64-microcode bluez-firmware wireless-regdb
 )
 echo "== sistema"
 mkdir "$W/debs"; cp "$debs"/*.deb "$W/debs/"
@@ -56,7 +60,8 @@ cp -an "$W/logos/usr/share/icons/hicolor/." "$R/usr/share/icons/hicolor/"
 chroot "$R" plymouth-set-default-theme linux-titan
 printf '[zram0]\nzram-size = min(ram, 8192)\n' >"$R/etc/systemd/zram-generator.conf"
 # gzip, lo de serie, tarda varios minutos en equipos lentos cada vez que se actualiza el núcleo
-printf 'compress="zstd"\n' >"$R/etc/dracut.conf.d/10-titan.conf"
+# Los drivers de gráficas se cargan ya desde el disco: con su firmware, el arranque pesaría 220 MB en vez de 70
+printf 'compress="zstd"\nomit_drivers+=" amdgpu radeon nouveau i915 xe "\n' >"$R/etc/dracut.conf.d/10-titan.conf"
 printf 'LANG=es_ES.UTF-8\n' >"$R/etc/locale.conf"
 printf 'XKBMODEL="pc105"\nXKBLAYOUT="es"\nXKBVARIANT=""\nXKBOPTIONS=""\n' >"$R/etc/default/keyboard"
 printf 'linux-titan\n' >"$R/etc/hostname"

@@ -14,7 +14,7 @@ Dentro de un Debian 14, con `TRABAJO` como carpeta de trabajo:
 2. `TITAN_BUILD_DIR=TRABAJO packaging/build_wayfire_plugins.sh`. Es el mismo guion que en Fedora: elige el código
    según la versión de Wayfire instalada.
 3. `desktop/src/remoto/compilar.sh TRABAJO/motores`
-4. `packaging/debian/construir_deb.sh 1.3-42 TRABAJO`
+4. `packaging/debian/construir_deb.sh 1.3-43 TRABAJO`
 5. `sudo apt install ./libwf-config1_*.deb ./libwf-utils0t64_*.deb ./wayfire_*.deb ./titan-desktop_*.deb`
 
 Todo lo demás sale de Debian 14: Quickshell 0.3.2, PySide6 6.11, FreeRDP 3.34, wlroots 0.20 y Adwaita Sans.
@@ -93,7 +93,9 @@ encuentra el sistema limpio en `/run/rootfsbase` en las dos.
   `_fedora`, y en los nombres de `CARPETA_EFI`, `GRUB`, `INITRD` y `ADMIN`.
 - `iso/titan-vivo` crea en cada arranque el usuario `liveuser`; el Instalador lo quita del sistema instalado.
 - Arranque firmado de Debian (shim y GRUB): vale con Secure Boot. La carpeta de la EFI tiene que llamarse `debian`.
-- No lleva firmware de Wi-Fi ni de gráficas: es para máquina virtual.
+- Lleva el firmware de Wi-Fi, Bluetooth, sonido y gráficas (unos 500 MB más). Los drivers de gráficas no van en el arranque
+  (`omit_drivers` en `/etc/dracut.conf.d/10-titan.conf`): con su firmware pasaría de 70 a 220 MB, en la ISO y en cada núcleo
+  instalado. Se cargan enseguida, ya desde el disco.
 - En QEMU sin KVM, usar `-cpu Nehalem`: con `-cpu max` el dibujado por software se cae (hilos de llvmpipe).
 
 Comprobado con la 1.3-39, solo en máquina virtual: instalar en un disco vacío y arrancar después sin la ISO, en UEFI con
@@ -103,7 +105,7 @@ arranque de Debian, y el motor en una ISO de Fedora después de separarlo.
 
 ### Falta
 
-kcd y scrcpy (Móvil), Adwaita Mono, paquetes de las apps que van aparte, firmware en la ISO, repositorio apt firmado y
+kcd y scrcpy (Móvil), Adwaita Mono, paquetes de las apps que van aparte, repositorio apt firmado y
 probar en un equipo real.
 
 # Prueba sobre Debian 13 (24-12-2026)
