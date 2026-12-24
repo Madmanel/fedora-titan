@@ -73,6 +73,8 @@ Requires:       libwinpr
 Requires:       libvncserver
 Requires:       openssh-clients
 Requires:       libsecret
+# Primeros pasos: clave con la que se comprueba RPM Fusion antes de añadirlo
+Requires:       distribution-gpg-keys
 # USB de arranque (wimlib: instaladores de Windows con install.wim de más de 4 GB)
 Requires:       wimlib-utils
 

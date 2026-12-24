@@ -130,6 +130,11 @@ else:
 # USB de arranque
 copy_file(os.path.join(SRC, "bin", "titan-usb"), "usr/bin/titan-usb", 0o755)
 copy_file(os.path.join(SRC, "bin", "titan_usb.py"), f"{PY_SITE}/titan_usb.py", 0o644)
+# Primeros pasos: ventana, ayudante con permisos (solo se abre a través de pkexec) y su permiso
+copy_file(os.path.join(SRC, "bin", "titan-welcome"), "usr/bin/titan-welcome", 0o755)
+copy_file(os.path.join(SRC, "bin", "titan-welcome-helper"), "usr/libexec/titan-welcome-helper", 0o755)
+copy_file(os.path.join(SRC, "polkit", "org.titan.welcome.policy"),
+          "usr/share/polkit-1/actions/org.titan.welcome.policy", 0o644)
 print("apps copiadas")
 
 # 2. Parches de titan-control
@@ -260,6 +265,7 @@ EXECS = {
     "titan-usb.desktop": "/usr/bin/titan-usb %f",
     "titan-videos.desktop": "/usr/bin/titan-videos %U",
     "titan-volume.desktop": "/usr/bin/titan-volume %U",
+    "titan-welcome.desktop": "/usr/bin/titan-welcome",
     "qt-firewall.desktop": "/usr/bin/qt-firewall",
     "qt-net.desktop": "/usr/bin/qt-net-tray --window",
 }
@@ -491,6 +497,9 @@ if systemd-detect-virt --vm --quiet 2>/dev/null; then set --
 else set -- timeout 610 'wlopm --off "*"' resume 'wlopm --on "*"'; fi
 swayidle -w timeout 600 "$LOCK" "$@" before-sleep "$LOCK" lock "$LOCK" >/dev/null 2>&1 &
 /usr/bin/titan-nasa-carousel --daemon >/dev/null 2>&1 &
+# Primeros pasos (códecs y Chrome): solo hasta que se atiende la primera vez
+[ -e "${XDG_STATE_HOME:-$HOME/.local/state}/titan/primeros-pasos" ] ||
+    (sleep 3; exec /usr/bin/titan-welcome --inicio >/dev/null 2>&1) &
 exit 0
 ''', 0o755)
 
