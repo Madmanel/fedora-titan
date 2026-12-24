@@ -21,7 +21,7 @@ from PySide6.QtWidgets import (QApplication, QSizePolicy, QButtonGroup, QComboBo
                                QStackedWidget, QStyle, QStyledItemDelegate, QTextBrowser, QTextEdit, QToolButton, QVBoxLayout,
                                QWidget)
 
-from titan_mail_motor import (CARPETAS, POR_PAGINA, TOPE_ADJUNTOS, ErrorCorreo, cabe_etiqueta, cuentas, enviar_programados,
+from titan_mail_motor import (CARPETAS, POR_PAGINA, TOPE_ADJUNTOS, ErrorCorreo, ErrorPermiso, cabe_etiqueta, cuentas, enviar_programados,
                               guardar_ajustes, leer_ajustes, nombre_etiqueta, programados, programar, tomar_programado)
 from titan_common import (_colores_dialogos, estilo, init_app, instancia_unica, is_dark, seguir_modo, theme_icon,
                           vivo)
@@ -1026,6 +1026,7 @@ class Ventana(QMainWindow):
         self.l_estado = QLabel(objectName="estado", alignment=Qt.AlignCenter, wordWrap=True)
         self.pila.addWidget(self.l_estado)
         self.pila.addWidget(self.hacer_bienvenida())
+        self.pila.addWidget(self.hacer_permiso())
         cuerpo.addWidget(tarjeta, 1)
 
         self.l_aviso = QLabel(raiz, objectName="aviso")
@@ -1323,6 +1324,36 @@ QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::su
         l.addLayout(h)
         l.addStretch(3)
         return w
+
+    def hacer_permiso(self):
+        """Lo que se ve cuando el equipo ya no tiene el permiso de una cuenta."""
+        w = self.p_permiso = QWidget()
+        l = QVBoxLayout(w)
+        l.setSpacing(12)
+        l.addStretch(2)
+        l.addWidget(QLabel("Hay que volver a iniciar sesión", objectName="grande", alignment=Qt.AlignCenter))
+        self.l_permiso = QLabel(objectName="tenue", alignment=Qt.AlignCenter, textFormat=Qt.PlainText)
+        l.addWidget(self.l_permiso)
+        self.b_permiso = QPushButton("Volver a iniciar sesión…", objectName="principal")
+        self.b_permiso.clicked.connect(self.renovar_permiso)
+        l.addWidget(self.b_permiso, 0, Qt.AlignCenter)
+        l.addStretch(3)
+        return w
+
+    def pedir_permiso(self, cuenta):
+        self.sin_permiso = cuenta
+        self.l_permiso.setText(f"El equipo no tiene un permiso válido para {cuenta.correo}.\n"
+                               "La cuenta se quita y la añades otra vez. Tus mensajes no se borran.")
+        self.pila.setCurrentWidget(self.p_permiso)
+
+    def renovar_permiso(self):
+        import titan_cuentas as tc
+        try:
+            tc.quitar(self.sin_permiso.path)
+        except tc.ErrorCuentas as e:
+            self.aviso(f"No se pudo quitar la cuenta: {e}")
+            return
+        self.anadir_cuenta()
 
     def anadir_cuenta(self):
         from titan_mail_ajustes import anadir_cuenta
@@ -1806,7 +1837,7 @@ QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::su
             self.estado("Buscando…" if busca else "Cargando…")
 
         def trabajo():
-            ms, extra, total, fallos = [], [], 0, []
+            ms, extra, total, fallos, sin_permiso = [], [], 0, [], None
             fallos += enviar_programados(cs)
             for c in cs:   # si una cuenta falla, las demás se ven igual
                 try:
@@ -1819,7 +1850,9 @@ QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::su
                         extra += c.listar("enviados")[0]
                 except ErrorCorreo as e:
                     fallos.append(str(e))
-            return ms, extra, total, fallos
+                    if isinstance(e, ErrorPermiso):
+                        sin_permiso = c
+            return ms, extra, total, fallos, sin_permiso
 
         def fin(r, error):
             if n != self.peticion:
@@ -1827,7 +1860,7 @@ QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::su
             if error:
                 self.estado(error)
                 return
-            ms, extra, total, fallos = r
+            ms, extra, total, fallos, sin_permiso = r
             hilos = {}
             for m in ms:
                 hilos.setdefault((id(m.cuenta), m.hilo if juntar else (m.carpeta, m.uid)), []).append(m)
@@ -1845,11 +1878,13 @@ QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::su
                 self.pila.setCurrentWidget(self.lista)
                 if not self.panel.isVisible() and not self.e_buscar.hasFocus():
                     self.lista.setFocus()
+            elif sin_permiso:
+                self.pedir_permiso(sin_permiso)
             else:
                 self.estado("\n".join(fallos) or ("No hay resultados." if busca else "No hay mensajes sin leer." if filtro == "sin_leer"
                                                   else "No hay mensajes."))
             if fallos and filas:
-                self.aviso("No se pudo conectar: " + "; ".join(fallos))
+                self.aviso(("" if sin_permiso else "No se pudo conectar: ") + "; ".join(fallos))
             self.botones()
             self.poner_propias()
             self.ver_programados()
