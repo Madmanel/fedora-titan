@@ -351,11 +351,6 @@ class VolumeWindow(QMainWindow):
             f"QTabWidget::pane {{ border: none; background: transparent; }}"
             f"QFrame#card {{ background: {card}; border: 1px solid {line}; border-radius: 13px; }}"
             f"QLabel#cardTitle {{ color: {dim}; font-size: 9pt; }}"
-            f"QComboBox {{ background: {btn_bg}; color: {fg}; border: 1px solid {line};"
-            f" border-radius: 9px; padding: 6px 10px; min-height: 20px; }}"
-            f"QComboBox:focus {{ border-color: {acc}; }}"
-            f"QComboBox QAbstractItemView {{ background: {card}; color: {fg};"
-            f" border: 1px solid {line}; selection-background-color: {acc}; selection-color: white; }}"
             f"QPushButton {{ background: {btn_bg}; color: {fg}; border: 1px solid {line};"
             f" border-radius: 10px; padding: 7px 12px; }}"
             f"QPushButton:hover {{ border-color: {acc}; background: {hover}; }}"
@@ -366,9 +361,6 @@ class VolumeWindow(QMainWindow):
             f"QSlider::handle:horizontal {{ width: 18px; margin: -6px 0; border-radius: 9px;"
             f" background: #ffffff; border: 2px solid {acc}; }}"
             f"QScrollArea {{ background: transparent; border: none; }}"
-            f"QScrollBar:vertical {{ background: transparent; width: 9px; margin: 2px; }}"
-            f"QScrollBar::handle:vertical {{ background: {dim}; border-radius: 4px; min-height: 28px; }}"
-            f"QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0; }}"
             f"QLabel#status {{ color: {dim}; font-size: 9pt; }}")
 
     def _card(self, title):

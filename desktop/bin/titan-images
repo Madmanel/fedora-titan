@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
     QLabel, QStyle,
 )
 
+from titan_common import _colores_dialogos as colores
 from titan_common import HOME, human_size, init_app, theme_icon, instancia_unica, seguir_modo, estilo, vivo
 
 IMAGE_EXT = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".tif", ".tiff", ".svg", ".avif", ".jxl"}
@@ -164,6 +165,7 @@ class ImagesWindow(QMainWindow):
 
         self.info = QLabel("")
         estilo(self.info, lambda: f"padding: 4px 12px; color: {self.dim}; background: transparent;")
+        self.statusBar().setSizeGripEnabled(False)
         self.statusBar().addWidget(self.info, 1)
 
         self._fs = False
@@ -178,15 +180,10 @@ class ImagesWindow(QMainWindow):
         accent = QColor(theme.get("accent", "#007aff"))
         dark = theme.get("mode") == "dark"
         self.dark = dark
-        self.bg = "#15161c" if dark else "#f3f5f8"
-        self.bar = "#1f2129" if dark else "#ffffff"
-        self.fg = "#e8ebf2" if dark else "#1d1d1f"
-        self.dim = "#aab2c4" if dark else "#6e7684"
-        self.hover = "#303342" if dark else "#e8eef7"
-        self.line = "#2b2e3a" if dark else "#d9e1ec"
-        self.strip_bg = "#1b1d25" if dark else "#eef2f8"
-        self.view_bg = "#101116" if dark else "#e3e8ef"
-        sel = accent.name()
+        c = colores()
+        self.bg, self.bar, self.strip_bg = c["bg"], c["card"], c["card"]
+        self.fg, self.dim, self.hover, self.line = c["text"], c["dim"], c["hover"], c["line"]
+        self.view_bg = c["bg"]
         self.setStyleSheet(
             f"QMainWindow {{ background: {self.bg}; color: {self.fg}; }}"
             f"QToolBar {{ background: {self.bar}; border: none; border-bottom: 1px solid {self.line};"
@@ -194,12 +191,12 @@ class ImagesWindow(QMainWindow):
             f"QToolBar::separator {{ background: {self.line}; width: 1px; margin: 6px 5px; }}"
             f"QToolBar QToolButton {{ color: {self.fg}; padding: 6px 8px; border-radius: 8px; }}"
             f"QToolBar QToolButton:hover {{ background: {self.hover}; }}"
-            f"QToolBar QToolButton:pressed {{ background: {sel}; }}"
+            f"QToolBar QToolButton:pressed {{ background: {c['sel']}; }}"
             f"QListWidget {{ background: {self.strip_bg}; color: {self.fg}; border: none;"
             f" border-top: 1px solid {self.line}; outline: none; }}"
             f"QListWidget::item {{ border-radius: 7px; padding: 3px; }}"
             f"QListWidget::item:hover {{ background: {self.hover}; }}"
-            f"QListWidget::item:selected {{ background: {sel}; }}"
+            f"QListWidget::item:selected {{ background: {c['sel']}; }}"
             f"QScrollBar:horizontal {{ background: transparent; height: 9px; margin: 0 6px 3px 6px; }}"
             f"QScrollBar::handle:horizontal {{ background: {self.dim}; border-radius: 4px; min-width: 32px; }}"
             f"QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {{ width: 0; height: 0; }}"

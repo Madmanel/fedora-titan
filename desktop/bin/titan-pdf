@@ -8,7 +8,7 @@ import subprocess
 import sys
 
 from PySide6.QtCore import Qt, QSize, QPointF, QSettings, QTimer, QEvent, QUrl
-from PySide6.QtGui import QAction, QActionGroup, QColor, QIcon, QImage, QKeySequence, QPainter, QPixmap
+from PySide6.QtGui import QPalette, QAction, QActionGroup, QColor, QIcon, QImage, QKeySequence, QPainter, QPixmap
 from PySide6.QtPdf import QPdfDocument, QPdfBookmarkModel, QPdfSearchModel
 from PySide6.QtPdfWidgets import QPdfView
 from PySide6.QtWidgets import (
@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
     QInputDialog, QListView, QAbstractItemView,
 )
 
+from titan_common import _colores_dialogos as colores
 from titan_common import HOME, init_app, human_size, theme_icon, instancia_unica, seguir_modo, estilo, vivo, Pestanas
 
 THEME_FILE = os.path.join(HOME, ".config/qt-shell/theme.json")
@@ -103,7 +104,7 @@ class PdfWindow(QMainWindow):
         self.spin_page.setMinimum(1)
         self.spin_page.setMaximum(1)
         self.spin_page.setSuffix(" / 1")
-        self.spin_page.setMinimumWidth(78)
+        self.spin_page.setMinimumWidth(92)
         self.spin_page.setToolTip("Ir a la página")
         self.spin_page.valueChanged.connect(self.page_spin_changed)
         tb.addWidget(self.spin_page)
@@ -184,7 +185,13 @@ class PdfWindow(QMainWindow):
         self.view.setPageMode(QPdfView.PageMode.MultiPage)
         self.view.setZoomMode(QPdfView.ZoomMode.FitToWidth)
         self.view.setPageSpacing(10)
-        estilo(self.view, lambda: f"QPdfView {{ background: {self.view_bg}; border: none; }}")
+        self.view.setFrameShape(QPdfView.Shape.NoFrame)
+
+        def fondo_vista():          # QPdfView rellena alrededor de las páginas con Dark, no con el QSS
+            pal = self.view.palette()
+            pal.setColor(QPalette.Dark, QColor(self.view_bg))
+            self.view.setPalette(pal)
+        vivo(fondo_vista)
         self.view.viewport().installEventFilter(self)
 
         splitter = QSplitter()
@@ -203,6 +210,7 @@ class PdfWindow(QMainWindow):
 
         self.status = QLabel("Abre un PDF para empezar")
         estilo(self.status, lambda: f"padding: 3px 10px; color: {self.dim};")
+        self.statusBar().setSizeGripEnabled(False)
         self.statusBar().addWidget(self.status, 1)
 
         # ------------------------------------------------------------ señales
@@ -251,15 +259,11 @@ class PdfWindow(QMainWindow):
         dark = theme.get("mode") == "dark"
         self.accent = accent
         self.dark = dark
-        self.bg = "#1b1d24" if dark else "#f3f5f8"
-        self.bar = "#20232c" if dark else "#ffffff"
-        self.card = "#2a2d37" if dark else "#ffffff"
-        self.side_bg = "#1f2229" if dark else "#eef2f8"
-        self.fg = "#eef2fa" if dark else "#1d1d1f"
-        self.dim = "#9aa4b8" if dark else "#6e7684"
-        self.hover = "#303442" if dark else "#e8eef7"
-        self.line = "#303644" if dark else "#d9e1ec"
-        self.view_bg = "#242731" if dark else "#dfe4ec"
+        c = colores()
+        self.bg, self.bar, self.card = c["bg"], c["card"], c["card"]
+        self.side_bg = "#222633" if dark else "#f0f3f8"      # el del panel del Centro de control
+        self.fg, self.dim, self.hover, self.line = c["text"], c["dim"], c["hover"], c["line"]
+        self.sel, self.view_bg = c["sel"], c["bg"]
         self.setStyleSheet(
             f"QMainWindow {{ background: {self.bg}; color: {self.fg}; }}"
             f"QToolBar {{ background: {self.bar}; border: none; border-bottom: 1px solid {self.line};"
@@ -267,27 +271,21 @@ class PdfWindow(QMainWindow):
             f"QToolBar::separator {{ background: {self.line}; width: 1px; margin: 6px 5px; }}"
             f"QToolBar QToolButton {{ color: {self.fg}; padding: 5px 7px; border-radius: 7px; }}"
             f"QToolBar QToolButton:hover {{ background: {self.hover}; }}"
-            f"QToolBar QToolButton:checked {{ background: {accent}; color: white; }}"
+            f"QToolBar QToolButton:checked {{ background: {self.sel}; }}"
             f"QLineEdit {{ background: {self.card}; color: {self.fg}; border: 1px solid {self.line};"
             f" border-radius: 9px; padding: 5px 9px; selection-background-color: {accent}; }}"
             f"QLineEdit:focus {{ border-color: {accent}; }}"
-            f"QSpinBox {{ background: {self.card}; color: {self.fg}; border: 1px solid {self.line};"
-            f" border-radius: 8px; padding: 4px 6px; }}"
             f"QTabWidget::pane {{ border: none; background: {self.side_bg}; }}"
             f"QListWidget, QTreeView {{ background: {self.side_bg}; color: {self.fg}; border: none; outline: none; }}"
             f"QListWidget::item {{ border-radius: 8px; padding: 3px; }}"
-            f"QListWidget::item:selected {{ background: {accent}; color: white; }}"
+            f"QListWidget::item:selected {{ background: {self.sel}; color: {self.fg}; }}"
             f"QTreeView::item {{ padding: 4px; border-radius: 6px; }}"
             f"QTreeView::item:hover {{ background: {self.hover}; }}"
-            f"QTreeView::item:selected {{ background: {accent}; color: white; }}"
+            f"QTreeView::item:selected {{ background: {self.sel}; color: {self.fg}; }}"
             f"QStatusBar {{ background: {self.bar}; color: {self.dim}; border-top: 1px solid {self.line}; }}"
-            f"QScrollBar:vertical {{ background: transparent; width: 10px; margin: 2px; }}"
-            f"QScrollBar::handle:vertical {{ background: {self.dim}; border-radius: 4px; min-height: 30px; }}"
-            f"QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0; width: 0; }}"
-            f"QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{ background: transparent; }}"
             f"QMenu {{ background: {self.card}; color: {self.fg}; border: 1px solid {self.line}; padding: 5px; }}"
             f"QMenu::item {{ padding: 6px 22px 6px 12px; border-radius: 6px; }}"
-            f"QMenu::item:selected {{ background: {accent}; color: white; }}"
+            f"QMenu::item:selected {{ background: {self.sel}; color: {self.fg}; }}"
             f"QMenu::separator {{ height: 1px; background: {self.line}; margin: 4px 6px; }}")
 
     def _fill_menu(self):
@@ -534,8 +532,7 @@ class PdfWindow(QMainWindow):
         self.settings.setValue("page_mode", mode)
 
     def _update_sidebar_icon(self, checked):
-        color = "#ffffff" if checked else self.accent
-        self.act_sidebar.setIcon(tinted_icon("view-sidebar", color))
+        self.act_sidebar.setIcon(tinted_icon("view-sidebar", self.accent))
 
     def toggle_sidebar(self, checked=None):
         if checked is None:

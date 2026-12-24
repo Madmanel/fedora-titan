@@ -142,8 +142,83 @@ def _colores_dialogos():
     return c
 
 
+def flechas(color):
+    """Flechas de desplegables y campos numéricos (el QSS solo admite imágenes en archivo)."""
+    base = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.join(HOME, ".cache"), "titan", "ui")
+    out = {}
+    for k, d in (("abajo", "M2.5 4.5 L6 8 L9.5 4.5"), ("arriba", "M2.5 7.5 L6 4 L9.5 7.5")):
+        out[k] = os.path.join(base, f"{k}-{color[1:]}.svg")
+        if os.path.exists(out[k]):
+            continue
+        try:
+            os.makedirs(base, exist_ok=True)
+            tmp = f"{out[k]}.{os.getpid()}"
+            with open(tmp, "w", encoding="utf-8") as fh:
+                fh.write(f'<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 12 12">'
+                         f'<path d="{d}" fill="none" stroke="{color}" stroke-width="1.6" '
+                         f'stroke-linecap="round" stroke-linejoin="round"/></svg>')
+            os.replace(tmp, out[k])
+        except OSError:
+            pass
+    return out
+
+
+def qss_controles():
+    """Controles comunes a todas las apps: desplegables, campos numéricos, barras de herramientas, de
+    estado y de desplazamiento. Es la base: la hoja de cada ventana manda sobre ella."""
+    c = _colores_dialogos()
+    f = flechas(c["dim"])
+    asa, asa2 = (("rgba(255,255,255,0.18)", "rgba(255,255,255,0.32)") if is_dark() else
+                 ("rgba(0,0,0,0.18)", "rgba(0,0,0,0.32)"))
+    return f"""
+QComboBox, QAbstractSpinBox {{
+    background: {c['card']}; color: {c['text']}; border: 1px solid {c['line']}; border-radius: 8px;
+    padding: 5px 10px; selection-background-color: {c['sel']}; selection-color: {c['text']};
+}}
+QComboBox:focus, QAbstractSpinBox:focus {{ border: 1px solid {c['accent']}; }}
+QComboBox:disabled, QAbstractSpinBox:disabled {{ color: {c['dim']}; }}
+QComboBox::drop-down {{
+    subcontrol-origin: padding; subcontrol-position: center right; width: 26px;
+    border: none; background: transparent;
+}}
+QComboBox::down-arrow {{ image: url("{f['abajo']}"); width: 12px; height: 12px; }}
+QComboBox QAbstractItemView {{
+    background: {c['card']}; color: {c['text']}; border: 1px solid {c['line']}; outline: 0;
+    selection-background-color: {c['sel']}; selection-color: {c['text']};
+}}
+QAbstractSpinBox::up-button, QAbstractSpinBox::down-button {{
+    subcontrol-origin: border; width: 22px; border: none; background: transparent;
+}}
+QAbstractSpinBox::up-button {{ subcontrol-position: top right; margin-top: 2px; }}
+QAbstractSpinBox::down-button {{ subcontrol-position: bottom right; margin-bottom: 2px; }}
+QAbstractSpinBox::up-arrow {{ image: url("{f['arriba']}"); width: 10px; height: 10px; }}
+QAbstractSpinBox::down-arrow {{ image: url("{f['abajo']}"); width: 10px; height: 10px; }}
+QScrollBar:vertical {{ width: 10px; background: transparent; margin: 2px; }}
+QScrollBar:horizontal {{ height: 10px; background: transparent; margin: 2px; }}
+QScrollBar::handle {{ background: {asa}; border-radius: 3px; min-height: 30px; min-width: 30px; }}
+QScrollBar::handle:hover {{ background: {asa2}; }}
+QScrollBar::add-line, QScrollBar::sub-line {{ width: 0; height: 0; }}
+QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
+QToolBar {{
+    background: {c['card']}; border: none; border-bottom: 1px solid {c['line']};
+    spacing: 3px; padding: 4px 6px;
+}}
+QToolBar::separator {{ background: {c['line']}; width: 1px; margin: 6px 5px; }}
+QToolBar QToolButton {{
+    background: transparent; color: {c['text']}; border: none; border-radius: 8px; padding: 5px 8px;
+}}
+QToolBar QToolButton:hover {{ background: {c['hover']}; }}
+QToolBar QToolButton:pressed, QToolBar QToolButton:checked {{ background: {c['sel']}; }}
+QToolBar QToolButton:disabled {{ color: {c['dim']}; }}
+QToolBar QToolButton::menu-indicator {{ image: none; }}
+QStatusBar {{ background: {c['card']}; color: {c['dim']}; border-top: 1px solid {c['line']}; }}
+QStatusBar::item {{ border: none; }}
+QStatusBar QLabel {{ color: {c['dim']}; padding: 4px 10px; }}
+"""
+
+
 def qss_dialogos():
-    """QSS acotado a los diálogos estándar de Qt (no toca ventanas ni diálogos propios)."""
+    """QSS de base de las apps: diálogos estándar de Qt, menús y controles comunes."""
     c = _colores_dialogos()
     cajas = "QMessageBox, QInputDialog, QFileDialog, QColorDialog, QErrorMessage, QProgressDialog"
     botones_l = ["QMessageBox QPushButton", "QInputDialog QPushButton", "QFileDialog QPushButton",
@@ -208,11 +283,12 @@ QMenu::item:selected {{ background: {c['sel']}; color: {c['text']}; }}
 QMenu::item:disabled {{ color: {c['dim']}; }}
 QMenu::separator {{ height: 1px; background: {c['line']}; margin: 4px 6px; }}
 QToolTip {{ background: {c['card']}; color: {c['text']}; border: 1px solid {c['line']}; padding: 4px 7px; }}
-"""
+""" + qss_controles()
 
 
-def aplicar_estilo_dialogos(app=None):
-    """Aplica paleta, traducción y estilos de Titan a los diálogos estándar de Qt."""
+def aplicar_estilo_dialogos(app=None, hoja=None):
+    """Aplica paleta, traducción y estilos de Titan a los diálogos estándar de Qt. hoja: la propia de
+    la app, sin la parte común (si no se da, se usa la que ya tiene)."""
     app = app or QApplication.instance()
     if app is None:
         return
@@ -250,7 +326,7 @@ def aplicar_estilo_dialogos(app=None):
         app.setPalette(pal)
     except Exception:
         pass
-    hoja = app.styleSheet() or ""
+    hoja = (app.styleSheet() or "") if hoja is None else hoja
     if "TITAN_DIALOGOS" not in hoja:
         app.setStyleSheet((hoja + "\n" + qss_dialogos()).strip())
 
@@ -393,8 +469,7 @@ def refrescar_estilo_dialogos(app=None):
     i = hoja.find("/* TITAN_DIALOGOS */")
     if i >= 0:
         hoja = hoja[:i].rstrip()
-    app.setStyleSheet(hoja)
-    aplicar_estilo_dialogos(app)
+    aplicar_estilo_dialogos(app, hoja)      # una sola vez: cada cambio de hoja repasa todas las piezas
 
 
 def _icono_de_nuevo(ic):

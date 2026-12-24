@@ -22,7 +22,8 @@ from PySide6.QtWidgets import (
     QDialogButtonBox, QFontComboBox, QSpinBox, QSlider, QComboBox, QMessageBox,
 )
 
-from titan_common import HOME, init_app, theme_icon, instancia_unica, BarraPestanas, Pestanas
+from titan_common import _colores_dialogos as colores
+from titan_common import HOME, init_app, theme_icon, instancia_unica, seguir_modo, BarraPestanas, Pestanas
 
 SCHEMES = {
     "Oscuro": {"bg": "#1b1c22", "fg": "#e6e8ef", "cursor": "#4da3ff",
@@ -1274,6 +1275,7 @@ class TerminalWindow(QMainWindow):
         self.tab_bar.btn_search.clicked.connect(self.open_search)
 
         self._apply_chrome()
+        seguir_modo(lambda oscuro: self._apply_chrome())
         geo = self.settings.value("geometry")
         if geo:
             try:
@@ -1328,6 +1330,7 @@ class TerminalWindow(QMainWindow):
 
     def _apply_chrome(self):
         c = self._chrome_colors()
+        acc, sobre = colores()["accent"], colores()["on_accent"]
         self.setStyleSheet(
             f"QMainWindow {{ background: {c['bar']}; }}"
             f"QWidget {{ color: {c['fg']}; }}"
@@ -1337,8 +1340,8 @@ class TerminalWindow(QMainWindow):
             f"QTabWidget::pane {{ border: none; background: {c['bg']}; }}"
             f"QWidget#termPage {{ background: {c['bg']}; }}"
             f"QLineEdit {{ background: {c['input']}; color: {c['fg']}; border: 1px solid {c['line']};"
-            f" border-radius: 8px; padding: 5px 8px; selection-background-color: #4da3ff; }}"
-            f"QLineEdit:focus {{ border-color: #4da3ff; }}"
+            f" border-radius: 8px; padding: 5px 8px; selection-background-color: {acc}; }}"
+            f"QLineEdit:focus {{ border-color: {acc}; }}"
             f"QPushButton {{ background: {c['bar']}; color: {c['fg']}; border: 1px solid {c['line']};"
             f" border-radius: 7px; padding: 3px 8px; }}"
             f"QPushButton:hover {{ background: {c['hover']}; }}"
@@ -1349,7 +1352,7 @@ class TerminalWindow(QMainWindow):
             f"QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{ background: transparent; }}"
             f"QMenu {{ background: {c['input']}; color: {c['fg']}; border: 1px solid {c['line']}; padding: 5px; }}"
             f"QMenu::item {{ padding: 6px 22px 6px 12px; border-radius: 6px; }}"
-            f"QMenu::item:selected {{ background: #4da3ff; color: white; }}"
+            f"QMenu::item:selected {{ background: {acc}; color: {sobre}; }}"
             f"QMenu::separator {{ height: 1px; background: {c['line']}; margin: 4px 6px; }}"
             f"QLabel#ZoomToast {{ background: rgba(18, 19, 24, 225); color: #ffffff; border-radius: 10px;"
             f" padding: 6px 14px; font-size: 13px; }}")

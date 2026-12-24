@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
     QSplitter, QListWidget, QListWidgetItem, QStyle,
 )
 
+from titan_common import _colores_dialogos as colores, estilo
 from titan_common import HOME, human_size, icon_for, init_app, open_path, theme_icon, instancia_unica
 
 
@@ -72,10 +73,18 @@ class ArchiveWindow(QMainWindow):
         self.tree.setContextMenuPolicy(Qt.CustomContextMenu)
         self.tree.customContextMenuRequested.connect(self.context_menu)
         self.tree.itemDoubleClicked.connect(self.item_double_clicked)
+        estilo(self.tree, lambda: """
+QTreeWidget {{ background: {card}; alternate-background-color: {bg}; border: none; outline: none; }}
+QTreeWidget::item {{ padding: 3px 2px; }}
+QTreeWidget::item:hover {{ background: {hover}; }}
+QTreeWidget::item:selected {{ background: {sel}; color: {text}; }}
+QHeaderView::section {{ background: {card}; color: {dim}; border: none; border-bottom: 1px solid {line};
+    padding: 6px 8px; }}
+""".format(**colores()))
         root.addWidget(self.tree, 1)
 
         self.info = QLabel("")
-        self.info.setStyleSheet("padding: 4px 10px; color: palette(mid);")
+        self.statusBar().setSizeGripEnabled(False)
         self.statusBar().addWidget(self.info, 1)
 
         geo = self.settings.value("geometry")

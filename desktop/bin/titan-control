@@ -1108,17 +1108,13 @@ class AppearanceWindow(QMainWindow):
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(0)
 
-        # Barra lateral: título, buscador y secciones
+        # Barra lateral: buscador y secciones
         side = QFrame()
         side.setObjectName("sidebar")
         side.setFixedWidth(250)
         sl = QVBoxLayout(side)
-        sl.setContentsMargins(14, 18, 14, 14)
+        sl.setContentsMargins(14, 14, 14, 14)
         sl.setSpacing(12)
-        app_title = QLabel("Ajustes")
-        app_title.setObjectName("appTitle")
-        app_title.setContentsMargins(6, 0, 0, 0)
-        sl.addWidget(app_title)
         self.edit_search = QLineEdit()
         self.edit_search.setObjectName("search")
         self.edit_search.setPlaceholderText("Buscar ajustes…")
@@ -1244,7 +1240,6 @@ class AppearanceWindow(QMainWindow):
             f"QLabel#muted {{ color: {self._muted}; }}"
             # Barra lateral
             f"QFrame#sidebar {{ background: {self._panel}; border: none; border-right: 1px solid {self._line}; }}"
-            f"QLabel#appTitle {{ font-size: 17pt; font-weight: 600; background: transparent; }}"
             f"QListWidget#nav {{ background: transparent; border: none; outline: none; padding: 0; }}"
             f"QListWidget#nav::item {{ height: 34px; padding-left: 8px; border-radius: 8px; color: {self._fg}; }}"
             f"QListWidget#nav::item:selected {{ background: {self._accent_soft}; color: {self._accent_text}; }}"

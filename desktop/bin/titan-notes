@@ -27,7 +27,7 @@ class NotesWindow(QMainWindow):
         mono = QFont("Adwaita Sans Mono", 11)
         mono.setStyleHint(QFont.Monospace)
         self.editor.setFont(mono)
-        self.editor.setContentsMargins(10, 8, 10, 8)
+        self.editor.document().setDocumentMargin(12)
         self.editor.document().modificationChanged.connect(self.update_title)
         self.editor.cursorPositionChanged.connect(self.update_status)
         self.editor.textChanged.connect(self.update_status)
@@ -68,6 +68,7 @@ class NotesWindow(QMainWindow):
         # Estado
         self.lbl_pos = QLabel("Línea 1, columna 1")
         self.lbl_count = QLabel("0 palabras · 0 caracteres")
+        self.statusBar().setSizeGripEnabled(False)
         self.statusBar().addWidget(self.lbl_pos, 1)
         self.statusBar().addPermanentWidget(self.lbl_count)
 
@@ -75,7 +76,7 @@ class NotesWindow(QMainWindow):
         if geometry:
             self.restoreGeometry(geometry)
         else:
-            self.resize(820, 620)
+            self.resize(940, 640)
         self.editor.setPlainText("")
         self.path = None
         self.update_title()

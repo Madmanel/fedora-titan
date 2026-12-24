@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
     QFrame,
 )
 
+from titan_common import _colores_dialogos as colores
 from titan_common import aplicar_estilo_dialogos, setup_icon_theme, instancia_unica, seguir_modo, estilo
 
 HOME = os.path.expanduser("~")
@@ -351,13 +352,10 @@ class Calculator(QMainWindow):
         accent = theme.get("accent", "#007aff")
         dark = theme.get("mode") == "dark"
         self.dark = dark
-        self.bg = "#1f1f23" if dark else "#f5f6f8"
-        self.card = "#2a2a30" if dark else "#ffffff"
-        self.fg = "#f5f5f7" if dark else "#1d1d1f"
-        self.dim = "#9a9aa0" if dark else "#6e6e73"
-        self.btn_bg = "#33333a" if dark else "#ffffff"
-        self.btn_hover = "#3d3d46" if dark else "#eef3fb"
-        self.num_bg = "#3a3a42" if dark else "#f1f3f7"
+        c = colores()
+        self.bg, self.card, self.fg, self.dim = c["bg"], c["card"], c["text"], c["dim"]
+        self.btn_bg, self.btn_hover = c["card"], c["hover"]
+        self.num_bg = "#2c303d" if dark else "#ffffff"
         self.accent = accent
 
     def _load_history(self):

@@ -812,14 +812,18 @@ class Ventana(QMainWindow):
         lp = QVBoxLayout(panel)
         lp.setContentsMargins(0, 14, 0, 8)
         lp.setSpacing(10)
-        lp.addWidget(QLabel("Correo", objectName="appTitle"))
         dentro = QWidget(objectName="lado_dentro")
         self.l_lado = QVBoxLayout(dentro)
         self.l_lado.setContentsMargins(12, 0, 12, 0)
         self.l_lado.setSpacing(2)
         self.b_redactar = QPushButton("  Nuevo mensaje", objectName="redactar_b")
         self.b_redactar.setIconSize(QSize(18, 18))
-        vivo(lambda: self.b_redactar.setIcon(QIcon(trazo("redactar", 18, col()["on_accent"]))))
+
+        def icono_redactar():
+            ic = QIcon(trazo("redactar", 18, col()["on_accent"]))
+            ic.addPixmap(trazo("redactar", 18, col()["dim"]), QIcon.Disabled)   # sin cuentas
+            self.b_redactar.setIcon(ic)
+        vivo(icono_redactar)
         self.b_redactar.clicked.connect(lambda: self.redactar())
         self.l_lado.addWidget(self.b_redactar)
         self.l_lado.addSpacing(12)
@@ -1015,7 +1019,6 @@ QLabel {{ color: {k['text']}; background: transparent; }}
 #estado {{ font-size: 11pt; padding: 40px; }}
 #seccion {{ padding: 4px 8px; }}
 #sidebar {{ background: {k['panel']}; border: none; border-right: 1px solid {k['line']}; }}
-#appTitle {{ font-size: 17pt; font-weight: 600; padding: 0 20px; }}
 #lado, #lado_dentro {{ background: transparent; }}
 #carpeta, #cuenta {{ text-align: left; color: {k['text']}; background: transparent; border: none; border-radius: 8px; padding: 0 10px; min-height: 34px; }}
 #carpeta:hover, #cuenta:hover, #carpeta:focus, #cuenta:focus {{ background: {k['panel_hover']}; }}

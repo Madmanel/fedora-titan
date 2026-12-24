@@ -102,6 +102,7 @@ class StatCard(QFrame):
         if show_graph:
             self.spark = Sparkline(color)
             lay.addWidget(self.spark)
+        lay.addStretch(1)
         self._tema()
         seguir_modo(lambda oscuro: self._tema())
 
@@ -464,16 +465,13 @@ class MonitorWindow(QMainWindow):
         central = QWidget()
         self.setCentralWidget(central)
         root = QVBoxLayout(central)
-        root.setContentsMargins(0, 12, 0, 10)
-        root.setSpacing(12)
+        root.setContentsMargins(0, 0, 0, 10)
 
-        header = QHBoxLayout()
-        header.setContentsMargins(16, 0, 16, 0)
-        title = QLabel("Monitor de procesos")
-        f = QFont(); f.setPointSize(17)
-        title.setFont(f)
-        header.addWidget(title)
-        header.addStretch(1)
+        # Filtros, a la derecha de la tira de pestañas
+        filtros = QWidget()
+        header = QHBoxLayout(filtros)
+        header.setContentsMargins(0, 0, 0, 0)
+        header.setSpacing(8)
         self.btn_only_user = QPushButton("Solo mi usuario")
         self.btn_only_user.setCheckable(True)
         self.btn_only_user.setToolTip("Mostrar solo los procesos de tu usuario")
@@ -490,12 +488,13 @@ class MonitorWindow(QMainWindow):
             self.cmb_interval.addItem(label, ms)
         self.cmb_interval.setCurrentIndex(2)
         self.cmb_interval.currentIndexChanged.connect(self.change_interval)
+        self.cmb_interval.setToolTip("Cada cuánto se actualiza")
         header.addWidget(self.cmb_interval)
-        root.addLayout(header)
 
         self.tabs = Pestanas(colores=lambda: (self._bg, self._fg, self._dim), margen=(16, 4, 16, 0))
         self.tabs.setDocumentMode(True)
         self.tabs.tabBar().setDrawBase(False)   # sin la línea clara de Qt en modo oscuro
+        self.tabs.tabBar().poner_derecha(filtros)
         self.proc_tab = QWidget()
         pv = QVBoxLayout(self.proc_tab)
         pv.setContentsMargins(0, 8, 0, 0)
@@ -554,6 +553,7 @@ class MonitorWindow(QMainWindow):
         supr.setContext(Qt.WidgetShortcut)
         supr.activated.connect(lambda: self.signal_process(True))
         hdr = self.table.header()
+        hdr.setResizeContentsPrecision(60)   # medir los cientos de filas en cada cambio lo dejaba parado
         for col in (0, 2, 3, 4, 5, 6, 7, 8, 9, 10):
             hdr.setSectionResizeMode(col, QHeaderView.ResizeToContents)
         hdr.setSectionResizeMode(1, QHeaderView.Stretch)
@@ -630,14 +630,16 @@ class MonitorWindow(QMainWindow):
         self.setStyleSheet(
             f"QMainWindow {{ background: {bg}; }}"
             f"QWidget {{ color: {fg}; }}"
-            f"QLineEdit, QComboBox {{ background: {card}; border: 1px solid {line}; border-radius: 8px; padding: 6px 8px; }}"
+            f"QLineEdit {{ background: {card}; border: 1px solid {line}; border-radius: 8px; padding: 6px 8px; }}"
+            f"QLineEdit:focus {{ border-color: {self.acc_name}; }}"
             f"QPushButton {{ background: {card}; border: 1px solid {line}; border-radius: 8px; padding: 6px 14px; }}"
             f"QPushButton:disabled {{ color: {dim}; background: {bg}; }}"
             f"QPushButton:hover {{ border-color: {self.acc_name}; }}"
+            f"QPushButton:checked {{ background: {c['sel']}; }}"
             f"QTreeWidget {{ background: {card}; alternate-background-color: {'#1b1e26' if self.dark else '#f7f9fc'};"
             f" border: 1px solid {line}; border-radius: 12px; outline: none; }}"
             f"QTreeWidget::item {{ padding: 3px 2px; }}"
-            f"QTreeWidget::item:selected {{ background: {self.acc_name}; color: white; }}"
+            f"QTreeWidget::item:selected {{ background: {c['sel']}; color: {fg}; }}"
             f"QHeaderView::section {{ background: {card}; color: {dim}; border: none; padding: 6px; }}"
             f"QTabWidget::pane {{ border: none; background: transparent; }}"
             f"QScrollArea {{ background: transparent; border: none; }}")
