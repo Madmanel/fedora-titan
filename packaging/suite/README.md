@@ -38,6 +38,8 @@ de Wayfire, sin negritas, Adwaita Sans, datos en `~/.local/share/<app>`) y const
   cierra sesión en Claude y ChatGPT. La sesión es propia de ConnorAi (`Datos/Cuentas`), aparte de Claude Code y Codex.
 - `connorai_proyectos.py`, `proyectos.py` y `proyectos_ui.py`: pestaña Proyectos de ConnorAi. Instrucciones, memoria y
   archivos comunes a varias conversaciones, que llegan a cualquier proveedor.
+- `connorai_limites.py`, `limites.py` y `limites_ui.py`: lo que queda en cada proveedor de ConnorAi (límites de Claude y
+  ChatGPT, saldo de DeepSeek y OpenRouter, peticiones de Groq), con consultas oficiales que no gastan.
 - `16_connorai.py` hace el RPM de ConnorAi con una copia adaptada; `Proyectos/ConnorAi` no se toca.
 
 ## Reconstruir
