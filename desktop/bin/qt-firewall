@@ -418,8 +418,8 @@ class FirewallWindow(QWidget):
         self.settings = QSettings("Titan", "Firewall")
         self.setWindowTitle("Cortafuegos")
         self.setWindowIcon(theme_icon("qt-firewall", "security-high"))
-        self.setMinimumSize(760, 520)
-        self.resize(1000, 640)
+        self.setMinimumSize(640, 440)
+        self.resize(700, 480)
         self._snapshot = None
         self._zone = ""
         self._refreshing = False
@@ -431,7 +431,7 @@ class FirewallWindow(QWidget):
         self._info_timer.timeout.connect(lambda: self.set_info(""))
         self._apply_theme()
         self._build_ui()
-        geo = self.settings.value("geometry")
+        geo = self.settings.value("ventana")
         if geo:
             try:
                 self.restoreGeometry(geo)
@@ -534,8 +534,8 @@ class FirewallWindow(QWidget):
     def _build_ui(self):
         c = self.colors
         root = QVBoxLayout(self)
-        root.setContentsMargins(16, 14, 16, 12)
-        root.setSpacing(9)
+        root.setContentsMargins(12, 10, 12, 10)
+        root.setSpacing(7)
 
         header = QHBoxLayout()
         header.setContentsMargins(0, 0, 0, 0)
@@ -544,6 +544,9 @@ class FirewallWindow(QWidget):
         self.state_pill.setProperty("state", "ok")
         header.addWidget(self.state_pill)
         header.addStretch(1)
+        self.btn_reload = self._button("Recargar firewalld", "", "view-refresh", c["fg"])
+        self.btn_reload.clicked.connect(self._reload_firewall)
+        header.addWidget(self.btn_reload)
         self.btn_refresh = self._button("Actualizar", "", "view-refresh", c["fg"])
         self.btn_refresh.clicked.connect(lambda: self.refresh_async(manual=True))
         header.addWidget(self.btn_refresh)
@@ -553,7 +556,7 @@ class FirewallWindow(QWidget):
         top_card = QFrame(self)
         top_card.setObjectName("card")
         tl = QVBoxLayout(top_card)
-        tl.setContentsMargins(14, 11, 14, 11)
+        tl.setContentsMargins(12, 8, 12, 8)
         tl.setSpacing(8)
         row = QHBoxLayout()
         row.setContentsMargins(0, 0, 0, 0)
@@ -562,7 +565,7 @@ class FirewallWindow(QWidget):
         lbl_zone.setObjectName("muted")
         row.addWidget(lbl_zone)
         self.zone_combo = QComboBox(top_card)
-        self.zone_combo.setMinimumWidth(270)
+        self.zone_combo.setMinimumWidth(200)
         self.zone_combo.currentIndexChanged.connect(self._on_zone_changed)
         row.addWidget(self.zone_combo)
         # La zona predeterminada ya se marca en el propio desplegable; la etiqueta aparte
@@ -573,9 +576,6 @@ class FirewallWindow(QWidget):
         self.btn_default = self._button("Hacer predeterminada", "", None)
         self.btn_default.clicked.connect(self._set_default_zone)
         row.addWidget(self.btn_default)
-        self.btn_reload = self._button("Recargar firewalld", "", "view-refresh", c["fg"])
-        self.btn_reload.clicked.connect(self._reload_firewall)
-        row.addWidget(self.btn_reload)
         self.btn_panic = self._button("Activar modo pánico", "danger", None)
         self.btn_panic.clicked.connect(self._toggle_panic)
         row.addWidget(self.btn_panic)
@@ -605,7 +605,7 @@ class FirewallWindow(QWidget):
         svc_card = QFrame(self)
         svc_card.setObjectName("card")
         sl = QVBoxLayout(svc_card)
-        sl.setContentsMargins(12, 10, 12, 10)
+        sl.setContentsMargins(10, 8, 10, 8)
         sl.setSpacing(6)
         svc_head = QHBoxLayout()
         svc_title = QLabel("Servicios permitidos", svc_card)
@@ -618,7 +618,7 @@ class FirewallWindow(QWidget):
         sl.addLayout(svc_head)
         self.services = QListWidget(svc_card)
         self.services.setSelectionMode(QListWidget.ExtendedSelection)
-        self.services.setMinimumHeight(110)
+        self.services.setMinimumHeight(70)
         self.services.itemSelectionChanged.connect(self._update_buttons)
         sl.addWidget(self.services, 1)
         svc_btns = QHBoxLayout()
@@ -636,7 +636,7 @@ class FirewallWindow(QWidget):
         port_card = QFrame(self)
         port_card.setObjectName("card")
         pl = QVBoxLayout(port_card)
-        pl.setContentsMargins(12, 10, 12, 10)
+        pl.setContentsMargins(10, 8, 10, 8)
         pl.setSpacing(6)
         port_head = QHBoxLayout()
         port_title = QLabel("Puertos abiertos", port_card)
@@ -649,8 +649,8 @@ class FirewallWindow(QWidget):
         pl.addLayout(port_head)
         self.ports = QListWidget(port_card)
         self.ports.setSelectionMode(QListWidget.ExtendedSelection)
-        self.ports.setMinimumHeight(86)
-        self.ports.setMaximumHeight(130)
+        self.ports.setMinimumHeight(56)
+        self.ports.setMaximumHeight(110)
         self.ports.itemSelectionChanged.connect(self._update_buttons)
         pl.addWidget(self.ports, 1)
         port_btns = QHBoxLayout()
@@ -669,9 +669,9 @@ class FirewallWindow(QWidget):
         # Detalles
         det_card = QFrame(self)
         det_card.setObjectName("card")
-        det_card.setMinimumWidth(280)
+        det_card.setMinimumWidth(240)
         dl = QVBoxLayout(det_card)
-        dl.setContentsMargins(14, 12, 14, 12)
+        dl.setContentsMargins(12, 8, 12, 8)
         dl.setSpacing(8)
         det_header = QHBoxLayout()
         self.detail_title = QLabel("Detalles de la zona", det_card)
@@ -1150,7 +1150,7 @@ class FirewallWindow(QWidget):
     # ------------------------------------------------------------ eventos
     def closeEvent(self, event):
         try:
-            self.settings.setValue("geometry", self.saveGeometry())
+            self.settings.setValue("ventana", self.saveGeometry())
         except Exception:
             pass
         super().closeEvent(event)
