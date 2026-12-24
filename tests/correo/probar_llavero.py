@@ -26,6 +26,13 @@ for c in T.listar():
 alta("marta@ejemplo.es", "prueba1")
 assert not T.renovar_servicio(), "no había motivo para reiniciarlo"
 assert leer()["marta@ejemplo.es"] > 20
+mala = M.cuentas()[0]
+mala._clave = lambda _: "otra"
+try:
+    mala.conectar()
+    raise SystemExit("MAL: ha entrado con otra contraseña")
+except M.ErrorPermiso as e:
+    print("contraseña cambiada, aviso claro:", e)
 print("cuenta normal bien")
 
 goa = T._proceso(T.BUS)[0]
@@ -33,7 +40,7 @@ llavero_nuevo()
 path = T._call(T.ROOT, "org.freedesktop.DBus.ObjectManager", "GetManagedObjects")[0]
 path = next(p for p, i in path.items() if T.IF_ACCOUNT in i)
 try:
-    M._dbus(path, T.IF_ACCOUNT, "EnsureCredentials")
+    M.Cuenta(path, {}, {}, False)._clave("imap-password")
     raise SystemExit("MAL: el fallo que se quiere evitar ya no se reproduce")
 except M.ErrorPermiso as e:
     print("fallo reproducido, aviso claro:", e)
