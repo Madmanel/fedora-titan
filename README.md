@@ -1,12 +1,15 @@
-# Fedora Titan
+# ComiOS
 
-Escritorio **Titan** para Fedora: shell en Quickshell (panel, lanzador, widget nativo,
+Distribución Linux basada en Fedora, con escritorio propio: shell en Quickshell (panel, lanzador, widget nativo,
 notificaciones, bloqueo), aplicaciones propias en PySide6/Qt y sesión Wayfire con
 esquinas redondeadas, decoración propia y efectos (wobbly, grid, animaciones).
 
 Este repositorio reúne el código fuente del escritorio, la Tienda (lxstore), el
 empaquetado RPM y los scripts para construir la imagen Live/instalable
-**Fedora Titan 45** basada en Fedora Linux 45.
+**ComiOS 45** basada en Fedora Linux 45.
+
+Los nombres internos (`titan-*`, carpetas, temas de iconos) no cambian: el sistema los
+necesita para actualizarse.
 
 ## Estructura
 
@@ -37,7 +40,7 @@ python3 packaging/build_payload.py       # genera payload/ con las rutas /usr
 rpmbuild --define "_topdir $PWD/rpmbuild" -bb packaging/titan-desktop.spec
 ```
 
-### 2. ISO Fedora Titan 45
+### 2. ISO ComiOS 45
 
 La imagen parte de `Fedora-LXQt-Live-45-1.4.x86_64.iso` (Fedora Linux 45 oficial):
 
@@ -46,7 +49,7 @@ La imagen parte de `Fedora-LXQt-Live-45-1.4.x86_64.iso` (Fedora Linux 45 oficial
    dependencias desde los repositorios de Fedora (`wayfire`, `labwc`, `quickshell`,
    `python3-pyside6`, `papirus-icon-theme`…), instala `titan-desktop.rpm`, configura
    SDDM con el tema Brisa y autologin `liveuser → Titan`, deja solo la sesión Titan,
-   ajusta identidad (`Fedora Titan 45`) y reetiqueta SELinux.
+   ajusta identidad (`ComiOS 45`) y reetiqueta SELinux.
 3. Regenera `LiveOS/squashfs.img` en EROFS (lzma) y reconstruye la ISO con xorriso.
 
 ## Actualizaciones

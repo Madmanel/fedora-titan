@@ -239,7 +239,7 @@ class BarraFichas(Barra):
 
     def contextMenuEvent(self, e):  # noqa: N802
         parte = self._parte(e.pos())
-        if parte and parte[1] >= 0 and self.fichas[parte[1]].tipo == "chat":
+        if parte and parte[1] >= 0 and self.fichas[parte[1]].tipo in ("chat", "proyecto"):
             self.fichas[parte[1]].menu.emit(e.globalPos())
         e.accept()
 

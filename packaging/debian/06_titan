@@ -1,0 +1,6 @@
+#!/bin/sh
+# Fondo del menú de arranque: el mismo color que la animación, para que no se note el paso de uno a otra
+cat <<'G'
+insmod gfxterm_background
+background_color "#0f0f13"
+G

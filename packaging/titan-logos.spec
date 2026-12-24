@@ -2,8 +2,8 @@
 
 Name:           titan-logos
 Version:        46.1.0
-Release:        2%{?dist}
-Summary:        Logos e imágenes de Linux Titan
+Release:        3%{?dist}
+Summary:        Logos e imágenes de ComiOS
 License:        MIT
 URL:            https://github.com/Madmanel/fedora-titan
 BuildArch:      noarch
@@ -17,11 +17,11 @@ Conflicts:      fedora-logos
 Conflicts:      generic-logos
 
 %description
-Logo de Linux Titan en los formatos que buscan el sistema, el instalador y el arranque.
+Logo de ComiOS en los formatos que buscan el sistema, el instalador y el arranque.
 Sustituye a fedora-logos, que no se puede distribuir en una distribución derivada.
 
 %package -n plymouth-theme-linux-titan
-Summary:        Animación de arranque de Linux Titan
+Summary:        Animación de arranque de ComiOS
 Requires:       plymouth-plugin-script
 Requires:       plymouth-plugin-label
 Requires:       plymouth-scripts
@@ -46,8 +46,14 @@ plymouth-set-default-theme linux-titan -R
 
 %files -n plymouth-theme-linux-titan
 %{_datadir}/plymouth/themes/linux-titan/
+%dir %{_datadir}/grub
+%dir %{_datadir}/grub/themes
+%{_datadir}/grub/themes/linux-titan/
 
 %changelog
+* Fri Dec 25 2026 Linux Titan <titan@localhost> - 46.1.0-3
+- Menú de arranque con el logo y el mismo fondo que la animación.
+
 * Thu Dec 24 2026 Linux Titan <titan@localhost> - 46.1.0-2
 - La animación se vuelve a centrar y ajusta su tamaño si cambia la resolución durante el arranque.
 

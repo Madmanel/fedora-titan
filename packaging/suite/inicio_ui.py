@@ -255,7 +255,9 @@ class InicioPanel(QWidget):
         proys = sorted(P.lista(), key=lambda d: d.get("actualizado", ""), reverse=True)
         self._rellenar(self.proyectos, self.v_proyectos, [
             (d["nombre"], "", "+", "Nueva conversación en este proyecto",
-             lambda _b, pid=d["id"]: self.app.nueva_en_proyecto(pid), lambda pid=d["id"]: self.app.abrir_proyecto(pid))
+             lambda _b, pid=d["id"]: self.app.nueva_en_proyecto(pid), lambda pid=d["id"]: self.app.abrir_proyecto(pid),
+             ("⋯", "Abrir, cambiar el nombre o eliminar el proyecto", lambda b, pid=d["id"]: self.app.menu_de_proyecto(
+                 pid, b.mapToGlobal(b.rect().bottomLeft()))))
             for d in proys])
 
     @staticmethod
@@ -264,8 +266,8 @@ class InicioPanel(QWidget):
             w = v.takeAt(1).widget()
             w.hide()
             w.deleteLater()
-        for titulo, detalle, boton, ayuda, al_boton, al_clic in filas:
-            f = Fila(titulo, detalle, boton, ayuda, al_boton)
+        for titulo, detalle, boton, ayuda, al_boton, al_clic, *mas in filas:
+            f = Fila(titulo, detalle, boton, ayuda, al_boton, *mas)
             f.layout().setContentsMargins(0, 0, 0, 0)
             f.setFixedHeight(32)
             f.setCursor(Qt.CursorShape.PointingHandCursor)

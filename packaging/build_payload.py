@@ -335,7 +335,8 @@ _bg_claro = _fondo_repo(_th.get("wallpaper")) or os.path.join(REPO, "desktop/bac
 _bg_oscuro = _fondo_repo(_th.get("wallpaper_dark")) or os.path.join(REPO, "desktop/backgrounds/Cupertino-Dark.png")
 copy_file(_bg_claro, f"{SDDM}/fondo-claro.png", 0o644)
 copy_file(_bg_oscuro, f"{SDDM}/fondo-oscuro.png", 0o644)
-write("etc/sddm.conf.d/titan.conf", "[Theme]\nCurrent=titan\n")
+write("etc/sddm.conf.d/titan.conf", "[Theme]\nCurrent=titan\n\n[X11]\nDisplayCommand=/usr/libexec/titan-fondo-entrada\n"
+      "\n[Wayland]\nCompositorCommand=weston --shell=kiosk --config=/usr/lib/titan/weston-entrada.ini\n")
 
 # 8. Fondos de pantalla
 copy_file(os.path.join(SRC, "backgrounds/Cupertino-Light.png"),
@@ -371,8 +372,8 @@ print("skel y wayfire.ini copiados")
 
 # 10. Sesión de escritorio
 write("usr/share/wayland-sessions/titan.desktop", """[Desktop Entry]
-Name=Titan
-Comment=Escritorio Titan (Wayfire + Quickshell)
+Name=ComiOS
+Comment=Escritorio de ComiOS (Wayfire + Quickshell)
 Exec=/usr/bin/titan-session
 Type=Application
 DesktopNames=Titan;
@@ -526,8 +527,13 @@ if grep -qw rd.live.image /proc/cmdline; then
     grep -q titan-instalador "$FIJAS" || sed -i 's/"pinned": \[/&\n    "titan-instalador",/' "$FIJAS"
 fi
 
+# Lo que se abre solo espera a que se vea el escritorio: así no sale antes una ventana sobre un fondo vacío
+LISTO="$XDG_RUNTIME_DIR/titan-escritorio"
+rm -f "$LISTO"
+al_verse() { i=0; while [ ! -e "$LISTO" ] && [ "$i" -lt 200 ]; do sleep 0.2; i=$((i + 1)); done; sleep "$1"; }
+
 # Shell de Titan (fondo, widget, lanzador, hot corner, notificaciones...)
-(sleep 0.4; /usr/bin/qt-shell-labwc panel >/dev/null 2>&1) &
+/usr/bin/qt-shell-labwc panel >/dev/null 2>&1 &
 
 # Bloqueo/suspensión y carrusel de fondos (el agente PolicyKit va dentro del shell: PolkitDialog.qml)
 # Bloquea a los 10 min y apaga la pantalla poco después; también al suspender y con loginctl lock-session
@@ -539,10 +545,10 @@ swayidle -w timeout 600 "$LOCK" "$@" before-sleep "$LOCK" lock "$LOCK" >/dev/nul
 /usr/bin/titan-nasa-carousel --daemon >/dev/null 2>&1 &
 # Primeros pasos (códecs y Chrome): solo hasta que se atiende la primera vez
 [ -e "${XDG_STATE_HOME:-$HOME/.local/state}/titan/primeros-pasos" ] ||
-    (sleep 3; exec /usr/bin/titan-welcome --inicio >/dev/null 2>&1) &
+    (al_verse 1; exec /usr/bin/titan-welcome --inicio >/dev/null 2>&1) &
 # Aviso si algo del equipo no funciona por falta de driver: mira una vez y termina
 (sleep 8; exec /usr/bin/python3 -I -m titan_hardware >/dev/null 2>&1) &
-[ -n "$VIVO" ] && (sleep 3; /usr/bin/titan-instalador >/dev/null 2>&1) &
+[ -n "$VIVO" ] && (al_verse 1; exec /usr/bin/titan-instalador >/dev/null 2>&1) &
 exit 0
 ''', 0o755)
 
@@ -570,7 +576,7 @@ org.freedesktop.impl.portal.Wallpaper=none
 """)
 
 write("usr/lib/systemd/user/titan-session.target", """[Unit]
-Description=Sesión gráfica Titan (Wayfire)
+Description=Sesión gráfica de ComiOS (Wayfire)
 Documentation=man:systemd.special(7)
 BindsTo=graphical-session.target
 Wants=graphical-session-pre.target
@@ -579,7 +585,7 @@ After=graphical-session-pre.target
 
 # Google Drive (Centro de control → Cuentas): una instancia por correo, montada con rclone
 write("usr/lib/systemd/user/titan-drive@.service", """[Unit]
-Description=Google Drive de %I (Titan)
+Description=Google Drive de %I (ComiOS)
 Documentation=man:rclone(1)
 PartOf=titan-session.target
 After=titan-session.target
@@ -599,7 +605,7 @@ WantedBy=titan-session.target
 # Correo: avisos, reglas y envíos programados. Es un temporizador y no un servicio residente:
 # el programa mira y termina, así que entre una vez y otra no ocupa memoria.
 write("usr/lib/systemd/user/titan-mail-check.service", """[Unit]
-Description=Mira si hay correo nuevo (Titan)
+Description=Mira si hay correo nuevo (ComiOS)
 
 [Service]
 Type=oneshot
@@ -608,7 +614,7 @@ TimeoutStartSec=5min
 Nice=10
 """)
 write("usr/lib/systemd/user/titan-mail-check.timer", """[Unit]
-Description=Mira el correo cada 5 minutos (Titan)
+Description=Mira el correo cada 5 minutos (ComiOS)
 PartOf=titan-session.target
 
 [Timer]
@@ -768,6 +774,8 @@ elif os.path.exists(wf):
     with open(wf, encoding="utf-8") as fh:
         content = fh.read()
     nuevo = content
+    if not re.search(r"(?m)^background_color *=", content):    # el de la animación de arranque
+        nuevo = nuevo.replace("[core]\n", "[core]\nbackground_color = 0.059 0.059 0.075 1.0\n", 1)
     if "command_emergencia" not in content and "[command]\n" in content \
             and not re.search(r"<ctrl> *<alt> *KEY_DELETE|<alt> *<ctrl> *KEY_DELETE", content):
         nuevo = nuevo.replace("[command]\n", "[command]\n"
@@ -823,7 +831,7 @@ vm.swappiness = 10
 # equipos mayores no se toca: no compensa y ahí esa reserva es proporcionada.
 # Va antes de systemd-sysctl para que mande cualquier valor puesto en /etc/sysctl.d.
 write("usr/lib/systemd/system/titan-reserva.service", """[Unit]
-Description=Titan: reserva de memoria del núcleo en equipos de hasta 8 GB
+Description=ComiOS: reserva de memoria del núcleo en equipos de hasta 8 GB
 ConditionMemory=<=8G
 DefaultDependencies=no
 Before=systemd-sysctl.service sysinit.target shutdown.target
@@ -836,6 +844,17 @@ ExecStart=/usr/sbin/sysctl -q vm.min_free_kbytes=16384
 """)
 ensure_dir(d("usr/lib/systemd/system/sysinit.target.wants"))
 os.symlink("../titan-reserva.service", d("usr/lib/systemd/system/sysinit.target.wants/titan-reserva.service"))
+
+# Arranque sin saltos: la animación se queda en pantalla hasta que dibuja la pantalla de entrada o el escritorio
+ARRANQUE = os.path.join(REPO, "desktop/arranque")
+copy_file(os.path.join(ARRANQUE, "titan-animacion"), "usr/libexec/titan-animacion", 0o755)
+copy_file(os.path.join(ARRANQUE, "titan-fondo-entrada"), "usr/libexec/titan-fondo-entrada", 0o755)
+copy_file(os.path.join(ARRANQUE, "weston-entrada.ini"), "usr/lib/titan/weston-entrada.ini", 0o644)
+copy_file(os.path.join(ARRANQUE, "titan-animacion.service"), "usr/lib/systemd/system/titan-animacion.service", 0o644)
+copy_file(os.path.join(ARRANQUE, "plymouth-quit.conf"), "usr/lib/systemd/system/plymouth-quit.service.d/10-titan.conf", 0o644)
+copy_file(os.path.join(ARRANQUE, "display-manager.conf"), "usr/lib/systemd/system/sddm.service.d/10-titan.conf", 0o644)
+# El arranque lleva el cursor de texto apagado (vt.global_cursor_default=0): se enciende en las consolas de texto
+write("usr/lib/issue.d/90-titan-cursor.issue", "\033[?25h")
 
 print("scripts de sesión escritos")
 print("PAYLOAD LISTO en", P)

@@ -1,6 +1,6 @@
 [SddmGreeterTheme]
-Name=Titan
-Description=Pantalla de inicio de la sesión Titan
+Name=ComiOS
+Description=Pantalla de inicio de la sesión de ComiOS
 Type=sddm-theme
 Version=1.0
 MainScript=Main.qml

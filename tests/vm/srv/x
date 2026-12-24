@@ -1,0 +1,3 @@
+systemctl stop serial-getty@ttyS0 2>/dev/null
+setsid agetty --autologin root --noclear --keep-baud 115200 ttyS0 vt220 </dev/null >/dev/null 2>&1 &
+sleep 1

@@ -57,7 +57,7 @@ rm -f "$R/etc/resolv.conf"
 
 log "generando new-squashfs.img (EROFS lz4 rapido)"
 rm -f "$W/new-squashfs.img"
-mkfs.erofs -zlz4 --preserve-mtime -L "Fedora-Titan-45" "$W/new-squashfs.img" "$R" > "$W/mkfs-erofs.log" 2>&1
+mkfs.erofs -zlz4 --preserve-mtime -L "ComiOS-45" "$W/new-squashfs.img" "$R" > "$W/mkfs-erofs.log" 2>&1
 RC=$?
 log "mkfs.erofs rc=$RC"
 if [ $RC -ne 0 ]; then tail -10 "$W/mkfs-erofs.log" | tee -a "$LOG"; exit 1; fi

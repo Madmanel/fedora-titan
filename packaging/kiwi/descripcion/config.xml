@@ -1,0 +1,213 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- ComiOS: imagen en vivo, desde cero (sin partir de otro escritorio). -->
+<image schemaversion="7.4" name="ComiOS">
+	<description type="system">
+		<author>ComiOS</author>
+		<contact>https://github.com/Madmanel/fedora-titan</contact>
+		<specification>ComiOS, a Fedora Remix</specification>
+	</description>
+	<preferences>
+		<version>45</version>
+		<packagemanager>dnf5</packagemanager>
+		<locale>es_ES</locale>
+		<keytable>es</keytable>
+		<timezone>Europe/Madrid</timezone>
+		<release-version>45</release-version>
+		<rpm-excludedocs>true</rpm-excludedocs>
+		<type image="iso" publisher="ComiOS" volid="ComiOS-45" application_id="ComiOS"
+			primary="true" flags="dmsquash" filesystem="erofs" erofscompression="zstd,level=12" mediacheck="true"
+			firmware="uefi" efiparttable="gpt" efifatimagesize="30" kernelcmdline="rhgb quiet"
+			fscreateoptions="-Efragments -C 1048576">
+			<bootloader name="grub2" grub_template="grub-x86.cfg.iso-template" console="console" timeout="5"/>
+		</type>
+	</preferences>
+	<repository type="rpm-md" alias="fedora" sourcetype="metalink">
+		<source path="https://mirrors.fedoraproject.org/metalink?repo=fedora-$releasever&amp;arch=$basearch">
+			<signing key="file:///usr/share/distribution-gpg-keys/fedora/RPM-GPG-KEY-fedora-$releasever-primary"/>
+		</source>
+	</repository>
+	<repository type="rpm-md" alias="updates" sourcetype="metalink">
+		<source path="https://mirrors.fedoraproject.org/metalink?repo=updates-released-f$releasever&amp;arch=$basearch">
+			<signing key="file:///usr/share/distribution-gpg-keys/fedora/RPM-GPG-KEY-fedora-$releasever-primary"/>
+		</source>
+	</repository>
+	<!-- titan-desktop (todavía sin firmar) -->
+	<repository type="rpm-md" alias="titan-local" package_gpgcheck="false" repository_gpgcheck="false">
+		<source path="dir:///work/repo-local"/>
+	</repository>
+
+	<packages type="bootstrap">
+		<package name="filesystem"/>
+		<package name="fedora-release"/>
+		<package name="titan-logos"/>
+		<package name="glibc-langpack-es"/>
+		<package name="grubby"/>
+	</packages>
+	<packages type="image" patternType="onlyRequired">
+		<!-- Arranque y núcleo -->
+		<package name="kernel"/>
+		<package name="kernel-modules"/>
+		<package name="grub2-efi-x64"/>
+		<package name="grub2-efi-x64-modules"/>
+		<package name="grub2-pc"/>
+		<package name="grub2-pc-modules"/>
+		<package name="shim-x64"/>
+		<package name="dracut-live"/>
+		<package name="isomd5sum"/> <!-- «Comprobar el medio» del menú de arranque -->
+		<package name="livesys-scripts"/>
+		<package name="microcode_ctl"/>
+		<!-- Sistema mínimo -->
+		<package name="bash"/>
+		<package name="bash-completion"/>
+		<package name="coreutils"/>
+		<package name="dnf5"/>
+		<package name="dnf5-plugins"/>
+		<package name="sudo"/>
+		<package name="passwd"/>
+		<package name="shadow-utils"/>
+		<package name="util-linux"/>
+		<package name="procps-ng"/>
+		<package name="iproute"/>
+		<package name="iputils"/>
+		<package name="less"/>
+		<package name="nano"/>
+		<package name="tar"/>
+		<package name="unzip"/>
+		<package name="kbd"/>
+		<package name="hostname"/>
+		<!-- Diagnóstico de equipos y registros que no crecen sin fin -->
+		<package name="pciutils"/>
+		<package name="usbutils"/>
+		<package name="logrotate"/>
+		<package name="systemd-udev"/>
+		<package name="systemd-pam"/>
+		<package name="dbus-tools"/> <!-- dbus-update-activation-environment: lo usa titan-session y falta en sus Requires -->
+		<package name="systemd-resolved"/>
+		<package name="systemd-oomd-defaults"/>
+		<package name="zram-generator-defaults"/>
+		<package name="selinux-policy-targeted"/>
+		<package name="policycoreutils"/>
+		<package name="chrony"/>
+		<package name="btrfs-progs"/>
+		<package name="dosfstools"/>
+		<package name="e2fsprogs"/>
+		<package name="exfatprogs"/>
+		<package name="ntfs-3g"/>
+		<!-- Red -->
+		<package name="NetworkManager"/>
+		<package name="NetworkManager-wifi"/>
+		<package name="NetworkManager-bluetooth"/>
+		<package name="wpa_supplicant"/>
+		<package name="wireless-regdb"/>
+		<package name="firewalld"/>
+		<!-- Firmware: Intel, AMD, Realtek, Atheros, Broadcom y MediaTek -->
+		<package name="linux-firmware"/>
+		<package name="intel-gpu-firmware"/>
+		<package name="amd-gpu-firmware"/>
+		<package name="intel-audio-firmware"/>
+		<package name="alsa-sof-firmware"/>
+		<package name="iwlwifi-dvm-firmware"/>
+		<package name="iwlwifi-mvm-firmware"/>
+		<package name="iwlwifi-mld-firmware"/>
+		<package name="iwlbluetooth-firmware"/>
+		<package name="realtek-firmware"/>
+		<package name="atheros-firmware"/>
+		<package name="brcmfmac-firmware"/>
+		<package name="mt7xxx-firmware"/>
+		<!-- Equipos reales: Wi-Fi antiguo y de otras marcas, módems, gráficas NVIDIA (nouveau), microcódigo AMD, altavoces y cámaras de portátil -->
+		<package name="iwlegacy-firmware"/>
+		<package name="libertas-firmware"/>
+		<package name="nxpwireless-firmware"/>
+		<package name="tiwilink-firmware"/>
+		<package name="qcom-wwan-firmware"/>
+		<package name="usb_modeswitch"/>
+		<package name="nvidia-gpu-firmware"/>
+		<package name="amd-ucode-firmware"/>
+		<package name="cirrus-audio-firmware"/>
+		<package name="intel-vsc-firmware"/>
+		<!-- Vídeo y sonido -->
+		<package name="mesa-dri-drivers"/>
+		<package name="mesa-vulkan-drivers"/>
+		<package name="libva-intel-media-driver"/>
+		<package name="pipewire"/>
+		<package name="pipewire-alsa"/>
+		<package name="pipewire-pulseaudio"/>
+		<package name="pipewire-utils"/>
+		<package name="wireplumber"/>
+		<package name="alsa-ucm"/>
+		<package name="rtkit"/>
+		<!-- Guardar el volumen entre arranques y cámaras modernas -->
+		<package name="alsa-utils"/>
+		<package name="pipewire-plugin-libcamera"/>
+		<!-- Animación de arranque -->
+		<package name="plymouth"/>
+		<package name="plymouth-plugin-script"/>
+		<package name="plymouth-plugin-label"/>
+		<package name="plymouth-scripts"/>
+		<package name="plymouth-theme-linux-titan"/>
+		<!-- Energía -->
+		<package name="upower"/>
+		<!-- Portátiles: perfiles de energía (Centro de control) y temperatura en Intel -->
+		<package name="power-profiles-daemon"/>
+		<package name="thermald"/>
+		<!-- Pantalla de acceso y sesión -->
+		<package name="sddm"/>
+		<package name="qt6-qttranslations"/>
+		<package name="sddm-wayland-generic"/>
+		<package name="xorg-x11-server-Xwayland"/>
+		<package name="polkit"/>
+		<package name="gvfs"/>
+		<package name="google-noto-sans-vf-fonts"/>
+		<package name="google-noto-color-emoji-fonts"/>
+		<!-- Webs en chino, japonés y coreano -->
+		<package name="google-noto-sans-cjk-vf-fonts"/>
+		<!-- Escritorio Titan -->
+		<package name="titan-desktop"/>
+		<package name="appstream-data"/> <!-- catálogo de la Tienda -->
+		<!-- Apps propias de serie (RPM locales). MediaNAS no: lleva dentro direcciones de casa. Chat: se está rehaciendo -->
+		<package name="musickey"/>
+		<package name="radiokey"/>
+		<package name="podcastkey"/>
+		<package name="agendakey"/>
+		<package name="pdfparade"/>
+		<package name="taskora"/>
+		<package name="connorai"/>
+		<package name="torrentkey"/>
+		<package name="gitkey"/>
+		<package name="visorstl"/>
+		<package name="pythonkey"/>
+		<!-- Oficina, en español y con corrector -->
+		<package name="libreoffice-writer"/>
+		<package name="libreoffice-calc"/>
+		<package name="libreoffice-impress"/>
+		<package name="libreoffice-gtk3"/>
+		<package name="libreoffice-langpack-es"/>
+		<package name="hunspell-es"/>
+		<package name="hyphen-es"/>
+		<package name="mythes-es"/>
+		<package name="autocorr-es"/>
+		<package name="liberation-fonts-all"/>
+		<package name="google-carlito-fonts"/>
+		<package name="google-crosextra-caladea-fonts"/>
+		<!-- Impresión: CUPS arranca al usarlo; avahi encuentra las impresoras de la red -->
+		<package name="cups"/>
+		<package name="cups-filters"/>
+		<package name="cups-client"/>
+		<package name="ipp-usb"/>
+		<package name="avahi"/>
+		<package name="nss-mdns"/>
+		<!-- Móvil por USB, carpetas de red y firmware -->
+		<package name="gvfs-mtp"/>
+		<package name="gvfs-smb"/>
+		<package name="fwupd"/>
+		<!-- Repositorio oficial de Google Chrome. El programa no: Google no permite redistribuirlo -->
+		<package name="fedora-workstation-repositories"/>
+		<!-- Navegador -->
+		<package name="firefox"/>
+		<package name="firefox-langpacks"/>
+	</packages>
+	<packages type="iso">
+		<file name="iso-esp-excludes.yaml" target="image/exclude_files_efifatimage.yaml"/>
+		<package name="grub2-efi-x64-cdboot"/>
+	</packages>
+</image>

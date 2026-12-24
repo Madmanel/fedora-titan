@@ -103,17 +103,38 @@ cp "$R/boot/vmlinuz-$nucleo" "$W/iso/boot/vivo/vmlinuz"
 for d in proc sys dev; do umount -R -l "$R/$d"; done
 trap - EXIT
 
-opciones="root=live:CDLABEL=$ETIQUETA rd.live.image rd.live.overlay.overlayfs=1 quiet splash transparent_hugepage=madvise"
+opciones="root=live:CDLABEL=$ETIQUETA rd.live.image rd.live.overlay.overlayfs=1 quiet splash transparent_hugepage=madvise loglevel=3 vt.global_cursor_default=0 vt.default_red=15 vt.default_grn=15 vt.default_blu=19"
+cp -a "$W/logos/usr/share/grub/themes" "$W/iso/boot/grub/"
+mkdir -p "$W/iso/boot/grub/fonts"; cp "$R/usr/share/grub/unicode.pf2" "$W/iso/boot/grub/fonts/"
 cat >"$W/iso/boot/grub/grub.cfg" <<G
 search --no-floppy --set=root --label $ETIQUETA
-insmod all_video
+# Con Secure Boot no se pueden cargar módulos sueltos, y «all_video» no va en el GRUB firmado
+if [ "\$grub_platform" = pc ]; then insmod all_video; else insmod efi_gop; fi
+insmod gfxterm
+insmod gfxterm_background
+insmod gfxmenu
+insmod png
+# Menú con el fondo de la animación, y sin cambiar de resolución hasta que entra la gráfica
+if [ "\$grub_platform" = pc ]; then set gfxmode=1280x800,1024x768,auto; else set gfxmode=auto; fi
+set gfxpayload=keep
+if loadfont unicode; then
+    terminal_output gfxterm
+    background_color "#0f0f13"
+    if [ -f /boot/grub/themes/linux-titan/theme.txt ]; then
+        set theme=/boot/grub/themes/linux-titan/theme.txt
+        # GRUB escribe «Booting…» al arrancar solo: en negro no se ve. Cada opción vuelve a encender el texto, por si hay un error
+        set color_normal=black/black
+    fi
+fi
 set timeout=5
 set default=0
 menuentry "Probar o instalar ComiOS" {
+    set color_normal=light-gray/black
     linux /boot/vivo/vmlinuz $opciones
     initrd /boot/vivo/initrd.img
 }
 menuentry "Probar o instalar ComiOS (gráficos básicos)" {
+    set color_normal=light-gray/black
     linux /boot/vivo/vmlinuz $opciones nomodeset
     initrd /boot/vivo/initrd.img
 }

@@ -96,12 +96,15 @@ def lista() -> list[dict]:
 
 
 def borrar(pid: str) -> None:
-    """Borra el proyecto. Sus conversaciones se conservan, ya sin proyecto; los archivos originales no se tocan."""
+    """Borra el proyecto. Sus conversaciones se conservan, ya sin proyecto; los archivos originales no se tocan.
+
+    Lanza OSError si no se puede."""
+    with _cerrojo:
+        if carpeta(pid).exists():
+            shutil.rmtree(carpeta(pid))
+        _cache.pop(str(carpeta(pid) / "proyecto.json"), None)
     for c in conversaciones(pid):
         poner_en_conversacion(c["id"], "")
-    with _cerrojo:
-        shutil.rmtree(carpeta(pid), ignore_errors=True)
-        _cache.pop(str(carpeta(pid) / "proyecto.json"), None)
 
 
 # ---------------------------------------------------------------- conversaciones
