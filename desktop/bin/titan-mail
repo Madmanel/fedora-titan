@@ -20,7 +20,7 @@ from PySide6.QtGui import (QColor, QDesktopServices, QFont, QFontMetrics, QFontM
                            QShortcut, QTextCharFormat, QTextDocument, QTextListFormat)
 from PySide6.QtWidgets import (QApplication, QSizePolicy, QButtonGroup, QComboBox, QCompleter, QDialog, QFileDialog, QFrame, QHBoxLayout, QInputDialog, QLabel,
                                QLineEdit, QListView, QMainWindow, QMenu, QMessageBox, QPushButton, QScrollArea,
-                               QStackedWidget, QStyle, QStyledItemDelegate, QTextBrowser, QTextEdit, QToolButton, QVBoxLayout,
+                               QSplitter, QStackedWidget, QStyle, QStyledItemDelegate, QTextBrowser, QTextEdit, QToolButton, QVBoxLayout,
                                QWidget)
 
 from titan_mail_motor import (CARPETAS, CATEGORIAS, POR_PAGINA, TOPE_ADJUNTOS, ErrorCorreo, ErrorPermiso, cabe_etiqueta, cuentas, enviar_programados,
@@ -46,6 +46,7 @@ ICONOS = {
     "programados": "clock", "mas": "overflow-menu", "firma": "configure", "persona": "user-identity", "plantilla": "insert-text", "regla": "view-filter",
     "teclado": "input-keyboard", "bloquear": "im-ban-user", "ampliar": "view-fullscreen", "todas": "edit-select-all",
     "promociones": "format-number-percent", "social": "stock_people",
+    "lectura_no": "view-list-text", "lectura_derecha": "view-split-left-right", "lectura_abajo": "view-split-top-bottom",
     "marca": "dialog-ok", "negrita": "format-text-bold", "cursiva": "format-text-italic",
     "subrayado": "format-text-underline", "vinetas": "format-list-unordered", "enlace": "insert-link",
     "cerrar": "window-close", "abajo": "go-down", "etiqueta": "tag", "nueva": "list-add",
@@ -212,9 +213,22 @@ class Modelo(QAbstractListModel):
                 self.endRemoveRows()
 
 
+class Lista(QListView):
+    """La lista de conversaciones. Avisa cuando se recorre con el teclado."""
+    recorrida = Signal()
+
+    def keyPressEvent(self, e):
+        antes = self.currentIndex().row()
+        super().keyPressEvent(e)
+        if self.currentIndex().row() != antes:
+            self.recorrida.emit()
+
+
 class Fila(QStyledItemDelegate):
     CABEZA = 34
-    ALTO = property(lambda s: 38 if s.v.general("compacta") else 48)
+    ESTRECHA = 620   # con menos ancho no cabe todo en un renglón: van dos
+    estrecha = property(lambda s: s.v.lista.viewport().width() < s.ESTRECHA)
+    ALTO = property(lambda s: (54 if s.estrecha else 38) if s.v.general("compacta") else 64 if s.estrecha else 48)
 
     def __init__(self, v):
         super().__init__(v)
@@ -234,6 +248,13 @@ class Fila(QStyledItemDelegate):
 
     def zonas(self, r):
         r = self.cuerpo(r)
+        if self.estrecha:   # botones arriba, donde la fecha; la estrella, abajo
+            medio = r.top() + r.height() // 2
+            z = {"casilla": QRect(r.left() + 12, r.top(), 34, r.height()),
+                 "estrella": QRect(r.right() - 36, medio, 32, r.bottom() - medio)}
+            for n, k in enumerate(("leer", "papelera", "archivo")):
+                z[k] = QRect(r.right() - 36 - 32 * n, r.top(), 32, medio - r.top())
+            return z
         z = {"casilla": QRect(r.left() + 12, r.top(), 34, r.height()),
              "estrella": QRect(r.right() - 38, r.top(), 32, r.height())}
         for n, k in enumerate(("leer", "papelera", "archivo")):
@@ -258,10 +279,11 @@ class Fila(QStyledItemDelegate):
                        QFontMetrics(fuente).elidedText(t, Qt.ElideRight, ancho))
 
         def pon(nombre, zona, color=None, tam=18):
-            p.drawPixmap(QPointF(zona.center().x() - tam / 2 + .5, medio - tam / 2), trazo(nombre, tam, color))
+            y = zona.center().y() + 1 if self.estrecha else medio
+            p.drawPixmap(QPointF(zona.center().x() - tam / 2 + .5, y - tam / 2), trazo(nombre, tam, color))
         if titulo:
             texto(titulo, r.left() + 14, 300, normal, k["dim"], y=o.rect.top() + 6, alto=self.CABEZA - 6)
-        fondo = k["sel"] if marcada else k["hover"] if encima or o.state & QStyle.State_HasFocus else None
+        fondo = k["sel"] if marcada or v.partida and c is v.conv else k["hover"] if encima or o.state & QStyle.State_HasFocus else None
         if fondo:
             p.setPen(Qt.NoPen)
             p.setBrush(QColor(fondo))
@@ -292,6 +314,10 @@ class Fila(QStyledItemDelegate):
                 p.setPen(QPen(QColor(k["card"]), 2))
                 p.setBrush(QColor(v.color_de(c.cuenta)))
                 p.drawEllipse(QPointF(caja.right(), caja.bottom()), 5.5, 5.5)
+        if self.estrecha:
+            self.dos_renglones(c, r, z, encima, texto, pon, normal, normal if c.leida else fuerte)
+            p.restore()
+            return
         x = z["casilla"].right() + 14
         f = normal if c.leida else fuerte
         ancho_de = max(110, min(200, r.width() // 5))
@@ -332,6 +358,35 @@ class Fila(QStyledItemDelegate):
             if fin - x - ancho > 60 and c.ultimo.resumen and v.general("vista_previa"):
                 texto(c.ultimo.resumen, x + ancho + 12, fin - x - ancho - 12, normal, k["dim"])
         p.restore()
+
+    def dos_renglones(self, c, r, z, encima, texto, pon, normal, f):
+        """Arriba, quién y cuándo; abajo, el asunto y el principio del texto."""
+        k, v, x = col(), self.v, z["casilla"].right() + 10
+        alto = r.height() // 2 - 5
+        arriba, abajo = r.top() + 6, r.top() + 5 + alto
+        if encima:
+            fin = z["archivo"].left() - 4
+            pon("sin_leer" if c.leida else "leido", z["leer"], tam=16)
+            pon("papelera", z["papelera"], tam=16)
+            pon("archivo", z["archivo"], tam=16)
+        else:
+            fin = r.right() - 76
+            texto(fecha_corta(c.ultimo.fecha), fin, 66, normal, k["dim"] if c.leida else k["accent"], Qt.AlignRight, arriba, alto)
+        texto(c.quien(v.carpeta), x, fin - x - 8, f, k["text"], y=arriba, alto=alto)
+        fin = r.right() - 10
+        if c.destacada or encima:
+            pon("estrella" if c.destacada else "destacados", z["estrella"], k["estrella"] if c.destacada else None, tam=16)
+            fin = z["estrella"].left() - 4
+        if c.adjuntos:
+            pon("adjunto", QRect(fin - 18, abajo, 18, alto), tam=14)
+            fin -= 24
+        for e in [e for e in c.etiquetas if "#" + e != v.carpeta][:3]:   # aquí las etiquetas son solo su color
+            texto("●", x, 14, normal, v.color_etiqueta(e), y=abajo, alto=alto)
+            x += 16
+        ancho = min(QFontMetrics(f).horizontalAdvance(c.ultimo.asunto) + 2, fin - x)
+        texto(c.ultimo.asunto, x, ancho, f, k["text"], y=abajo, alto=alto)
+        if fin - x - ancho > 60 and c.ultimo.resumen and v.general("vista_previa"):
+            texto(c.ultimo.resumen, x + ancho + 10, fin - x - ancho - 10, normal, k["dim"], y=abajo, alto=alto)
 
     def editorEvent(self, ev, modelo, o, i):
         if ev.type() != QEvent.MouseButtonRelease or ev.button() != Qt.LeftButton:
@@ -982,6 +1037,7 @@ class EditarEtiqueta(QDialog):
 
 class Ventana(QMainWindow):
     etiquetas_cambiadas = Signal()
+    LECTURA = [("no", "Sin panel"), ("derecha", "A la derecha"), ("abajo", "Abajo")]
     COLORES, col, icono, trazo = COLORES, staticmethod(col), staticmethod(icono), staticmethod(trazo)
 
     def __init__(self):
@@ -1142,10 +1198,34 @@ class Ventana(QMainWindow):
         self.b_mas.hide()
         barra.addSpacing(8)
         barra.addWidget(self.b_mas)
+        self.b_lectura = self.boton("lectura_no", "Panel de lectura", self.menu_lectura)
+        barra.addWidget(self.b_lectura)
         lt.addLayout(barra)
         self.pila = QStackedWidget()
-        lt.addWidget(self.pila, 1)
-        self.lista = QListView(objectName="lista", mouseTracking=True)
+        self.division = QSplitter(objectName="division", childrenCollapsible=False)
+        self.division.setHandleWidth(1)
+        # ni el panel ni su barra impiden encoger la ventana: si no cabe, el panel se quita solo
+        self.division.setMinimumSize(1, 120)
+        tarjeta.setMinimumWidth(400)
+        self.division.addWidget(self.pila)
+        self.lector = QStackedWidget()   # solo con el panel de lectura
+        self.l_lector = QLabel(objectName="estado", alignment=Qt.AlignCenter, wordWrap=True)
+        self.lector.addWidget(self.l_lector)
+        self.lector.hide()
+        self.division.addWidget(self.lector)
+        self.division.splitterMoved.connect(lambda *_: self.t_division.start())
+        self.t_division = QTimer(self, singleShot=True, interval=600)
+        self.t_division.timeout.connect(self.guardar_division)
+        self.t_ancho = QTimer(self, singleShot=True, interval=150)
+        self.t_ancho.timeout.connect(self.mirar_ancho)
+        self.division.splitterMoved.connect(lambda *_: self.t_ancho.start())
+        self.partida, self.n_abrir, self.justo = "", 0, False   # partida: dónde está el panel de lectura, si lo hay
+        lt.addWidget(self.division, 1)
+        self.lista = Lista(objectName="lista", mouseTracking=True)
+        self.lista.setResizeMode(QListView.Adjust)
+        self.t_abrir = QTimer(self, singleShot=True, interval=250)   # al bajar deprisa no se abren todos
+        self.t_abrir.timeout.connect(lambda: self.con_actual(lambda c: None if c is self.conv else self.abrir(c)))
+        self.lista.recorrida.connect(lambda: self.t_abrir.start() if self.partida and self.carpeta != "borradores" else None)
         self.lista.setModel(self.modelo)
         self.lista.setItemDelegate(Fila(self))
         self.lista.setVerticalScrollMode(QListView.ScrollPerPixel)
@@ -1160,6 +1240,7 @@ class Ventana(QMainWindow):
         self.pila.addWidget(self.l_estado)
         self.pila.addWidget(self.hacer_bienvenida())
         self.pila.addWidget(self.hacer_permiso())
+        self.pila.currentChanged.connect(lambda _: self.ver_lector())
         cuerpo.addWidget(tarjeta, 1)
 
         self.l_aviso = QLabel(raiz, objectName="aviso")
@@ -1238,6 +1319,7 @@ QLabel {{ color: {k['text']}; background: transparent; }}
 #carpeta, #cuenta {{ text-align: left; color: {k['text']}; background: transparent; border: none; border-radius: 8px; padding: 0 10px; min-height: 34px; }}
 #carpeta:hover, #cuenta:hover, #carpeta:focus, #cuenta:focus {{ background: {k['panel_hover']}; }}
 #carpeta:checked, #cuenta:checked {{ background: {k['sel']}; color: {k['sel_text']}; }}
+#division::handle {{ background: {k['line']}; }}
 #raya {{ background: {k['line']}; }}
 #copias {{ background: transparent; color: {k['dim']}; border: none; border-bottom: 1px solid {k['line']}; padding: 9px 16px; }}
 #copias:hover {{ color: {k['text']}; }}
@@ -1326,6 +1408,7 @@ QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::su
     def resizeEvent(self, e):
         super().resizeEvent(e)
         self.panel.colocar()
+        self.aplicar_lectura()
 
     # --- deshacer envío ---
     def en_espera(self, cuenta, msg, borrador, estado):
@@ -1433,6 +1516,7 @@ QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::su
         self.aj = leer_ajustes()
         self.colores = self.aj["etiquetas"]
         self.t_mirar.setInterval(self.general("cada") * 60000)
+        self.aplicar_lectura()
         self.lista.scheduleDelayedItemsLayout()   # por si cambia el alto de las filas
         self.lista.viewport().update()
 
@@ -1673,7 +1757,7 @@ QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::su
 
     def pintar_etiquetas(self):
         """Las etiquetas de la conversación abierta, bajo el asunto. Pulsar una lleva a sus mensajes."""
-        if self.pila.currentWidget() is not self.area:
+        if not self.conv or not self.abierto:
             return
         while self.l_chips.count():
             w = self.l_chips.takeAt(0).widget()
@@ -1982,7 +2066,7 @@ QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::su
         self.cargando, self.por_pintar = True, None
         clave = (carpeta, self.sel.correo if self.sel else None, filtro, limite)
         if not callado:
-            self.conv = None
+            self.soltar()
             self.modelo.poner([])
             self.l_total.clear()
             if not busca and clave in self.vistas:   # lo de la última vez, al momento; luego se pone al día
@@ -2027,7 +2111,7 @@ QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::su
                 elif not r[0] and self.modelo.filas and not r[4]:   # sin conexión: se deja lo que ya se veía
                     self.aviso("No se pudo conectar: " + "; ".join(r[3]))
                     return
-            if self.conv or self.modelo.marcadas:   # ya está leyendo o eligiendo: no se le mueve la lista
+            if self.conv and not self.partida or self.modelo.marcadas:   # ya está leyendo o eligiendo: no se le mueve la lista
                 self.por_pintar = lambda: self.pintar_lista(r, busca, filtro, juntar, True)
             else:
                 self.pintar_lista(r, busca, filtro, juntar, callado or bool(self.modelo.filas))
@@ -2049,6 +2133,9 @@ QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::su
         filas.sort(key=lambda c: c.ultimo.fecha, reverse=True)
         baja, i = self.lista.verticalScrollBar().value() if callado else 0, self.lista.currentIndex()
         actual = i.data(Qt.UserRole).ultimo.uid if callado and i.isValid() else None
+        if self.conv and self.partida:   # la conversación abierta sigue siéndolo aunque la fila sea nueva
+            suyos = {(m.cuenta, m.uid) for m in self.conv.visibles}
+            self.conv = next((c for c in filas if any((m.cuenta, m.uid) in suyos for m in c.visibles)), self.conv)
         self.modelo.poner(filas)
         self.lista.verticalScrollBar().setValue(baja)
         fila = next((n for n, c in enumerate(filas) if c.ultimo.uid == actual), None)
@@ -2080,20 +2167,22 @@ QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::su
 
     # --- acciones ---
     def botones(self):
-        leyendo, marcadas = self.conv is not None, bool(self.modelo.marcadas)
+        abierto, marcadas = self.conv is not None, bool(self.modelo.marcadas)
+        leyendo = abierto and not self.partida   # el mensaje tapa la lista
         self.b_volver.setVisible(leyendo)
+        self.b_lectura.setVisible(bool(self.cuentas))
         self.b_todas.setVisible(not leyendo)
         self.b_act.setVisible(not leyendo and not marcadas)
         for b in (self.b_arch, self.b_pap, self.b_leer, self.b_spam, self.b_mover, self.b_etiq):
-            b.setVisible(leyendo or marcadas)
-        self.zona_filtros.setVisible(not leyendo and not marcadas and not self.busca)
+            b.setVisible(abierto or marcadas)
+        self.zona_filtros.setVisible(not leyendo and not marcadas and not self.busca and not (abierto and self.width() < 1000))
         self.b_vaciar.setVisible(not leyendo and not marcadas and not self.busca and bool(self.modelo.filas)
                                  and self.carpeta in ("papelera", "spam"))
         self.b_editar.setVisible(not leyendo and not marcadas and not self.busca and self.carpeta.startswith("#"))
         if self.carpeta in ("enviados", "borradores"):
             self.b_spam.hide()
         self.b_spam.setToolTip("No es spam" if self.carpeta == "spam" else "Es spam")
-        self.b_arch.setVisible((leyendo or marcadas) and (self.carpeta in (*BANDEJAS, "destacados")
+        self.b_arch.setVisible((abierto or marcadas) and (self.carpeta in (*BANDEJAS, "destacados")
                                                              or self.carpeta.startswith("#") or bool(self.busca)))
         self.l_total.setVisible(not leyendo)
         if not self.cuentas:   # sin cuentas no hay nada que buscar ni que elegir
@@ -2106,7 +2195,9 @@ QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::su
             self.b_mas.show()
 
     def elegidas(self):
-        return [self.conv] if self.conv else list(self.modelo.marcadas)
+        if self.conv and not (self.partida and self.modelo.marcadas):
+            return [self.conv]
+        return list(self.modelo.marcadas)
 
     def con_actual(self, fn):
         i = self.lista.currentIndex()
@@ -2183,13 +2274,16 @@ QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::su
         if not ms:
             self.aviso("Ya está en esa carpeta")
             return
-        leyendo = self.modelo.filas.index(self.conv) if self.conv in self.modelo.filas else None
+        leyendo = self.modelo.filas.index(self.conv) if self.conv in cs and self.conv in self.modelo.filas else None
         sigue = destino == "archivo" and self.carpeta.startswith("#")   # archivado, pero con su etiqueta
         if sigue:
             self.modelo.marcadas = set()
         else:
             self.modelo.quitar(cs)
-        self.volver()
+        if self.partida and self.conv and self.conv not in cs:   # se ha movido otra: la abierta se queda
+            self.botones()
+        else:
+            self.volver()
         if not self.modelo.filas:
             self.estado("No hay mensajes.")
         nombre = dict(CARPETAS).get(destino) or dict(ms[0].cuenta.propias).get(destino, destino)
@@ -2214,15 +2308,89 @@ QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::su
         elif leyendo is not None and self.modelo.filas and self.general("tras_mover") == "siguiente":
             self.abrir(self.modelo.filas[min(leyendo, len(self.modelo.filas) - 1)])
 
-    def volver(self):
+    # --- panel de lectura ---
+    def menu_lectura(self):
+        menu = QMenu(self)
+        for clave, texto in self.LECTURA:
+            a = menu.addAction(icono("lectura_" + clave), texto, lambda k=clave: self.poner_ajuste("general", "lectura", k))
+            a.setCheckable(True)
+            a.setChecked(self.general("lectura") == clave)
+        menu.exec(self.b_lectura.mapToGlobal(QPoint(self.b_lectura.width() - menu.sizeHint().width(), self.b_lectura.height())))
+
+    def aplicar_lectura(self):
+        """Pone el mensaje en su panel o encima de la lista. Si la ventana es pequeña para dividirla, no se divide."""
+        quiere = self.general("lectura")
+        cabe = {"derecha": self.width() >= 930, "abajo": self.height() >= 520}.get(quiere, False)
+        modo = quiere if cabe else ""
+        self.b_lectura.setIcon(icono("lectura_" + quiere))
+        if modo == self.partida:
+            if self.conv:
+                if modo:
+                    self.botones()   # los filtros, según el ancho
+                self.t_ancho.start()
+            return
+        self.partida = modo
+        destino = self.lector if modo else self.pila
+        if self.area.parentWidget() is not destino:
+            destino.addWidget(self.area)   # la saca de donde estaba
+        self.division.setOrientation(Qt.Vertical if modo == "abajo" else Qt.Horizontal)
+        derecha, abajo = modo == "derecha", modo == "abajo"
+        self.pila.setMinimumSize(270 if derecha else 0, 120 if abajo else 0)
+        self.lector.setMinimumSize(380 if derecha else 0, 180 if abajo else 0)
+        self.division.setStretchFactor(0, 2)
+        self.division.setStretchFactor(1, 3)
+        leyendo = self.conv is not None and self.abierto is not None
+        if modo:
+            self.lector.setCurrentWidget(self.area if leyendo else self.l_lector)
+            self.l_lector.setText("Elige un mensaje para leerlo aquí")
+            if self.conv:   # abierta o abriéndose
+                self.pila.setCurrentWidget(self.lista)
+            self.ver_lector()   # a la vista antes de repartir, o el reparto no vale
+            tam = self.general("lectura_tam").get(modo)
+            todo = self.division.width() if modo == "derecha" else self.division.height()
+            self.division.setSizes(tam or [todo * 2 // 5, todo * 3 // 5])
+        elif leyendo:
+            self.pila.setCurrentWidget(self.area)
+        self.ver_lector()
+        if leyendo:
+            QTimer.singleShot(0, lambda: self.pintar(*self.abierto) if self.conv and self.abierto else None)
+        self.botones()
+
+    def poco_ancho(self):
+        """Si el mensaje tiene poco ancho, cada cosa de su cabecera va en un renglón."""
+        return (self.lector if self.partida else self.division).width() < 600
+
+    def mirar_ancho(self):
+        if self.conv and self.abierto and self.justo != self.poco_ancho():
+            self.pintar(*self.abierto)
+
+    def ver_lector(self):
+        self.lector.setVisible(bool(self.partida) and self.pila.currentWidget() not in (self.bienvenida, self.p_permiso))
+
+    def guardar_division(self):
+        if self.partida:
+            self.poner_ajuste("general", "lectura_tam", {**self.general("lectura_tam"), self.partida: self.division.sizes()})
+
+    def soltar(self):
+        """Cierra lo que se estuviera leyendo y suelta su memoria."""
         self.conv = None
-        if self.pila.currentWidget() is self.area:
+        self.n_abrir += 1   # lo que se estuviera abriendo ya no interesa
+        self.t_abrir.stop()
+        contenidos, self.abierto = self.abierto[1] if self.abierto else [], None
+        for k in contenidos:
+            k.imagenes = {}
+        if contenidos:
+            self.area.setWidget(QWidget())
+        if self.partida:
+            self.l_lector.setText("Elige un mensaje para leerlo aquí")
+            self.lector.setCurrentWidget(self.l_lector)
+
+    def volver(self):
+        tapada = not self.partida and self.conv is not None   # leyendo o abriendo, encima de la lista
+        self.soltar()
+        if tapada:
             self.pila.setCurrentWidget(self.lista)
             self.lista.setFocus()
-            contenidos, self.abierto = self.abierto[1] if self.abierto else [], None
-            for k in contenidos:   # suelta la memoria de los mensajes abiertos
-                k.imagenes = {}
-            self.area.setWidget(QWidget())
         if self.por_pintar and not self.modelo.marcadas:
             pinta, self.por_pintar = self.por_pintar, None
             pinta()
@@ -2230,20 +2398,29 @@ QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::su
 
     def abrir(self, c):
         self.conv = c
+        self.n_abrir += 1
+        n = self.n_abrir
         self.botones()
-        self.estado("Abriendo…")
+        self.lista.viewport().update()
+        if not self.partida:
+            self.estado("Abriendo…")
+        elif not self.abierto:   # si ya hay uno a la vista, se queda hasta que llegue el nuevo
+            self.l_lector.setText("Abriendo…")
 
         def fin(r, error):
-            if self.conv is not c:
+            if n != self.n_abrir:
                 return
             if error:
-                self.conv = None
+                self.soltar()
                 self.botones()
-                self.estado(error)
+                if self.partida:
+                    self.l_lector.setText(error)
+                else:
+                    self.estado(error)
                 return
             if self.carpeta == "borradores" and not self.busca:
                 m, k = c.ultimo, r[c.mensajes.index(c.ultimo)]
-                self.conv = None
+                self.soltar()
                 self.botones()
                 self.pila.setCurrentWidget(self.lista)
                 self.redactar(cuenta=m.cuenta, para=", ".join(direccion(n, a) for n, a in m.para),
@@ -2260,10 +2437,13 @@ QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::su
 
     # --- lectura y redacción ---
     def pintar(self, c, contenidos):
-        self.abierto = (c, contenidos)
+        for k in self.abierto[1] if self.abierto else ():
+            if k not in contenidos:
+                k.imagenes = {}
+        self.abierto, self.justo = (c, contenidos), self.poco_ancho()
         w = QWidget(objectName="conv")
         l = QVBoxLayout(w)
-        l.setContentsMargins(28, 8, 28, 28)
+        l.setContentsMargins(*((16, 12, 16, 16) if self.partida or self.justo else (28, 8, 28, 28)))
         l.setSpacing(14)
         t = QLabel(c.ultimo.asunto, objectName="asunto", wordWrap=True, textInteractionFlags=Qt.TextSelectableByMouse)
         l.addWidget(t)
@@ -2279,6 +2459,8 @@ QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::su
         for texto, que, fn in (("Responder", "responder", lambda: self.responder(ult, k)),
                                  ("Responder a todos", "a_todos", lambda: self.responder(ult, k, True)),
                                  ("Reenviar", "reenviar", lambda: self.reenviar(ult, k))):
+            if que == "a_todos" and self.justo:
+                texto = "A todos"
             if que == "a_todos" and len(ult.para) + len(k.cc) < 2:
                 continue
             b = QPushButton("  " + texto, objectName="normal")
@@ -2289,7 +2471,7 @@ QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::su
         l.addLayout(pie)
         l.addStretch(1)
         self.area.setWidget(w)
-        self.pila.setCurrentWidget(self.area)
+        (self.lector if self.partida else self.pila).setCurrentWidget(self.area)
         self.pintar_etiquetas()
         self.area.verticalScrollBar().setValue(0)
 
@@ -2305,9 +2487,12 @@ QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::su
         ini.setFixedSize(36, 36)
         cab.addWidget(ini)
         d = html.escape
-        dim = col()["dim"]
-        quien = QLabel(f"{d('yo' if yo else m.de)} <span style='color:{dim}'>&nbsp;{d(m.de_correo)}</span><br>"
+        dim, justo = col()["dim"], self.justo
+        quien = QLabel(f"{d('yo' if yo else m.de)} <span style='color:{dim}'>{'<br>' if justo else '&nbsp;'}{d(m.de_correo)}</span><br>"
                        f"<span style='color:{dim}'>para {d(', '.join('mí' if a.lower() == m.cuenta.correo.lower() else x for x, a in m.para) or '—')}</span>")
+        quien.setMinimumWidth(80)
+        quien.setToolTip(m.de_correo)
+        quien.setTextFormat(Qt.RichText)
         cab.addWidget(quien, 1)
         if k.adjuntos:
             a = QLabel()
@@ -2316,23 +2501,28 @@ QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::su
         if k.baja and not yo:
             b = QPushButton("Darse de baja", objectName="normal", toolTip="Dejar de recibir este boletín")
             b.clicked.connect(lambda: self.darse_de_baja(m, k))
-            cab.addWidget(b)
-        cab.addWidget(QLabel(fecha_larga(m.fecha), objectName="tenue"))
+            if not justo:
+                cab.addWidget(b)
+        cab.addWidget(QLabel(fecha_corta(m.fecha) if justo else fecha_larga(m.fecha), objectName="tenue",
+                             toolTip=fecha_larga(m.fecha)))
         b_mas = self.boton("mas", "Más opciones", lambda: self.menu_mensaje(m, k, b_mas), 18)
         cab.addWidget(b_mas)
         l.addLayout(cab)
+        if justo and k.baja and not yo:
+            l.addWidget(b, 0, Qt.AlignLeft)
         cuerpo = QWidget()
         lc = QVBoxLayout(cuerpo)
-        lc.setContentsMargins(48, 0, 8, 0)
+        lc.setContentsMargins(0 if justo else 48, 0, 4 if justo else 8, 0)
         lc.setSpacing(12)
         con_imagenes = self.general("imagenes") or m.de_correo in self.general("imagenes_de")
         v = Visor(k, bool(k.imagenes) or con_imagenes)
         if k.remotas and not v.remotas:
             f = QFrame(objectName="imagenes")
-            h = QHBoxLayout(f)
-            h.setContentsMargins(14, 6, 6, 6)
-            h.addWidget(QLabel("Las imágenes de internet están bloqueadas.",
-                               objectName="tenue", wordWrap=True), 1)
+            h = QHBoxLayout()
+            fuera = QVBoxLayout(f) if justo else QHBoxLayout(f)
+            fuera.setContentsMargins(14, 8 if justo else 6, 6, 8 if justo else 6)
+            fuera.addWidget(QLabel("Las imágenes de internet están bloqueadas.", objectName="tenue", wordWrap=True), 1)
+            fuera.addLayout(h)
             b = QPushButton("Mostrar imágenes", objectName="normal")
             b.clicked.connect(lambda: (f.hide(), self.traer_imagenes(v)))
             h.addWidget(b)
@@ -2340,6 +2530,8 @@ QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::su
             b.clicked.connect(lambda: (f.hide(), self.traer_imagenes(v), self.poner_ajuste(
                 "general", "imagenes_de", sorted({*self.general("imagenes_de"), m.de_correo}))))
             h.addWidget(b)
+            if justo:
+                h.addStretch(1)
             lc.addWidget(f)
         elif k.remotas and v.remotas:
             QTimer.singleShot(0, lambda: self.traer_imagenes(v))
@@ -2355,16 +2547,18 @@ QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::su
             b_cita.show()
         lc.addWidget(b_cita)
         if k.adjuntos:
-            h = QHBoxLayout()
+            h = QVBoxLayout() if justo else QHBoxLayout()
             for nombre, datos in k.adjuntos:
-                b = QPushButton(f"  {nombre}   {tamano(len(datos))}", objectName="adjunto", toolTip="Abrir o guardar")
+                b = QPushButton(objectName="adjunto", toolTip=f"Abrir o guardar «{nombre}»")
+                corto = QFontMetrics(b.font()).elidedText(nombre, Qt.ElideMiddle, 190) if justo else nombre
+                b.setText(f"  {corto}   {tamano(len(datos))}")
                 b.setIcon(icono("adjunto"))
                 b.clicked.connect(lambda _, b=b, n=nombre, x=datos: self.menu_adjunto(b, n, x))
-                h.addWidget(b)
+                h.addWidget(b, 0, Qt.AlignLeft)
             if len(k.adjuntos) > 1:
                 b = QPushButton("Guardar todos", objectName="normal")
                 b.clicked.connect(lambda: self.guardar_todos(k.adjuntos))
-                h.addWidget(b)
+                h.addWidget(b, 0, Qt.AlignLeft)
             h.addStretch(1)
             lc.addLayout(h)
         l.addWidget(cuerpo)
