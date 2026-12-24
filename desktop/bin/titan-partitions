@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
     QSpinBox, QToolButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget,
 )
 
+import shiboken6
 import titan_particiones as tp
 from titan_common import HOME, accent, init_app, instancia_unica, is_dark, seguir_modo, theme_icon
 
@@ -1364,7 +1365,11 @@ def main():
     v = Ventana()
     v.show()
     v.reanudar()
-    return app.exec()
+    r = app.exec()
+    # Sin esto, al salir PySide borra por su cuenta los campos de los diálogos que la ventana ya ha
+    # borrado, y la aplicación se cierra de golpe.
+    shiboken6.delete(v)
+    return r
 
 
 if __name__ == "__main__":
