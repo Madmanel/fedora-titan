@@ -183,6 +183,20 @@ menu, .menu, popover, popover.background {{
 }}
 menuitem, modelbutton {{ padding: 6px 12px; border-radius: 6px; }}
 menuitem:hover, modelbutton:hover {{ background-color: {c['sel']}; }}
+/* Barras y pestañas: LibreOffice las pinta con esto; sin ello salen claras en modo oscuro */
+menubar, .menubar, toolbar, .toolbar, .primary-toolbar, statusbar, notebook, notebook header, notebook stack {{
+    background-image: none;
+    background-color: {c['bg']};
+    color: {c['fg']};
+}}
+menubar > menuitem, notebook tab, notebook tab label {{ color: {c['fg']}; }}
+toolbar button, toolbar button.flat {{ background-color: transparent; border-color: transparent; }}
+toolbar button:hover {{ background-color: {c['hover']}; }}
+toolbar button:checked {{ background-color: {c['sel']}; }}
+.view, textview, iconview {{ background-color: {c['base']}; color: {c['fg']}; }}
+notebook > header > tabs > tab {{ background-image: none; background-color: {c['bg']}; }}
+notebook > header > tabs > tab:checked {{ background-color: {c['base']}; }}
+scrollbar, scrollbar trough {{ background-color: {c['bg']}; border-color: {c['line']}; }}
 tooltip {{
     background-color: {c['base']};
     color: {c['fg']};
