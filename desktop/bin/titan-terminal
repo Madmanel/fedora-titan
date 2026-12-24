@@ -149,6 +149,13 @@ def color_256(n):
     return DEFAULT_FG
 
 
+def _sesion_propia():
+    """En el proceso hijo: sesión nueva con este terminal como suyo. bash lo consigue solo, pero
+    con «-e ssh …» ssh no podía pedir la contraseña."""
+    os.setsid()
+    fcntl.ioctl(0, termios.TIOCSCTTY, 0)
+
+
 def blank_cell():
     return [" ", None, None, False, False, False]
 
@@ -600,7 +607,7 @@ class TerminalView(QWidget):
         try:
             self.pid = subprocess.Popen(
                 self.command or [shell], stdin=slave, stdout=slave, stderr=slave, cwd=cwd, env=env,
-                preexec_fn=os.setsid, close_fds=True).pid
+                preexec_fn=_sesion_propia, close_fds=True).pid
         finally:
             os.close(slave)
         self.master_fd = master

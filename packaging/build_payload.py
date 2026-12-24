@@ -84,11 +84,12 @@ ensure_dir(P)
 # 1. Aplicaciones Python y Qt -> /usr/bin
 for name in ("titan-archive", "titan-calculator", "titan-control", "titan-files",
              "titan-monitor", "titan-movil", "titan-movil-llamada", "titan-notes", "titan-partitions", "titan-pdf",
-             "titan-screenshot", "titan-images", "titan-terminal", "titan-volume", "titan-bluetooth", "titan-videos",
+             "titan-screenshot", "titan-images", "titan-remote", "titan-terminal", "titan-volume", "titan-bluetooth", "titan-videos",
              "titan-mail", "titan-mail-check", "titan-app-remove", "titan-polkit-agent", "titan-gtk-theme", "qt-firewall", "qt-net-tray", "qt-webapp"):
     copy_file(os.path.join(SRC, "bin", name), f"usr/bin/{name}", 0o755)
 copy_file(os.path.join(SRC, "bin", "titan_common.py"), f"{PY_SITE}/titan_common.py", 0o644)
 copy_file(os.path.join(SRC, "bin", "titan_mpv.py"), f"{PY_SITE}/titan_mpv.py", 0o644)
+copy_file(os.path.join(SRC, "bin", "titan_pantalla.py"), f"{PY_SITE}/titan_pantalla.py", 0o644)
 copy_file(os.path.join(SRC, "bin", "titan_cuentas.py"), f"{PY_SITE}/titan_cuentas.py", 0o644)
 copy_file(os.path.join(SRC, "bin", "titan_movil.py"), f"{PY_SITE}/titan_movil.py", 0o644)
 # El secreto de cliente de Google (el de GNOME Online Accounts) no está en el repo: se lee de
@@ -117,6 +118,9 @@ ensure_dir(d("usr/libexec"))
 subprocess.run([os.environ.get("CC", "gcc"), "-O2", "-Wall", "-Wextra", "-D_FORTIFY_SOURCE=3",
                 "-fstack-protector-strong", "-fPIE", "-pie", "-Wl,-z,relro,-z,now", "-s",
                 "-o", d("usr/libexec/titan-stats"), os.path.join(SRC, "src/titan-stats.c")], check=True)
+# Motores de Escritorio remoto (RDP y VNC): solo están en marcha mientras hay una sesión abierta.
+# Para compilarlos: dnf install gcc freerdp-devel libwinpr-devel libvncserver-devel
+subprocess.run(["bash", os.path.join(SRC, "src/remoto/compilar.sh"), d("usr/libexec")], check=True)
 print("apps copiadas")
 
 # 2. Parches de titan-control
@@ -240,6 +244,7 @@ EXECS = {
     "titan-polkit-agent.desktop": "/usr/bin/titan-polkit-agent",
     "titan-partitions.desktop": "/usr/bin/titan-partitions",
     "titan-pdf.desktop": "/usr/bin/titan-pdf %U",
+    "titan-remote.desktop": "/usr/bin/titan-remote",
     "titan-screenshot.desktop": "/usr/bin/titan-screenshot %U",
     "titan-store.desktop": "/usr/bin/lxstore",
     "titan-terminal.desktop": "/usr/bin/titan-terminal %U",
