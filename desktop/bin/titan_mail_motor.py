@@ -251,10 +251,14 @@ class Cuenta:
 
     # --- conexión ---
     def _clave(self, cual):
-        _dbus(self.path, IF + "Account", "EnsureCredentials")
         if self.oauth:
+            _dbus(self.path, IF + "Account", "EnsureCredentials")   # renueva el permiso si ha caducado
             return _dbus(self.path, IF + "OAuth2Based", "GetAccessToken")[0]
-        return _dbus(self.path, IF + "PasswordBased", "GetPassword", GLib.Variant("(s)", (cual,)))[0]
+        # Con contraseña no hay nada que renovar: EnsureCredentials entraría en los dos servidores solo para probar
+        try:
+            return _dbus(self.path, IF + "PasswordBased", "GetPassword", GLib.Variant("(s)", (cual,)))[0]
+        except ErrorCorreo:   # solo falla si no está en el depósito de claves
+            raise ErrorPermiso("Hay que volver a iniciar sesión") from None
 
     def _tls(self, prefijo):
         ctx = ssl.create_default_context()
@@ -289,6 +293,8 @@ class Cuenta:
             else:
                 con.login(usuario, clave)
         except (OSError, imaplib.IMAP4.error) as e:
+            if "AUTHENTICATIONFAILED" in str(e):   # contraseña cambiada o permiso retirado
+                raise ErrorPermiso(f"Hay que volver a iniciar sesión en {self.correo}") from None
             raise ErrorCorreo(f"{self.correo}: {e}") from None
         # tras entrar, el servidor suele anunciar más capacidades (MOVE, por ejemplo)
         self.puede = con.capability()[1][0].decode().upper().split()

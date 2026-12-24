@@ -502,11 +502,10 @@ class DialogoAlta(QDialog):
         f.addRow("Contraseña:", self.i_pass)
         v.addLayout(f)
 
-        def seg():
+        def seg():   # sin cifrar no se ofrece: el servicio de cuentas (GOA 3.58) ya no lo admite
             c = QComboBox()
             c.addItem("SSL/TLS", "ssl")
             c.addItem("STARTTLS", "tls")
-            c.addItem("Ninguna", "ninguna")
             return c
         g1 = QGroupBox("Correo entrante (IMAP)")
         f1 = QFormLayout(g1)
@@ -527,7 +526,7 @@ class DialogoAlta(QDialog):
         f2.addRow("Seguridad:", self.i_smtp_seg)
         v.addWidget(g1)
         v.addWidget(g2)
-        v.addWidget(_muted("Para SMTP se usa la misma contraseña. Antes de añadirla se comprueba que Titan "
+        v.addWidget(_muted("Para SMTP se usa la misma contraseña. Antes de añadirla se comprueba que se "
                            "puede entrar en el servidor."))
         self.i_estado = QLabel("")
         self.i_estado.setWordWrap(True)

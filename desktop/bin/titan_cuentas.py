@@ -414,7 +414,9 @@ class AltaOAuth:
 
 def alta_imap(nombre, correo, imap_host, imap_user, imap_pass, smtp_host, smtp_user, smtp_pass,
               imap_seguridad="ssl", smtp_seguridad="tls", aceptar_ssl=False):
-    """Da de alta una cuenta de correo IMAP/SMTP. seguridad: "ssl", "tls" (STARTTLS) o "ninguna"."""
+    """Da de alta una cuenta de correo IMAP/SMTP. seguridad: "ssl" o "tls" (STARTTLS).
+
+    «ninguna» solo la usan las pruebas: desde GOA 3.58 el servicio daría la cuenta por averiada."""
     for c in listar():
         if c["tipo"] == "imap_smtp" and c["identidad"].lower() == correo.lower():
             raise ErrorCuentas(f"La cuenta {correo} ya está añadida")
