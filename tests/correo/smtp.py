@@ -13,6 +13,7 @@ class H(socketserver.StreamRequestHandler):
             elif u.startswith("AUTH XOAUTH2"):
                 ok = base64.b64decode(c.split()[2]) == b"user=marta@ejemplo.es\1auth=Bearer permiso-bueno\1\1"
                 s.r("235 ok" if ok else "535 no")
+            elif u.startswith("RCPT") and ok: open("/tmp/correo-prueba/destinos", "a").write(c + "\n"); s.r("250 ok")
             elif u == "DATA":
                 s.r("354 sigue"); d = b""
                 while (x := s.rfile.readline()) != b".\r\n": d += x

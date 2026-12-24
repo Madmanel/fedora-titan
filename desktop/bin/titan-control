@@ -1046,6 +1046,7 @@ PAGE_SUBTITLES = {
     "Impresoras": "Estado de CUPS e impresoras configuradas.",
     "Bluetooth": "Adaptador y dispositivos emparejados.",
     "Cuentas": "Cuentas en línea para el correo, el calendario, los contactos y los archivos.",
+    "Hardware": "Lo que tiene tu equipo y los drivers que necesita.",
     "Sistema": "Información del equipo y aplicaciones de Titan.",
 }
 
@@ -1174,6 +1175,7 @@ class AppearanceWindow(QMainWindow):
             ("Impresoras", "printer", self.build_tab_printers()),
             ("Bluetooth", "bluetooth", self.build_tab_bluetooth()),
             ("Cuentas", "goa-panel", self.build_tab_accounts()),
+            ("Hardware", "driver-manager", self.build_page_hardware()),
             ("Sistema", "computer", self.build_page_system()),
         ]
         self._page_heads = []
@@ -1467,14 +1469,19 @@ class AppearanceWindow(QMainWindow):
                ("Códecs y Chrome", "Instalar los códecs de vídeo y sonido y Google Chrome.")), "titan-welcome",
              ["codecs", "video", "sonido", "h264", "h265", "rpm fusion", "chrome", "navegador", "primeros pasos"],
              ("titan-welcome", [])),
+            ("Hardware", "Lo que tiene tu equipo y los drivers que necesita.", "driver-manager",
+             ["hardware", "driver", "drivers", "controlador", "controladores", "grafica", "nvidia", "amd", "intel",
+              "wifi", "wi-fi", "broadcom", "firmware", "bios", "placa", "dispositivos"], 10),
             ("Sistema", "Información del equipo, del escritorio y versiones.", "computer",
-             ["sistema", "informacion", "acerca", "version", "kernel", "equipo"], 10),
+             ["sistema", "informacion", "acerca", "version", "kernel", "equipo"], 11),
         ]
         self._grid_settings = grid
         for i, (name, desc, icon, keys, page) in enumerate(modules):
             accion = (lambda idx=page: self.go_page(idx)) if isinstance(page, int) \
                 else (lambda orden=page: self._launch(*orden))
             card = self._card(name, desc, icon, keys, accion)
+            if name == "Hardware":
+                self._hardware_card = (card, desc)
             grid.addWidget(card, i // 2, i % 2)
         lay.addLayout(grid)
         self._home_settings_count = len(self._searchables)
@@ -1640,6 +1647,36 @@ class AppearanceWindow(QMainWindow):
         lay.addWidget(box2)
         lay.addStretch(1)
         return w
+
+    def build_page_hardware(self):
+        from titan_hardware_ui import PaginaHardware
+        self.hardware = PaginaHardware(lambda: {"card": self._card_bg, "line": self._line, "accent": self._accent,
+                                                "danger": self._apply_danger})
+        self.hardware.resumen.connect(self._hardware_resumen)
+        self.hardware.acabado.connect(self._hardware_acabado)
+        return self.hardware
+
+    def _hardware_resumen(self, texto):
+        """La portada avisa si falta un driver."""
+        card, desc = self._hardware_card
+        card.findChildren(QLabel)[-1].setText(texto or desc)
+
+    def _hardware_acabado(self, texto):
+        if self.isVisible():
+            return
+        if texto and shutil.which("notify-send"):
+            subprocess.run(["notify-send", "-a", "Centro de control", "-i", "titan-control", "Hardware", texto])
+        # Con un código por enseñar no se puede terminar: solo está en esta ventana
+        if self.hardware.codigo:
+            self.show()
+        else:
+            QApplication.quit()
+
+    def closeEvent(self, e):
+        """Con una instalación en marcha sigue sin ventana hasta acabar."""
+        e.accept()
+        if not self.hardware.proceso:
+            QTimer.singleShot(0, QApplication.quit)
 
     # ------------------------------------------------------------------ tabs
     def build_tab_general(self):
@@ -3411,8 +3448,10 @@ def main():
     app.setDesktopFileName("titan-control")
     seguir_modo()
     app.setWindowIcon(theme_icon("titan-control"))
-    if not instancia_unica("titan-control"):
+    w = None
+    if not instancia_unica("titan-control", al_recibir=lambda *_: w and w.show()):
         return 0
+    app.setQuitOnLastWindowClosed(False)     # ver closeEvent
     w = AppearanceWindow()
     w.st["_old_wallpaper"] = w.st["wallpaper"]
     w.show()

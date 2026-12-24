@@ -516,6 +516,9 @@ def _aplicar(accion: str, datos: list[str]) -> None:
     # Ante un archivo de configuración cambiado a mano, se conserva el del usuario
     for opcion in ("--force-confdef", "--force-confold"):
         apt_pkg.config.set("DPkg::Options::", opcion)
+    # Solo lo pone el ayudante de Hardware (pkexec limpia el entorno de quien lo abre)
+    if os.environ.get("TITAN_SIN_RECOMENDADOS"):
+        apt_pkg.config.set("APT::Install-Recommends", "false")
     apt_pkg.config.set("CommandLine::AsString", " ".join(["Tienda:", accion, *datos])[:300])
 
     emit("progress", pct=-1, text="Resolviendo dependencias…")

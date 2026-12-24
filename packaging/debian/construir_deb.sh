@@ -40,5 +40,6 @@ cp -a "$B/payload" "$arbol"
 mkdir "$arbol/DEBIAN"
 kib=$(du -sk --exclude=DEBIAN "$arbol" | cut -f1)
 sed -e "s/@VERSION@/$version/" -e "s/@KIB@/$kib/" "$aqui/control" >"$arbol/DEBIAN/control"
+install -m755 "$aqui/postinst" "$arbol/DEBIAN/postinst"
 echo /etc/sddm.conf.d/titan.conf >"$arbol/DEBIAN/conffiles"
 dpkg-deb --root-owner-group -Zxz -z1 --build "$arbol" "$B/titan-desktop_${version}_amd64.deb"

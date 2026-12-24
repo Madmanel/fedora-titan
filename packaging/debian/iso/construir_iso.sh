@@ -18,7 +18,7 @@ mkdir -p "$W/iso/LiveOS" "$W/iso/boot/grub" "$W/iso/EFI/BOOT"
 paquetes=(
     # sistema y arranque
     systemd-sysv dbus dbus-user-session libpam-systemd sudo locales keyboard-configuration console-setup tzdata ca-certificates
-    libnss-myhostname gnome-keyring upower
+    libnss-myhostname gnome-keyring upower fwupd-signed
     linux-image-amd64 dracut zstd plymouth plymouth-label systemd-zram-generator cron-daemon-common
     grub-efi-amd64 grub-efi-amd64-signed shim-signed grub-pc-bin efibootmgr os-prober
     # escritorio

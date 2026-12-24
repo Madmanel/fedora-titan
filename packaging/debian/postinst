@@ -1,0 +1,12 @@
+#!/bin/sh
+# Lo mismo que el %post del RPM
+set -e
+[ "$1" = configure ] || exit 0
+# fwupd solo se despierta al buscar en la página Hardware (80-titan-hardware.preset)
+systemctl --no-reload preset fwupd-refresh.timer >/dev/null 2>&1 || :
+[ ! -d /run/systemd/system ] || systemctl stop fwupd-refresh.timer >/dev/null 2>&1 || :
+# y se cierra solo a los 5 minutos aunque haya tardado en arrancar. Si alguien ya eligió un valor, se respeta
+f=/etc/fwupd/fwupd.conf
+if [ -f $f ] && ! grep -q '^IdleInhibitStartupThreshold' $f; then
+    sed -i '/^\[fwupd\]/a IdleInhibitStartupThreshold=0' $f || :
+fi
