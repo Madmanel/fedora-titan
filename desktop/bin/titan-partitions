@@ -748,12 +748,14 @@ class DialogoSalud(QDialog):
     VALE = {"si": ("hecho", "El disco se puede volver a usar"), "ojo": ("aviso", "Se puede usar con cuidado"),
             "no": ("fallo", "No te fíes de este disco")}
     FASES = {"leer": "Leyendo el disco", "escribir": "Paso 1 de 2: escribiendo el disco",
-             "comprobar": "Paso 2 de 2: comprobando lo escrito"}
+             "comprobar": "Paso 2 de 2: comprobando lo escrito", "v_leer": "Midiendo la lectura",
+             "v_azar": "Midiendo el tiempo de respuesta", "v_escribir": "Midiendo la escritura"}
+    PRIMERA = {"superficie": "leer", "velocidad": "v_leer", "recuperar": "escribir"}
 
     def __init__(self, v, d):
         super().__init__(v)
-        self.v, self.d, self.trabajando, self.borra = v, d, False, False
-        self.setWindowTitle("Salud del disco")
+        self.v, self.d, self.trabajando, self.orden = v, d, False, ""
+        self.setWindowTitle("Salud y velocidad")
         self.setMinimumWidth(520)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(18, 14, 18, 14)
@@ -778,10 +780,11 @@ class DialogoSalud(QDialog):
         f.setHorizontalSpacing(12)
         f.setVerticalSpacing(10)
         f.setColumnStretch(0, 1)
-        self.b_buscar, self.b_recup = boton("Buscar"), boton("Recuperar…")
+        self.b_buscar, self.b_vel, self.b_recup = boton("Buscar"), boton("Medir"), boton("Recuperar…")
         self.t_recup = "Lo escribe y lo comprueba entero para que aparte los sectores malos. Borra todo lo que tiene."
         for i, (t, x, b, fn) in enumerate((
                 ("Buscar sectores dañados", "Lee el disco entero sin cambiar nada.", self.b_buscar, self.buscar),
+                ("Medir la velocidad", "Lectura, escritura y tiempo de respuesta. No borra nada.", self.b_vel, self.medir),
                 ("Recuperar el disco", self.t_recup, self.b_recup, self.recuperar))):
             c = QVBoxLayout()
             c.setSpacing(1)
@@ -833,6 +836,7 @@ class DialogoSalud(QDialog):
         no = "Es de solo lectura." if self.d.d["solo_lectura"] else \
             "Está en uso: para recuperarlo, desmonta antes sus particiones." if usado else ""
         self.b_buscar.setEnabled(si)
+        self.b_vel.setEnabled(si)
         self.b_recup.setEnabled(si and not no)
         self.x_recup.setText(no or self.t_recup)
 
@@ -859,12 +863,12 @@ class DialogoSalud(QDialog):
 
     # ---- trabajos largos
     def lanzar(self, orden):
-        self.trabajando = True
+        self.trabajando, self.orden = True, orden["orden"]
         self.filas.hide()
         self.tarjeta.hide()                    # lo que ponía era de antes de empezar
         for w in (self.fase, self.barra, self.marcha):
             w.show()
-        self.fase.setText(self.FASES["escribir" if orden["orden"] == "recuperar" else "leer"])
+        self.fase.setText(self.FASES[self.PRIMERA[self.orden]])
         self.marcha.setText("")
         self.barra.setValue(0)
         self.b_cerrar.setText("Parar")
@@ -877,7 +881,8 @@ class DialogoSalud(QDialog):
         t = [QLocale(QLocale.Spanish).toString(m["avance"], "f", 1) + " %"]
         if m.get("queda"):
             t.append(duracion(m["queda"]))
-        t.append(f"{tam_malo(m['malo'])} con errores" if m["malo"] else "sin errores")
+        if "malo" in m:
+            t.append(f"{tam_malo(m['malo'])} con errores" if m["malo"] else "sin errores")
         self.marcha.setText(" · ".join(t))
 
     def cerrar(self):
@@ -910,8 +915,10 @@ class DialogoSalud(QDialog):
             self.poner("fallo", "No se ha podido terminar", [r["error"] if r else "No se ha dado permiso."])
         elif r.get("parado"):
             self.poner("espera", "Parado antes de terminar",
-                       ["El disco se ha quedado a medio borrar." if self.borra else "No se ha cambiado nada."])
-        elif self.borra:
+                       ["El disco se ha quedado a medio borrar." if self.orden == "recuperar" else "No se ha cambiado nada."])
+        elif self.orden == "velocidad":
+            self.poner("hecho", "Velocidad del disco", self.rapidez(x))
+        elif self.orden == "recuperar":
             tipo, titulo = self.VALE[x["vale"]]
             t = [x["por"]]
             if x["malo"] or x["sin_escribir"]:
@@ -928,13 +935,31 @@ class DialogoSalud(QDialog):
             self.poner("aviso" if x["lentos"] else "hecho", "No hay sectores dañados", self.lento(x))
 
     @staticmethod
+    def rapidez(x):
+        n = QLocale(QLocale.Spanish).toString
+
+        def ritmo(b):
+            m = b / 1e6
+            return f"{n(m / 1000, 'f', 1)} GB/s" if m >= 1000 else f"{n(m, 'f', 0 if m >= 10 else 1)} MB/s"
+        t = f"Lectura: {ritmo(x['lectura'])}"
+        if x["final"] < x["principio"] * 0.8:            # lo normal en un disco duro
+            t += f" ({ritmo(x['principio'])} al principio y {ritmo(x['final'])} al final)"
+        usb = ["Está en un puerto USB 2.0, que no pasa de unos 40 MB/s. En uno USB 3 puede ir más rápido."] \
+            if x["usb"] and x["usb"] <= 480 else []
+        return [t, "Escritura: " + (ritmo(x["escritura"]) if x["escritura"] else
+                                    "sin medir. Hace falta una partición montada con 2 GB libres."),
+                f"Tiempo de respuesta: {n(x['respuesta'], 'f', 2 if x['respuesta'] < 1 else 1)} ms"] + usb
+
+    def medir(self):
+        self.lanzar({"orden": "velocidad", "disco": self.d.ruta})
+
+    @staticmethod
     def lento(x):
         n = x["lentos"]
         return [f"Al disco le ha costado leer en {n} {'sitio' if n == 1 else 'sitios'}: puede ser el principio de un fallo."] \
             if n else []
 
     def buscar(self):
-        self.borra = False
         self.lanzar({"orden": "superficie", "disco": self.d.ruta})
 
     def recuperar(self):
@@ -950,7 +975,6 @@ class DialogoSalud(QDialog):
         m.setDefaultButton(m.addButton("Cancelar", QMessageBox.RejectRole))
         m.exec()
         if m.clickedButton() is si:
-            self.borra = True
             self.lanzar({"orden": "recuperar", "disco": d.ruta, "huella": d.d["huella"]})
 
 
@@ -1053,7 +1077,7 @@ class Ventana(QMainWindow):
                 ("montar", "Montar", "media-eject", self.montar, ""),
                 ("nombre", "Cambiar el nombre", "edit-rename", self.renombrar, "F2"),
                 ("comprobar", "Comprobar y reparar", "document-properties", self.comprobar, ""),
-                ("salud", "Salud del disco", "drive-harddisk", self.salud, ""),
+                ("salud", "Salud y velocidad del disco", "drive-harddisk", self.salud, ""),
                 ("vaciar", "Vaciar el disco entero", "edit-delete", self.vaciar, ""),
                 ("actualizar", "Actualizar", "view-refresh", self.actualizar, "F5")):
             a = QAction(theme_icon(icono), texto, self)

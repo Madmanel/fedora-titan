@@ -78,7 +78,7 @@ def atender(m, pruebas, entrada):
         return tp.medir(p["ruta"], p["fs"], p["tamano"])
     if m["orden"] == "salud":
         return {"salud": titan_salud.leer_salud(motor.disco(m["disco"])["ruta"])}
-    if m["orden"] not in ("aplicar", "reanudar", "superficie", "recuperar"):
+    if m["orden"] not in ("aplicar", "reanudar", "superficie", "velocidad", "recuperar"):
         raise tp.Fallo("Orden desconocida.")
     r, vela = {}, sin_dormir()
     try:
@@ -86,6 +86,8 @@ def atender(m, pruebas, entrada):
             motor.aplicar(m["ops"], m["huellas"])
         elif m["orden"] == "superficie":
             r["resultado"] = titan_salud.superficie(motor, m["disco"], entrada.parar)
+        elif m["orden"] == "velocidad":
+            r["resultado"] = titan_salud.velocidad(motor, m["disco"], entrada.parar)
         elif m["orden"] == "recuperar":
             r["resultado"] = titan_salud.recuperar(motor, m["disco"], m["huella"], entrada.parar)
         else:

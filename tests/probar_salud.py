@@ -137,7 +137,15 @@ def main():
         subprocess.run(["mkfs.ext4", "-q", dev + "p1"], check=True)
         m = os.path.join(tp.ESTADO, "m")
         os.mkdir(m)
+        ts.PRUEBA = 32 * MIB
+        r = ts.velocidad(motor, dev, nunca)
+        assert r["lectura"] > 0 and r["respuesta"] > 0 and r["escritura"] is None, r
         subprocess.run(["mount", dev + "p1", m], check=True)
+        r = ts.velocidad(motor, dev, nunca)
+        assert r["escritura"] > 0 and os.listdir(m) == ["lost+found"], r
+        falla(lambda: ts.velocidad(motor, dev, lambda: True), "")
+        assert os.listdir(m) == ["lost+found"]
+        print("BIEN  velocidad")
         h = motor.disco(dev)["huella"]
         falla(lambda: ts.recuperar(motor, dev, h, nunca), "en uso")
         subprocess.run(["umount", m], check=True)
@@ -151,6 +159,8 @@ def main():
             os.close(fd)
         assert subprocess.run(["sha256sum", dev], capture_output=True).stdout == antes
         falla(lambda: ts.superficie(motor, dev, lambda: True), "")
+    with Malo([[a * MIB, a * MIB + 4096, "fija"] for a in range(0, 200, 4)]) as dev:
+        falla(lambda: ts.velocidad(motor, dev, nunca), "errores al leer")
     print("BIEN  rechazos y parar")
     shutil.rmtree(tp.ESTADO)
     print("TODO BIEN")
