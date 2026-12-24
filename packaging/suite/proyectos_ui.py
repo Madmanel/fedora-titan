@@ -1,13 +1,14 @@
-"""Pestaña Proyectos de ConnorAi y lo que la une con las conversaciones."""
+"""La pestaña de cada proyecto de ConnorAi y lo que la une con las conversaciones."""
 import threading
 from pathlib import Path
 
 import proyectos as P
 import termia as T
+from pestanas_suite import Ficha
 from PySide6.QtCore import QObject, QPoint, QSize, Qt, QTimer, Signal
 from PySide6.QtWidgets import (QAbstractItemView, QDialog, QFileDialog, QFrame, QHBoxLayout, QInputDialog, QLabel,
                                QListWidget, QListWidgetItem, QMenu, QMessageBox, QPlainTextEdit, QProgressBar,
-                               QPushButton, QScrollArea, QSizePolicy, QStackedWidget, QVBoxLayout, QWidget)
+                               QPushButton, QScrollArea, QSizePolicy, QVBoxLayout, QWidget)
 
 
 def fmt_tokens(n: int) -> str:
@@ -97,64 +98,7 @@ class ProyectosPanel(QWidget):
         self._cargando = self._pendiente = False
         self.setAcceptDrops(True)
         self.anadidos.connect(self._archivos_anadidos)
-        h = QHBoxLayout(self)
-        h.setContentsMargins(0, 0, 0, 0)
-        h.setSpacing(0)
-        izq = QFrame()
-        izq.setObjectName("lateral")
-        izq.setFixedWidth(200)
-        iv = QVBoxLayout(izq)
-        iv.setContentsMargins(8, 12, 8, 10)
-        iv.setSpacing(6)
-        cab = QHBoxLayout()
-        s = QLabel("PROYECTOS")
-        s.setObjectName("seccion")
-        cab.addWidget(s)
-        cab.addStretch(1)
-        b = QPushButton("+")
-        b.setObjectName("secundario")
-        b.setFixedSize(28, 28)
-        b.setStyleSheet("padding: 0;")
-        b.setToolTip("Nuevo proyecto")
-        b.clicked.connect(lambda: self.nuevo())
-        cab.addWidget(b)
-        iv.addLayout(cab)
-        self.lb = QListWidget()
-        self.lb.setObjectName("provlista")
-        self.lb.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self.lb.currentItemChanged.connect(lambda it, _a: self.elegir(it.data(Qt.ItemDataRole.UserRole) if it else ""))
-        self.lb.setStyleSheet("#provlista::item { padding: 0 10px; }")
-        iv.addWidget(self.lb, 1)
-        h.addWidget(izq)
-        self.pila = QStackedWidget()
-        h.addWidget(self.pila, 1)
-
-        vacia = QWidget()
-        v = QVBoxLayout(vacia)
-        v.setContentsMargins(40, 24, 40, 24)
-        v.setSpacing(10)
-        v.addStretch(1)
-        t = QLabel("Junta en un proyecto las conversaciones de un mismo tema")
-        t.setObjectName("bienvenida")
-        t.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        t.setWordWrap(True)
-        v.addWidget(t)
-        t = QLabel("Sus instrucciones, su memoria y sus archivos llegan a la IA en cada conversación, uses Claude, "
-                   "ChatGPT, Gemini o cualquier otra.")
-        t.setObjectName("sub")
-        t.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        t.setWordWrap(True)
-        v.addWidget(t)
-        b = QPushButton("Nuevo proyecto")
-        b.setObjectName("primario")
-        b.clicked.connect(lambda: self.nuevo())
-        v.addSpacing(6)
-        v.addWidget(b, 0, Qt.AlignmentFlag.AlignHCenter)
-        v.addStretch(1)
-        self.pila.addWidget(vacia)
-
-        pag = QWidget()
-        v = QVBoxLayout(pag)
+        v = QVBoxLayout(self)
         v.setContentsMargins(16, 12, 16, 12)
         v.setSpacing(10)
         cab = QHBoxLayout()
@@ -233,6 +177,7 @@ class ProyectosPanel(QWidget):
         self.lbl_arch.setObjectName("estado")
         self.lbl_arch.setWordWrap(True)
         cv.addWidget(self.lbl_arch)
+        cv.addStretch(0)
         f.setMinimumHeight(236)
         der.addWidget(f, 2)
         cols.addWidget(rollo, 6)
@@ -242,32 +187,10 @@ class ProyectosPanel(QWidget):
         self.msg.setWordWrap(True)
         self.msg.hide()
         v.addWidget(self.msg)
-        self.pila.addWidget(pag)
         self.guardar_luego = QTimer(self)
         self.guardar_luego.setSingleShot(True)
         self.guardar_luego.setInterval(500)
         self.guardar_luego.timeout.connect(self.guardar_textos)
-        self.recargar()
-
-    # ---------- lista
-    def recargar(self, elegir: str | None = None) -> None:
-        self.guardar_textos()
-        pid = elegir or self.pid
-        todos = P.lista()
-        self.lb.blockSignals(True)
-        self.lb.clear()
-        fila = 0 if todos else -1
-        for i, d in enumerate(todos):
-            it = QListWidgetItem(d["nombre"])
-            it.setData(Qt.ItemDataRole.UserRole, d["id"])
-            it.setToolTip(d["nombre"])
-            it.setSizeHint(QSize(10, 38))
-            self.lb.addItem(it)
-            if d["id"] == pid:
-                fila = i
-        self.lb.setCurrentRow(fila)
-        self.lb.blockSignals(False)
-        self.elegir(todos[fila]["id"] if todos else "")
 
     def decir(self, txt: str, tipo: str = "err") -> None:
         self.msg.setProperty("tipo", tipo)
@@ -282,7 +205,6 @@ class ProyectosPanel(QWidget):
             self.decir("")
         d = P.cargar(pid)
         self.pid = pid if d else ""
-        self.pila.setCurrentIndex(1 if d else 0)
         if not d:
             return
         self._cargando = True
@@ -353,19 +275,6 @@ class ProyectosPanel(QWidget):
         if d:
             self._pintar_uso(d)
 
-    def nuevo(self) -> str:
-        nombre, ok = QInputDialog.getText(self, "Nuevo proyecto", "Nombre del proyecto:")
-        if not ok or not nombre.strip():
-            return ""
-        try:
-            d = P.crear(nombre)
-        except OSError as e:
-            QMessageBox.warning(self, "Nuevo proyecto", f"No se ha podido crear: {e}")
-            return ""
-        self.recargar(d["id"])
-        self.textos["instrucciones"].setFocus()
-        return d["id"]
-
     def _menu(self) -> None:
         m = QMenu(self)
         m.addAction("Cambiar el nombre…").triggered.connect(lambda: self._renombrar())
@@ -378,7 +287,8 @@ class ProyectosPanel(QWidget):
         nombre, ok = QInputDialog.getText(self, "Cambiar nombre", "Nombre del proyecto:", text=d["nombre"] if d else "")
         if d and ok and nombre.strip():
             P.cambiar(self.pid, nombre=nombre.strip()[:80])
-            self.recargar()
+            self.elegir(self.pid)
+            self.app.nombrar_proyecto(self.pid)
 
     def _borrar(self) -> None:
         d = P.cargar(self.pid)
@@ -395,7 +305,7 @@ class ProyectosPanel(QWidget):
         pid, self.pid = self.pid, ""
         self.app.soltar_proyecto(pid)
         P.borrar(pid)
-        self.recargar()
+        self.app.cerrar_proyecto(pid)
         self.app.refresh_conversations()
 
     # ---------- archivos
@@ -503,9 +413,65 @@ class ConProyectos:
         if self.b_proyecto.isHidden() == bool(d):
             self.b_proyecto.setVisible(bool(d))
 
+    # ---------- cada proyecto, en su pestaña
+    def nuevo_proyecto(self, nombre: str = "") -> str:
+        if not nombre:
+            nombre, ok = QInputDialog.getText(self, "Nuevo proyecto", "Nombre del proyecto:")
+            if not ok:
+                return ""
+        nombre = " ".join(nombre.split())[:80]
+        if not nombre:
+            return ""
+        try:
+            return P.crear(nombre)["id"]
+        except OSError as e:
+            QMessageBox.warning(self, "Nuevo proyecto", f"No se ha podido crear: {e}")
+            return ""
+
+    def _pestana_de(self, pid: str):
+        return next((p for p in self.pestanas_proy if p.pid == pid), None)
+
     def abrir_proyecto(self, pid: str) -> None:
-        self.proyectos.recargar(pid)
+        d = P.cargar(pid)
+        if not d:
+            self.cerrar_proyecto(pid)
+            return
+        p = self._pestana_de(pid)
+        if p is None:
+            p = Ficha(self.barra_tabs, d["nombre"], "proyecto", cerrable=True)
+            p.pid = pid
+            p.clic.connect(lambda: self.abrir_proyecto(pid))
+            p.cerrar.connect(lambda: self.cerrar_proyecto(pid))
+            self.pestanas_proy.append(p)
+        self.proyecto_abierto = pid
         self._ir_a_fija("proyectos")
+
+    def _activar_proyecto(self, si: bool) -> None:
+        for p in self.pestanas_proy:
+            p.set_activa(False)
+        p = self._pestana_de(self.proyecto_abierto)
+        if si and p is not None:
+            p.set_activa(True)
+
+    def nombrar_proyecto(self, pid: str) -> None:
+        p, d = self._pestana_de(pid), P.cargar(pid)
+        if p is not None and d:
+            p.set_titulo(d["nombre"])
+        self.pintar_proyecto()
+
+    def cerrar_proyecto(self, pid: str) -> None:
+        """Cierra su pestaña; el proyecto sigue guardado."""
+        p = self._pestana_de(pid)
+        if p is None:
+            return
+        delante = self.proyecto_abierto == pid and self.pila_principal.currentIndex() == 6
+        i = self.barra_tabs.fichas.index(p)
+        self.proyectos.guardar_textos()
+        self.pestanas_proy.remove(p)
+        p.quitar()
+        if delante:     # como en Chrome, se pasa a la de al lado
+            f = self.barra_tabs.fichas[i]
+            (f if f.tipo != "fija" else self.barra_tabs.fichas[i - 1]).clic.emit()
 
     def menu_proyecto(self, m: QMenu, actual: str, poner) -> None:
         """Añade al menú el submenú «Proyecto», con el que tiene la conversación marcado."""
@@ -521,7 +487,7 @@ class ConProyectos:
             sub.addAction("Quitar del proyecto").triggered.connect(lambda: poner(""))
 
         def nuevo():
-            pid = self.proyectos.nuevo()
+            pid = self.nuevo_proyecto()
             if pid:
                 poner(pid)
         sub.addAction("Nuevo proyecto…").triggered.connect(nuevo)
@@ -541,7 +507,7 @@ class ConProyectos:
         self.actualizar_contexto()
         self.refresh_conversations()
         if self.proyectos.isVisible():
-            QTimer.singleShot(0, self.proyectos.recargar)
+            QTimer.singleShot(0, lambda: self.proyectos.elegir(self.proyectos.pid))
 
     def soltar_proyecto(self, pid: str) -> None:
         for p in self.pestanas_chat:
@@ -598,5 +564,5 @@ class ConProyectos:
         self.proyectos.guardar_textos()
         memoria = (P.cargar(pid) or d)["memoria"].rstrip()
         P.cambiar(pid, memoria=(memoria + "\n" if memoria else "") + dlg.e.toPlainText().strip())
-        self.proyectos.recargar()
+        self.proyectos.elegir(self.proyectos.pid)
         self.set_status(f"Guardado en la memoria de «{d['nombre']}».")

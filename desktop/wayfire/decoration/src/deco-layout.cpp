@@ -4,6 +4,7 @@
 #include <wayfire/nonstd/reverse.hpp>
 #include <wayfire/nonstd/wlroots-full.hpp>
 #include <wayfire/util.hpp>
+#include <algorithm>
 #include <sstream>
 
 #define BUTTON_HEIGHT_PC 0.7
@@ -121,6 +122,8 @@ wf::geometry_t decoration_layout_t::create_buttons(int width, int)
 /** Regenerate layout using the new size */
 void decoration_layout_t::resize(int width, int height)
 {
+    this->total_width  = width;
+    this->total_height = height;
     this->layout_areas.clear();
     if (this->titlebar_size > 0)
     {
@@ -206,6 +209,13 @@ void decoration_layout_t::unset_hover(std::optional<wf::point_t> position)
     }
 }
 
+/** Handle the pointer entering the decoration at (x, y) */
+void decoration_layout_t::handle_enter(int x, int y)
+{
+    handle_motion(x, y);
+    update_cursor(true);
+}
+
 /** Handle motion event to (x, y) relative to the decoration */
 decoration_layout_t::action_response_t decoration_layout_t::handle_motion(
     int x, int y)
@@ -260,9 +270,9 @@ decoration_layout_t::action_response_t decoration_layout_t::handle_press_event(
             }
         }
 
-        if (area && (area->get_type() & DECORATION_AREA_RESIZE_BIT))
+        if (uint32_t edges = calculate_resize_edges())
         {
-            return {DECORATION_ACTION_RESIZE, calculate_resize_edges()};
+            return {DECORATION_ACTION_RESIZE, edges};
         }
 
         if (area && (area->get_type() == DECORATION_AREA_BUTTON))
@@ -340,27 +350,64 @@ uint32_t decoration_layout_t::calculate_resize_edges() const
         return 0;
     }
 
-    uint32_t edges = 0;
-    for (auto& area : layout_areas)
+    const auto [x, y] = *this->current_input;
+    const wf::geometry_t grab_area = {
+        -RESIZE_OUTER_MARGIN, -RESIZE_OUTER_MARGIN,
+        total_width + 2 * RESIZE_OUTER_MARGIN, total_height + 2 * RESIZE_OUTER_MARGIN,
+    };
+    const wf::geometry_t inside = {
+        border_size, border_size,
+        total_width - 2 * border_size, total_height - 2 * border_size,
+    };
+
+    if (!(grab_area & *this->current_input) || (inside & *this->current_input))
     {
-        if (area->get_geometry() & *this->current_input)
-        {
-            if (area->get_type() & DECORATION_AREA_RESIZE_BIT)
-            {
-                edges |= (area->get_type() & ~DECORATION_AREA_RESIZE_BIT);
-            }
-        }
+        return 0;
+    }
+
+    /* El puntero está en el marco. Cerca de una esquina cuentan los dos lados: con
+     * esquinas redondeadas, el cruce exacto de los bordes casi no se ve ni se acierta. */
+    const int corner_x = std::max(border_size, std::min(RESIZE_CORNER_LENGTH, total_width / 3));
+    const int corner_y = std::max(border_size, std::min(RESIZE_CORNER_LENGTH, total_height / 3));
+
+    uint32_t edges = 0;
+    if (x < corner_x)
+    {
+        edges |= WLR_EDGE_LEFT;
+    } else if (x >= total_width - corner_x)
+    {
+        edges |= WLR_EDGE_RIGHT;
+    }
+
+    if (y < corner_y)
+    {
+        edges |= WLR_EDGE_TOP;
+    } else if (y >= total_height - corner_y)
+    {
+        edges |= WLR_EDGE_BOTTOM;
     }
 
     return edges;
 }
 
 /** Update the cursor based on @current_input */
-void decoration_layout_t::update_cursor() const
+void decoration_layout_t::update_cursor(bool force) const
 {
-    uint32_t edges   = calculate_resize_edges();
-    auto cursor_name = edges > 0 ?
+    uint32_t edges = calculate_resize_edges();
+    std::string cursor_name = edges > 0 ?
         wlr_xcursor_get_resize_name((wlr_edges)edges) : "default";
+
+    if (force)
+    {
+        /* Wayfire 0.10.1 no se entera de que una app cambió el cursor con
+         * cursor-shape-v1 (Qt 6, GTK 4, Chromium...): sigue recordando el último que puso
+         * él y descarta la petición si el nombre coincide, así que al volver al mismo
+         * borde no salía la flecha. Pedir antes otro nombre le obliga a ponerlo; solo se
+         * dibuja el último, porque el cambio se aplica al acabar el ciclo. Corregido en
+         * la rama principal de Wayfire; se puede quitar cuando llegue a Fedora. */
+        wf::get_core().set_cursor(edges > 0 ? "default" : "n-resize");
+    }
+
     wf::get_core().set_cursor(cursor_name);
 }
 

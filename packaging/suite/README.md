@@ -36,10 +36,15 @@ de Wayfire, sin negritas, Adwaita Sans, datos en `~/.local/share/<app>`) y const
   Claude, ChatGPT y Gemini dicen qué hacer (límite de uso, sesión caducada, modelo sin uso gratuito).
 - `connorai_cuentas.py` y `cuentas.py` (los aplica `16_connorai.py`): en Proveedores se entra, se cambia de cuenta y se
   cierra sesión en Claude y ChatGPT. La sesión es propia de ConnorAi (`Datos/Cuentas`), aparte de Claude Code y Codex.
-- `connorai_proyectos.py`, `proyectos.py` y `proyectos_ui.py`: pestaña Proyectos de ConnorAi. Instrucciones, memoria y
+- `connorai_proyectos.py`, `proyectos.py` y `proyectos_ui.py`: proyectos de ConnorAi, cada uno en su pestaña. Instrucciones, memoria y
   archivos comunes a varias conversaciones, que llegan a cualquier proveedor.
 - `connorai_limites.py`, `limites.py` y `limites_ui.py`: lo que queda en cada proveedor de ConnorAi (límites de Claude y
   ChatGPT, saldo de DeepSeek y OpenRouter, peticiones de Groq), con consultas oficiales que no gastan.
+- `connorai_inicio.py` e `inicio_ui.py`: pestaña Inicio de ConnorAi. Desde ahí se abre un chat con su título o un proyecto; sin ninguna IA
+  conectada, explica cómo empezar.
+- `connorai_archivos.py` y `puente_mcp.py`: Claude y ChatGPT, entrando con la cuenta, usan las herramientas de
+  archivos de ConnorAi, con sus mismos permisos y carpetas.
+- `instalar_ia.py`: descarga con un botón los programas oficiales de Claude y ChatGPT, con su propio instalador.
 - `16_connorai.py` hace el RPM de ConnorAi con una copia adaptada; `Proyectos/ConnorAi` no se toca.
 
 ## Reconstruir
