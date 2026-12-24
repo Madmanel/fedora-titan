@@ -5,6 +5,7 @@ Un disco solo cambia un sector dañado por uno de reserva cuando se escribe en �
 recuperar() borra el disco entero y después lo lee para comprobarlo."""
 import errno
 import glob
+import hashlib
 import json
 import mmap
 import os
@@ -18,11 +19,17 @@ import titan_particiones as tp
 BLOQUE = 4 * tp.MIB           # lectura y escritura normales
 TROZO = 64 * 1024             # al fallar un bloque se repite por trozos de este tamaño
 LENTO = 2.0                   # segundos: un bloque que tarda más es señal de reintentos del disco
+ANOTAR = 30.0                 # segundos entre apuntes de por dónde va una recuperación
+REPASO = 64 * tp.MIB          # al seguir se repite este trozo, por si lo último no llegó a guardarse
 SEGUIDOS = 64                 # bloques enteros sin responder antes de darlo por perdido
 
 
 class Parado(Exception):
     """El usuario ha pulsado Parar."""
+
+
+class Desconectado(tp.Fallo):
+    """El disco ha dejado de estar."""
 
 
 # ------------------------------------------------------------------ SMART
@@ -112,7 +119,7 @@ class Recorrido:
             return True
         except OSError as e:
             if e.errno in (errno.ENODEV, errno.ENXIO, errno.ENOMEDIUM) or not self._sigue_ahi():
-                raise tp.Fallo("El disco se ha desconectado a mitad del trabajo.")
+                raise Desconectado("El disco se ha desconectado a mitad del trabajo.")
             if e.errno not in (errno.EIO, errno.EREMOTEIO, errno.ENODATA, errno.EILSEQ, errno.ETIMEDOUT):
                 raise
             return False
@@ -120,15 +127,31 @@ class Recorrido:
             v.release()
 
     def _sigue_ahi(self):
+        # tras no contestar, Linux puede dejarlo «offline»: sigue en la lista, pero ya no lee ni escribe nada
+        estado = _lee(f"/sys/class/block/{os.path.basename(self.ruta)}/device/state")
         try:
-            return os.lseek(self.fd, 0, os.SEEK_END) > 0 and os.path.exists(self.ruta)
+            return "offline" not in estado and os.lseek(self.fd, 0, os.SEEK_END) > 0 and os.path.exists(self.ruta)
         except OSError:
             return False
 
-    def pasar(self, tamano, fase, escribir=False, comprobar=False):
-        """Recorre el disco. Devuelve zonas malas [inicio, fin), cuántos bloques lentos y cuántos distintos."""
+    def pasar(self, tamano, fase, escribir=False, comprobar=False, antes=None, anotar=None):
+        """Recorre el disco. Devuelve zonas malas [inicio, fin), cuántos bloques lentos y cuántos distintos.
+        antes es el apunte desde el que se sigue; anotar(pos, malas, lentos, distintos) guarda uno nuevo."""
         fn = (lambda x, p: os.pwritev(self.fd, x, p)) if escribir else (lambda x, p: os.preadv(self.fd, x, p))
         malas, lentos, distintos, seguidos, pos, t0 = [], 0, 0, 0, 0, time.monotonic()
+        if antes:
+            pos = max(0, antes["pos"] - REPASO) // BLOQUE * BLOQUE
+            malas = [[a, min(b, pos)] for a, b in antes["malas"] if a < pos]
+            lentos, distintos = antes["lentos"], antes["distintos"]
+        desde, apunte = pos, t0
+
+        def apuntar():
+            if anotar and pos > desde:
+                try:
+                    os.fsync(self.fd)       # solo cuenta lo que ya está guardado en el disco
+                except OSError:
+                    return
+                anotar(pos, malas, lentos, distintos)
         ceros = bytes(BLOQUE)
 
         def mala(a, b):
@@ -138,7 +161,11 @@ class Recorrido:
                 malas.append([a, b])
         while pos < tamano:
             if self.parar():
+                apuntar()
                 raise Parado()
+            if time.monotonic() - apunte >= ANOTAR:
+                apuntar()
+                apunte = time.monotonic()
             n = min(BLOQUE, tamano - pos)
             if escribir:
                 self.buf[:n] = ceros[:n]
@@ -156,7 +183,7 @@ class Recorrido:
                             distintos += 1
                     else:
                         mala(pos + i, pos + i + k)
-                    self._decir(fase, pos + i, tamano, malas, t0)
+                    self._decir(fase, pos + i, tamano, malas, t0, desde=desde)
                 seguidos = 0 if alguno else seguidos + 1
                 if seguidos >= SEGUIDOS:
                     raise tp.Fallo("El disco ha dejado de responder en una zona muy grande. No tiene arreglo por programa.")
@@ -166,16 +193,16 @@ class Recorrido:
                 if comprobar and self.buf[:n] != ceros[:n]:
                     distintos += 1
             pos += n
-            self._decir(fase, pos, tamano, malas, t0, pos == tamano)
+            self._decir(fase, pos, tamano, malas, t0, pos == tamano, desde)
         return malas, lentos, distintos
 
-    def _decir(self, fase, pos, tamano, malas, t0, ya=False):
+    def _decir(self, fase, pos, tamano, malas, t0, ya=False, desde=0):
         t = time.monotonic()
         if ya or t - self.ultimo >= 0.5:
             self.ultimo = t
-            queda = (t - t0) * (tamano - pos) / pos if pos and t - t0 > 5 else None
+            queda = (t - t0) * (tamano - pos) / (pos - desde) if pos > desde and t - t0 > 5 else None
             if queda is not None and fase == "escribir":     # después hay que leerlo entero, a un ritmo parecido
-                queda += (t - t0) * tamano / pos
+                queda += (t - t0) * tamano / (pos - desde)
             self.avisar(fase=fase, avance=round(pos / tamano * 100, 2), malo=sum(b - a for a, b in malas), queda=queda)
 
 
@@ -341,6 +368,30 @@ def conexion(dev, smart=None, raiz="/sys"):
     return None
 
 
+def usb_uas(dev, raiz="/sys"):
+    """«fabricante:producto» si el disco va por USB en modo UAS (varias órdenes a la vez), o ''."""
+    r, uas = os.path.realpath(f"{raiz}/class/block/{dev}"), False
+    while len(r) > len(os.path.realpath(raiz)):
+        uas = uas or os.path.basename(os.path.realpath(r + "/driver")) == "uas"
+        if os.path.exists(r + "/idVendor"):
+            return f"{_lee(r + '/idVendor')}:{_lee(r + '/idProduct')}" if uas else ""
+        r = os.path.dirname(r)
+    return ""
+
+
+def sin_uas(aparato, archivo="/sys/module/usb_storage/parameters/quirks"):
+    """Hasta reiniciar, ese aparato se conectará en el modo USB de siempre: algunas cajas (por ejemplo
+    con el chip Realtek RTL9201) se quedan sin responder con UAS. True si se ha podido poner."""
+    try:
+        ya = [x for x in _lee(archivo).split(",") if x]
+        if not any(x.startswith(aparato + ":") for x in ya):
+            with open(archivo, "w", encoding="ascii") as fh:
+                fh.write(",".join(ya + [aparato + ":u"]))
+        return True
+    except OSError:
+        return False
+
+
 def _sirve(m):
     """¿Se puede poner aquí el archivo de la prueba?"""
     try:
@@ -352,8 +403,53 @@ def _sirve(m):
 
 # ------------------------------------------------------------------ recuperar
 
-def recuperar(motor, ruta, huella, parar):
-    """BORRA el disco: lo escribe entero, lo lee entero y compara su salud de antes y de después."""
+def identidad(d):
+    """Quién es el disco, aunque cambie de puerto o de nombre. '' si no lo dice: entonces no se puede seguir."""
+    serie = _smartctl(d["ruta"], "-i").get("serial_number") or \
+        tp.orden(["lsblk", "-dno", "SERIAL", d["ruta"]]).stdout.strip()
+    return f"{d['tamano']}-{hashlib.sha256(serie.encode()).hexdigest()[:20]}" if serie.strip("0 ") else ""
+
+
+def _apunte(quien):
+    return os.path.join(tp.ESTADO, f"recuperar-{quien}.json")
+
+
+def _guardar(quien, j):
+    os.makedirs(tp.ESTADO, mode=0o755, exist_ok=True)
+    with open(_apunte(quien) + ".nuevo", "w", encoding="utf-8") as fh:
+        json.dump(j, fh)
+        fh.flush()
+        os.fsync(fh.fileno())
+    os.replace(fh.name, _apunte(quien))
+
+
+def a_medias(d):
+    """El apunte de una recuperación sin terminar de este disco, o None. Si después se ha usado para
+    otra cosa (tiene particiones o algo escrito al principio) ya no vale."""
+    quien = identidad(d)
+    try:
+        with open(_apunte(quien), encoding="utf-8") as fh:
+            j = json.load(fh)
+    except (OSError, ValueError):
+        return None
+    if d["partes"] or d["usos"] or d["solo_lectura"]:
+        return None
+    try:
+        with open(d["ruta"], "rb") as fh:
+            # lo de más allá del apunte puede ser todavía lo que había antes
+            return j if not any(fh.read(tp.MIB if j["fase"] == "comprobar" else min(tp.MIB, j["pos"]))) else None
+    except OSError:
+        return None
+
+
+def resumen(j):
+    """Lo que necesita la ventana de un apunte."""
+    return j and {"paso": 1 if j["fase"] == "escribir" else 2, "avance": round(j["pos"] / j["tamano"] * 100, 1)}
+
+
+def recuperar(motor, ruta, huella, parar, seguir=False):
+    """BORRA el disco: lo escribe entero, lo lee entero y compara su salud de antes y de después.
+    Con seguir=True continúa la que se quedó a medias."""
     if tp.movimiento_pendiente():
         raise tp.Fallo("Antes hay que terminar el movimiento que quedó a medias.")
     d = motor.disco(ruta)
@@ -363,8 +459,49 @@ def recuperar(motor, ruta, huella, parar):
         raise tp.Fallo("El disco es de solo lectura.")
     if d["usos"] or any(p["usos"] for p in d["partes"]):
         raise tp.Fallo("El disco está en uso. Desmonta antes todas sus particiones.")
-    antes = leer_salud(ruta)
+    j = a_medias(d) if seguir else None
+    if seguir and not j:
+        raise tp.Fallo("Ya no se puede seguir donde se quedó: hay que empezar de cero.")
+    quien = identidad(d)
+    if not j:
+        j = {"fase": "escribir", "pos": 0, "tamano": d["tamano"], "malas": [], "lentos": 0, "distintos": 0,
+             "escritas": [], "cortes": 0, "antes": leer_salud(ruta)}
+        if quien and os.path.exists(_apunte(quien)):
+            os.unlink(_apunte(quien))
+    antes = j["antes"]
+
+    def anotar(pos, malas, lentos, distintos):
+        j.update(pos=pos, malas=malas, lentos=lentos, distintos=distintos)
+        if quien:
+            _guardar(quien, j)
     motor._respaldo(d)
+    uas = usb_uas(d["dev"])
+    try:
+        malas, lentos, distintos = _recuperar(motor, d, j, anotar, parar)
+    except Desconectado:
+        modo = " La próxima vez que lo conectes usará un modo USB más compatible." if uas and sin_uas(uas) else ""
+        if not quien or (j["fase"] == "escribir" and not j["pos"]):
+            raise Desconectado("El disco se ha desconectado a mitad del trabajo. Conéctalo otra vez, mejor en otro puerto o "
+                               "con otro cable." + modo)
+        j["cortes"] += 1
+        _guardar(quien, j)
+        raise Desconectado("El disco se ha desconectado a mitad del trabajo. Conéctalo otra vez, mejor en otro puerto "
+                           "o con otro cable, y vuelve a abrir esta ventana: podrás seguir donde se quedó." + modo)
+    except Parado:
+        motor.quitar_particiones(ruta)
+        raise
+    despues = leer_salud(ruta)
+    motor.quitar_particiones(ruta)
+    if quien and os.path.exists(_apunte(quien)):
+        os.unlink(_apunte(quien))
+    escritas = j["escritas"]
+    return dict(veredicto(antes, despues, escritas, malas, distintos, j["cortes"]), malo=sum(b - a for a, b in malas),
+                sin_escribir=sum(b - a for a, b in escritas), lentos=lentos, distintos=distintos,
+                antes=antes, despues=despues)
+
+
+def _recuperar(motor, d, j, anotar, parar):
+    ruta = d["ruta"]
     with Recorrido(ruta, d["sector"], motor.avisar, parar) as r:
         try:
             r.abrir(os.O_RDWR | os.O_EXCL)          # el núcleo lo niega si alguien lo está usando
@@ -372,21 +509,19 @@ def recuperar(motor, ruta, huella, parar):
             if e.errno == errno.EBUSY:
                 raise tp.Fallo("El disco está en uso. Desmonta antes todas sus particiones.")
             raise
-        escritas, _, _ = r.pasar(d["tamano"], "escribir", escribir=True)
-        try:
-            os.fsync(r.fd)
-        except OSError:
-            pass                                    # lo que no se haya guardado saldrá al leer
+        if j["fase"] == "escribir":
+            escritas, _, _ = r.pasar(d["tamano"], "escribir", escribir=True, antes=j, anotar=anotar)
+            try:
+                os.fsync(r.fd)
+            except OSError:
+                pass                                # lo que no se haya guardado saldrá al leer
+            j.update(fase="comprobar", escritas=escritas)
+            anotar(0, [], 0, 0)
         tp._vaciar(ruta)
-        malas, lentos, distintos = r.pasar(d["tamano"], "comprobar", comprobar=True)
-    despues = leer_salud(ruta)
-    motor.quitar_particiones(ruta)
-    return dict(veredicto(antes, despues, escritas, malas, distintos), malo=sum(b - a for a, b in malas),
-                sin_escribir=sum(b - a for a, b in escritas), lentos=lentos, distintos=distintos,
-                antes=antes, despues=despues)
+        return r.pasar(d["tamano"], "comprobar", comprobar=True, antes=j, anotar=anotar)
 
 
-def veredicto(antes, despues, escritas, malas, distintos):
+def veredicto(antes, despues, escritas, malas, distintos, cortes=0):
     """¿Se puede volver a usar? «si», «ojo» o «no», y por qué."""
     a, b = antes["datos"], despues["datos"]
     if escritas or malas or distintos:
@@ -399,6 +534,9 @@ def veredicto(antes, despues, escritas, malas, distintos):
     if nuevos > 0:
         return {"vale": "ojo", "por": f"Ha cambiado {nuevos} {'sector' if nuevos == 1 else 'sectores'} por los de reserva. "
                                       "Repite la prueba: si vuelve a cambiar más, no te fíes de él."}
+    if cortes:
+        return {"vale": "ojo", "por": "Todo se ha escrito y leído bien, pero se ha desconectado durante la prueba. Puede ser el "
+                                      "puerto, el cable o el propio disco: si le pasa también en otro puerto, no te fíes de él."}
     if despues["estado"] == "riesgo":
         return {"vale": "ojo", "por": "Todo se ha escrito y leído bien y los daños que ya tenía no han aumentado. "
                                       "Úsalo solo para cosas que tengas también en otro sitio."}

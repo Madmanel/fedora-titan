@@ -964,7 +964,7 @@ class DialogoSalud(QDialog):
 
     def __init__(self, v, d):
         super().__init__(v)
-        self.v, self.d, self.trabajando, self.orden = v, d, False, ""
+        self.v, self.d, self.trabajando, self.orden, self.a_medias = v, d, False, "", None
         self.setWindowTitle("Salud y velocidad")
         self.setMinimumWidth(520)
         lay = QVBoxLayout(self)
@@ -1056,7 +1056,10 @@ class DialogoSalud(QDialog):
         self.b_buscar.setEnabled(si)
         self.b_vel.setEnabled(si)
         self.b_recup.setEnabled(si and not no)
-        self.x_recup.setText(no or self.t_recup)
+        m = self.a_medias
+        self.b_recup.setText("Seguir…" if m else "Recuperar…")
+        self.x_recup.setText(no or (f"Se quedó al {QLocale(QLocale.Spanish).toString(float(m['avance']), 'f', 1)} % del paso "
+                                    f"{m['paso']} de 2. Puedes seguir desde ahí." if m else self.t_recup))
 
     def volver(self):
         self.b_volver.hide()
@@ -1065,6 +1068,7 @@ class DialogoSalud(QDialog):
 
     def salud(self, r):
         self.estado_disco = r
+        self.a_medias = (r or {}).get("a_medias")
         self.botones(r is not None)
         if not r or "error" in r:
             self.poner("fallo", "No se ha podido leer el estado", [r["error"] if r else "No se ha dado permiso."])
@@ -1139,14 +1143,22 @@ class DialogoSalud(QDialog):
         if r and r.get("discos"):
             self.v.leer(r["discos"])
             self.v.refrescar()
-            self.d = self.v.disco(self.d.ruta) or self.d
-        self.botones(r is not None)
+            esta = self.v.disco(self.d.ruta)
+            self.d = esta or self.d
+        else:
+            esta = r
+        if self.orden == "recuperar" and r:
+            self.a_medias = r.get("a_medias")
+        if self.estado_disco:                  # «Volver» lo enseña otra vez
+            self.estado_disco["a_medias"] = self.a_medias
+        self.botones(bool(esta))
         x = (r or {}).get("resultado")
         if not r or "error" in r:
             self.poner("fallo", "No se ha podido terminar", [r["error"] if r else "No se ha dado permiso."])
         elif r.get("parado"):
             self.poner("espera", "Parado antes de terminar",
-                       ["El disco se ha quedado a medio borrar." if self.orden == "recuperar" else "No se ha cambiado nada."])
+                       ["No se ha cambiado nada." if self.orden != "recuperar" else "El disco se ha quedado a medio borrar."
+                        + (" Puedes seguir más tarde, aunque lo desconectes." if self.a_medias else "")])
         elif self.orden == "velocidad":
             self.velocidad(x)
         elif self.orden == "recuperar":
@@ -1198,6 +1210,19 @@ class DialogoSalud(QDialog):
 
     def recuperar(self):
         d = self.d
+        orden = {"orden": "recuperar", "disco": d.ruta, "huella": d.d["huella"]}
+        if self.a_medias:
+            m = QMessageBox(QMessageBox.Question, "Recuperar el disco",
+                            f"¿Seguir recuperando «{d.nombre}» ({tam(d.tamano)}, {d.dev})?", parent=self)
+            m.setInformativeText("Sigue donde se quedó. No desconectes el disco ni apagues el equipo.")
+            seguir = m.addButton("Seguir", QMessageBox.AcceptRole)
+            cero = m.addButton("Empezar de cero", QMessageBox.DestructiveRole)
+            m.addButton("Cancelar", QMessageBox.RejectRole)
+            m.setDefaultButton(seguir)
+            m.exec()
+            if m.clickedButton() in (seguir, cero):
+                self.lanzar(dict(orden, seguir=m.clickedButton() is seguir))
+            return
         m = QMessageBox(self)
         m.setIcon(QMessageBox.Warning)
         m.setWindowTitle("Recuperar el disco")
@@ -1211,7 +1236,7 @@ class DialogoSalud(QDialog):
         m.setDefaultButton(m.addButton("Cancelar", QMessageBox.RejectRole))
         m.exec()
         if m.clickedButton() is si:
-            self.lanzar({"orden": "recuperar", "disco": d.ruta, "huella": d.d["huella"]})
+            self.lanzar(orden)
 
 
 def lienzo(n, dpr):
