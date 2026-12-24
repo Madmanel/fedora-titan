@@ -134,7 +134,7 @@ def leer_discos(pruebas=False):
             ptuuid = ""
         disco = {"ruta": d["path"], "dev": d["name"], "tamano": int(d["size"]), "sector": int(d["log-sec"]),
                  "nombre": " ".join((d.get("model") or d.get("vendor") or "Disco").replace("_", " ").split()),
-                 "tipo": "Memoria USB" if d.get("tran") == "usb" and not d["rota"] else
+                 "tipo": "Memoria USB" if d.get("tran") == "usb" and (not d["rota"] or _sys(d["name"], "removable")) else
                          "Disco USB" if d.get("tran") == "usb" else "Disco duro" if d["rota"] else "SSD",
                  "externo": bool(d.get("hotplug")) or d.get("tran") == "usb", "solo_lectura": bool(d["ro"]),
                  "tabla": tabla or "", "ptuuid": ptuuid, "partes": [],

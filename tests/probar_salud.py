@@ -130,6 +130,16 @@ def main():
     assert ts.conexion("nvme0n1", {}, raiz)["limite"] == 3940e6
     assert ts.conexion("sda", {}, sys_de("sda")) is None
 
+    assert ts.mecanico(7200, 1, 0.012) and ts.mecanico(None, 1, 0.012)
+    assert not ts.mecanico(None, 1, 0.001) and not ts.mecanico(0, 1, 0.012) and not ts.mecanico(None, 0, 0.012)
+
+    # lo que queda al recuperar cuenta también el paso 2: a un cuarto del primero en 100 s, 300 + 400
+    for fase, seg in (("escribir", 700), ("comprobar", 300), ("leer", 300)):
+        dicho = []
+        r = ts.Recorrido("/dev/null", 512, lambda **m: dicho.append(m), lambda: False)
+        r._decir(fase, 25, 100, [], time.monotonic() - 100, True)
+        assert abs(dicho[0]["queda"] - seg) < 2, (fase, dicho)
+
     motor = tp.Motor(pruebas=True)
     nunca = lambda: False  # noqa: E731
     lecturas = []

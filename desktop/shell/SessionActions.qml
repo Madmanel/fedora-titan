@@ -13,7 +13,7 @@ Item {
     property int selected: -1          // opción elegida con el teclado
     property var pending: null         // acción que espera confirmación
     property string uptime: ""
-    readonly property int windows: ToplevelManager.toplevels.values.length
+    readonly property int windows: ToplevelManager.toplevels.values.filter(t => !t.parent).length
     readonly property int base: withMonitor ? 1 : 0   // posición de «Bloquear» en la lista
     readonly property var actions: (withMonitor ? [
         { icon: "titan-monitor", text: "Monitor de procesos", cmd: ["titan-monitor", "--aplicaciones"] }] : []).concat([
