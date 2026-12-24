@@ -296,6 +296,8 @@ def conexion(dev, smart=None, raiz="/sys"):
         v = _lee(r + "/speed") if os.path.exists(r + "/idVendor") else ""
         if v:
             usb = USB.get(int(float(v)))
+            # un aparato USB 3 en un puerto USB 2.0 se presenta como versión 2.10; uno USB 2.0, como 2.00
+            es_usb3 = _lee(r + "/version") >= "2.10"
         ancho, vel = _lee(r + "/current_link_width"), _lee(r + "/current_link_speed").split(" ")[0]
         if dev.startswith("nvme") and ancho.isdigit() and vel in PCIE:
             def pcie(v, n):
@@ -314,7 +316,8 @@ def conexion(dev, smart=None, raiz="/sys"):
         # manda lo más lento: el puerto USB o el disco que hay dentro de la caja
         dentro = ahora or tope
         nombre, mb = dentro if dentro and dentro[1] < usb[1] else usb
-        aviso = "En un puerto USB 3 puede ir más rápido." if usb[1] <= 60 else ""
+        aviso = "" if usb[1] > 60 else "En un puerto USB 3 puede ir más rápido." if es_usb3 else \
+            "El límite es del propio disco o de su caja: en otro puerto no irá más rápido."
         return {"nombre": nombre, "limite": mb * 1e6, "aviso": aviso}
     if ahora:
         aviso = f"El disco admite {tope[0]}: puede ir más rápido en otro puerto o con otro cable." \
