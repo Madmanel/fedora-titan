@@ -120,7 +120,13 @@ subprocess.run([os.environ.get("CC", "gcc"), "-O2", "-Wall", "-Wextra", "-D_FORT
                 "-o", d("usr/libexec/titan-stats"), os.path.join(SRC, "src/titan-stats.c")], check=True)
 # Motores de Escritorio remoto (RDP y VNC): solo están en marcha mientras hay una sesión abierta.
 # Para compilarlos: dnf install gcc freerdp-devel libwinpr-devel libvncserver-devel
-subprocess.run(["bash", os.path.join(SRC, "src/remoto/compilar.sh"), d("usr/libexec")], check=True)
+# Si ya están compilados en otro sitio (un contenedor), $TITAN_MOTORES_HECHOS dice en qué carpeta.
+_hechos = os.environ.get("TITAN_MOTORES_HECHOS")
+if _hechos:
+    for _m in ("titan-remote-vnc", "titan-remote-rdp"):
+        copy_file(os.path.join(_hechos, _m), f"usr/libexec/{_m}", 0o755)
+else:
+    subprocess.run(["bash", os.path.join(SRC, "src/remoto/compilar.sh"), d("usr/libexec")], check=True)
 print("apps copiadas")
 
 # 2. Parches de titan-control
