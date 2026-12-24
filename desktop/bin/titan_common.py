@@ -48,8 +48,34 @@ def accent():
 def theme_icon(name, fallback="qt-appearance"):
     ic = QIcon.fromTheme(name) if name else QIcon()
     if ic.isNull():
+        name = fallback
         ic = QIcon.fromTheme(fallback)
-    return ic
+    return _simbolico_claro(ic, name)
+
+
+# Papirus-Dark trae los «-symbolic» en gris oscuro (cuenta con que los tiña el escritorio) y sobre
+# fondo oscuro casi no se ven. Al teñirlos se pierde el nombre del icono: se apunta aquí para
+# poder volver a pedirlo al cambiar de modo.
+_TENIDOS = {}
+
+
+def _simbolico_claro(ic, name):
+    if ic.isNull() or not (name or "").endswith("-symbolic") or not is_dark():
+        return ic
+    out = QIcon()
+    for lado in (16, 18, 20, 22, 24, 32, 48, 64):
+        pm = ic.pixmap(QSize(lado, lado), 1.0)
+        if pm.isNull():
+            continue
+        p = QPainter(pm)
+        p.setCompositionMode(QPainter.CompositionMode_SourceIn)
+        p.fillRect(pm.rect(), QColor("#dfdfe3"))
+        p.end()
+        out.addPixmap(pm)
+    if out.isNull():
+        return ic
+    _TENIDOS[out.cacheKey()] = name
+    return out
 
 
 def titan_icon_theme(dark=None):
@@ -374,10 +400,10 @@ def refrescar_estilo_dialogos(app=None):
 def _icono_de_nuevo(ic):
     """El mismo icono del tema, resuelto otra vez con el tema de iconos actual (o None)."""
     try:
-        n = ic.name() if ic is not None and not ic.isNull() else ""
+        n = (_TENIDOS.get(ic.cacheKey()) or ic.name()) if ic is not None and not ic.isNull() else ""
     except Exception:
         n = ""
-    return QIcon.fromTheme(n) if n and QIcon.hasThemeIcon(n) else None
+    return _simbolico_claro(QIcon.fromTheme(n), n) if n and QIcon.hasThemeIcon(n) else None
 
 
 def refrescar_iconos():
