@@ -212,8 +212,8 @@ class BluetoothWindow(QWidget):
         self.settings = QSettings("Titan", "Bluetooth")
         self.setWindowTitle("Bluetooth")
         self.setWindowIcon(theme_icon("bluetooth", "network-wireless"))
-        self.setMinimumSize(520, 380)
-        self.resize(580, 420)
+        self.setMinimumSize(520, 460)
+        self.resize(580, 460)
         self._snapshot = None
         self._refreshing = False
         self._busy = False
