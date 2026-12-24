@@ -1,8 +1,7 @@
 #!/usr/bin/python3
 import os, shutil, re, json, sys
 D = "/run/media/manel/SuitKey/Sistema"
-STAGE = "/tmp/opencode/titan-suite-stage"
-ROOT = os.path.join(STAGE, "usr/share/titan/suite/Sistema")
+from rutas import REPO, STAGE, SISTEMA as ROOT
 if os.path.isdir(STAGE):
     shutil.rmtree(STAGE)
 
@@ -43,8 +42,12 @@ pk_src = os.path.join(D, "Apps", "PythonKey", "app")
 copytree(pk_src, os.path.join(ROOT, "Apps", "Python", "app"), extra_ignore=())
 
 # 3) binarios
+# MediaNAS: mejor la compilación del proyecto (entra sin contraseña en casa) que la del disco.
+# Del disco nunca se copia datos/: ahí está la sesión abierta en el NAS.
+_nas = os.path.join(os.path.dirname(REPO), "MediaNAS/escritorio/target/release/medianas-cliente")
+MEDIANAS = _nas if os.path.exists(_nas) else "Apps/MediaNAS/linux/medianas-cliente"
 for src_rel, dst_rel, mode in [
-    ("Apps/MediaNAS/linux/medianas-cliente", "Apps/MediaNAS/medianas-cliente", 0o755),
+    (MEDIANAS, "Apps/MediaNAS/medianas-cliente", 0o755),
     ("Apps/MediaNAS/medianas.png", "Apps/MediaNAS/medianas.png", 0o644),
     ("Apps/PdfParade/PdfParade", "Apps/PdfParade/PdfParade", 0o755),
     ("Apps/PdfParade/pdfparade.png", "Apps/PdfParade/pdfparade.png", 0o644),

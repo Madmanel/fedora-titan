@@ -2,8 +2,9 @@
 
 Scripts que copian las apps de `/run/media/manel/SuitKey/Sistema` (sin SteGo), las adaptan
 al escritorio (tema claro/oscuro desde `~/.config/qt-shell/theme.json`, decoración nativa
-de Wayfire, sin negritas, Adwaita Sans, datos en `~/.local/share/<app>`) y construyen 17 RPM:
-`titan-suite-common` + 16 apps.
+de Wayfire, sin negritas, Adwaita Sans, datos en `~/.local/share/<app>`) y construyen sus RPM:
+`suitekey-comun` + uno por app. Los paquetes se llaman como la app original (`musickey`,
+`gitkey`…): sin la marca del escritorio y sin chocar con paquetes de Fedora. La lista está en `rutas.py`.
 
 - Nombres visibles y lanzadores limpios: `music`, `radio`, `podcast`, `tube`, `agenda`,
   `mail`, `chat`, `git`, `torrent`, `visorstl`, `connorai`, `python`, `medianas`,
@@ -15,15 +16,37 @@ de Wayfire, sin negritas, Adwaita Sans, datos en `~/.local/share/<app>`) y const
 - Los lanzadores quedan en `/usr/libexec/<app>`, las entradas en
   `/usr/share/applications/<app>.desktop` y los datos en `~/.local/share/<app>`.
 
+- `sesion.py` (en `suitekey-comun`): cada app se abre una sola vez y cambia de claro a oscuro, y de
+  acento, sin reiniciarla. `12c_sesion_y_textos.py` la conecta en cada app.
+- `12d_normas_escritorio.py`: sin selectores de tema ni de estilo, e iconos propios (`iconos/`, dibujados por
+  `iconos/generar.py`).
+- `12e_medianas.py`: recompila una copia de MediaNAS que sigue el modo y el acento (`medianas_tema.rs`).
+- `12f_estetica.py` y `estilo_comun.py`: títulos, botones, listas, casillas y barras como en el Centro de control
+  y Archivos, y arreglos propios de cada app.
+- `12g_pestanas.py` y `pestanas_suite.py`: pestañas estilo Chrome con el componente común del escritorio
+  (`titan_common.BarraPestanas`). Por eso los RPM exigen `titan-desktop >= 1.3-27`.
+- `12h_sin_marca.py` (y sus partes en `12e_medianas.py` y `16_connorai.py`): dentro de la ventana no se repite el
+  logo, el nombre, el lema ni la versión de la app.
+- `12i_musica_archivos.py`: Música abre los archivos y carpetas que se le pasan y declara los tipos de audio.
+- `connorai_sobria.py` (lo aplica `16_connorai.py`): la conversación en una columna centrada, sin marco ni colores de más,
+  y una sola caja de escritura con el proveedor y el modelo dentro.
+- PdfParade y Taskora ya vienen compiladas: solo se adapta su lanzador. PdfParade toma el modo al abrirse.
+- `16_connorai.py` hace el RPM de ConnorAi con una copia adaptada; `Proyectos/ConnorAi` no se toca.
+
 ## Reconstruir
 
 ```sh
 ./construir_todo.sh
-sudo dnf reinstall -y --disablerepo='*' $(find /tmp/opencode/titan-suite-rpms -name '*.rpm')
-./15_visor_predeterminado.sh
+sudo dnf install ../../../fedora-titan-build/rpms-locales/*.rpm   # con titan-desktop 1.3-27 o posterior
 ```
 
 Dependencias: `python3-pyside6`, `python3-cryptography`, `python3-keyring`, `python3-mutagen`,
 `python3-feedparser`, `python3-beautifulsoup4`, `python3-podcastparser`, `mpv-libs`,
 `python3-jedi`, `python3-autopep8`, `python3-pyflakes`, `rb_libtorrent-python3`, `yt-dlp`.
-Los RPM quedan en `/tmp/opencode/titan-suite-rpms/x86_64/`.
+
+Por defecto se construyen las apps elegidas para la ISO; otras: `SUITE_APPS="tube mail" ./construir_todo.sh`
+(o `todas`). Los RPM quedan en `fedora-titan-build/rpms-locales/`, de donde los coge la ISO.
+`15_visor_predeterminado.sh` solo hace falta si se instala `fotoskey`.
+
+**MediaNAS (`medianas`)**: el programa lleva dentro las direcciones del NAS de casa, así que su RPM no se
+publica. La sesión nunca va en el paquete: se lee de `~/.config/medianas-cliente`.

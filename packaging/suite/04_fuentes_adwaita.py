@@ -1,6 +1,6 @@
 #!/usr/bin/python3
 import os, re, glob
-S = "/tmp/opencode/titan-suite-stage/usr/share/titan/suite/Sistema"
+from rutas import SISTEMA as S
 files = glob.glob(os.path.join(S, "Apps", "**", "*.py"), recursive=True) + glob.glob(os.path.join(S, "Python", "**", "*.py"), recursive=True)
 for f in files:
     try:

@@ -1,6 +1,6 @@
 #!/usr/bin/python3
 import os, re, glob
-ROOT = "/tmp/opencode/titan-suite-stage/usr/share/titan/suite/Sistema"
+from rutas import SISTEMA as ROOT
 APPS = os.path.join(ROOT, "Apps")
 p = os.path.join(ROOT, "Python/comun/tema_suite.py")
 s = open(p, encoding="utf-8").read()

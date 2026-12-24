@@ -1,6 +1,6 @@
 #!/usr/bin/python3
 import os, re, glob, shutil
-ROOT = "/tmp/opencode/titan-suite-stage/usr/share/titan/suite/Sistema"
+from rutas import SISTEMA as ROOT
 COMUN = os.path.join(ROOT, "Python/comun")
 APPS = os.path.join(ROOT, "Apps")
 

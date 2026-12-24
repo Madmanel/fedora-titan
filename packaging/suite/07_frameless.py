@@ -1,7 +1,7 @@
 #!/usr/bin/python3
 """Quita cualquier FramelessWindowHint que quede en las apps (decoración nativa de Wayfire)."""
 import os, re, glob
-ROOT = "/tmp/opencode/titan-suite-stage/usr/share/titan/suite/Sistema"
+from rutas import SISTEMA as ROOT
 for f in glob.glob(os.path.join(ROOT, "**", "*.py"), recursive=True):
     try: s = open(f, encoding="utf-8").read()
     except Exception: continue

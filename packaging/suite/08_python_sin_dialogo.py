@@ -1,6 +1,6 @@
 #!/usr/bin/python3
 import os
-ROOT = "/tmp/opencode/titan-suite-stage/usr/share/titan/suite/Sistema"
+from rutas import SISTEMA as ROOT
 p = os.path.join(ROOT, "Apps/Python/app/pythonkey/app.py")
 s = open(p, encoding="utf-8").read()
 old = '''    def start(self):

@@ -1,6 +1,6 @@
 #!/usr/bin/python3
 import os, glob
-S = "/tmp/opencode/titan-suite-stage/usr/share/titan/suite/Sistema"
+from rutas import SISTEMA as S
 rep = [
     ('"Según Titan"', '"Según el escritorio"'),
     ("Titan usa el Python del sistema", "Se usa el Python del sistema"),
@@ -39,4 +39,12 @@ for f in glob.glob(os.path.join(S, "Apps", "**", "*.py"), recursive=True) + glob
     s = s.replace('SetCurrentProcessExplicitAppUserModelID("Titan.', 'SetCurrentProcessExplicitAppUserModelID("Apps.')
     if s != o:
         open(f, "w", encoding="utf-8").write(s)
+
+# El nombre visible en español
+p = os.path.join(S, "Apps/Music/app/main.py")
+s = open(p, encoding="utf-8").read()
+for a, b in [('setWindowTitle("Music")', 'setWindowTitle("Música")'), ('preparar_ventana(self, "Music"', 'preparar_ventana(self, "Música"'),
+             ('QLabel("Music"', 'QLabel("Música"'), ('QLabel("Music · ', 'QLabel("Música · '), ("— Music", "— Música")]:
+    s = s.replace(a, b)
+open(p, "w", encoding="utf-8").write(s)
 print("bare2 ok")
