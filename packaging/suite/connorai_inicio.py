@@ -1,4 +1,5 @@
 """Pestaña Inicio de ConnorAi, la primera y siempre a la vista. Al abrir la app se empieza en ella.
+Las conversaciones van justo detrás, delante de las demás secciones.
 
 Copia inicio_ui.py a nucleo/. Lo aplica 16_connorai.py, después de connorai_limites.py."""
 import os
@@ -8,8 +9,9 @@ import shutil
 AQUI = os.path.dirname(os.path.abspath(__file__))
 
 CAMBIOS = [
+    ("        self.barra_tabs = BarraFichas(self.colores())\n", "        self.barra_tabs = BarraInicio(self.colores())\n"),
     ("from proyectos_ui import ConProyectos, ProyectosPanel  # noqa: E402\n",
-     "from proyectos_ui import ConProyectos, ProyectosPanel  # noqa: E402\nfrom inicio_ui import InicioPanel  # noqa: E402\n"),
+     "from proyectos_ui import ConProyectos, ProyectosPanel  # noqa: E402\nfrom inicio_ui import BarraInicio, InicioPanel  # noqa: E402\n"),
     ('''        if not self.providers and not self.prov_error:
             QTimer.singleShot(500, self.open_providers)
         elif self.providers:

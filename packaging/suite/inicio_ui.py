@@ -6,7 +6,9 @@ import threading
 import cuentas
 import proyectos as P
 import termia as T
-from PySide6.QtCore import QPoint, Qt, Signal
+from pestanas_suite import BarraFichas
+from PySide6.QtCore import QPoint, QRectF, QSize, Qt, Signal
+from PySide6.QtGui import QPainter
 from PySide6.QtWidgets import (QDialog, QFrame, QHBoxLayout, QLabel, QMenu, QPushButton, QScrollArea, QVBoxLayout,
                                QWidget)
 from proyectos_ui import Fila
@@ -18,6 +20,55 @@ PESTANAS = (("Proyectos", "Junta conversaciones, archivos e instrucciones de un 
             ("Historial", "Tus conversaciones guardadas. Se guardan solas."),
             ("Proveedores", "Las IA que usas: añadir otra, cambiar de cuenta y ver cuánto te queda."),
             ("+", "Otra conversación, sin cerrar la que tienes."))
+
+
+class BarraInicio(BarraFichas):
+    """Inicio, las conversaciones, «+» y después las demás secciones."""
+
+    def _ultima(self) -> int:
+        """Última conversación (o Inicio, si no hay): el «+» va detrás."""
+        return min(sum(f.tipo == "chat" for f in self.fichas), self.count() - 1)
+
+    def anadir(self, f, cerrable) -> None:
+        if f.tipo != "chat":
+            super().anadir(f, cerrable)
+            return
+        i = 1 + sum(x.tipo == "chat" for x in self.fichas)
+        self.fichas.insert(i, f)
+        self.insertTab(i, f.titulo)
+        self.set_fija(i, not cerrable)
+        self.pintar_ficha(f)
+
+    # El sitio del «+» se reserva a la derecha de la pestaña que lo lleva detrás
+    def _sitio(self) -> int:
+        return self.CURVA + self.BOTON + 4
+
+    def _disponible(self):
+        return super()._disponible() - self.CURVA
+
+    def tabSizeHint(self, i):  # noqa: N802
+        t = super().tabSizeHint(i)
+        return QSize(t.width() + self._sitio(), t.height()) if i == self._ultima() else t
+
+    def sizeHint(self):  # noqa: N802
+        t = super().sizeHint()
+        return QSize(t.width() + self.CURVA, t.height())
+
+    def cuerpo(self, i):
+        r = super().cuerpo(i)
+        return r.adjusted(0, 0, -self._sitio(), 0) if i == self._ultima() else r
+
+    def rect_nueva(self):
+        x = self.cuerpo(self._ultima()).right() + self.CURVA if self.count() else self._margen()
+        return QRectF(x, self._centro() - self.BOTON / 2, self.BOTON, self.BOTON)
+
+    def paintEvent(self, e) -> None:  # noqa: N802
+        super().paintEvent(e)
+        n = self.count() - 1
+        if n > 0 and (self.sin_activa or self.currentIndex() != n):     # detrás de la última no va separador
+            p = QPainter(self)
+            p.fillRect(self.tabRect(n).right() - 1, self.AIRE, 5, self.ALTO - self.AIRE, self.paleta()["tira"])
+            p.end()
 
 
 def _tarjeta(titulo: str) -> tuple[QFrame, QVBoxLayout]:
