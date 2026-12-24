@@ -136,6 +136,20 @@ copy_file(os.path.join(SRC, "bin", "titan-welcome"), "usr/bin/titan-welcome", 0o
 copy_file(os.path.join(SRC, "bin", "titan-welcome-helper"), "usr/libexec/titan-welcome-helper", 0o755)
 copy_file(os.path.join(SRC, "polkit", "org.titan.welcome.policy"),
           "usr/share/polkit-1/actions/org.titan.welcome.policy", 0o644)
+# Lo común a los ayudantes que instalan paquetes
+copy_file(os.path.join(SRC, "bin", "titan_instalador.py"), f"{PY_SITE}/titan_instalador.py", 0o644)
+# Página «Hardware» del Centro de control: drivers y firmware
+for _m in ("titan_hardware.py", "titan_hardware_ui.py"):
+    copy_file(os.path.join(SRC, "bin", _m), f"{PY_SITE}/{_m}", 0o644)
+copy_file(os.path.join(SRC, "bin", "titan-hardware-helper"), "usr/libexec/titan-hardware-helper", 0o755)
+copy_file(os.path.join(SRC, "polkit", "org.titan.hardware.policy"),
+          "usr/share/polkit-1/actions/org.titan.hardware.policy", 0o644)
+# fwupd solo se despierta al buscar en esa página, no cada día por su cuenta
+write("usr/lib/systemd/system-preset/80-titan-hardware.preset", "disable fwupd-refresh.timer\n")
+# fwupd trae passim, un servidor que reparte sus descargas por la red local: aquí solo gastaría RAM
+os.makedirs(d("etc/systemd/system"), exist_ok=True)
+if not os.path.islink(d("etc/systemd/system/passim.service")):
+    os.symlink("/dev/null", d("etc/systemd/system/passim.service"))
 print("apps copiadas")
 
 # 2. Parches de titan-control
@@ -501,6 +515,8 @@ swayidle -w timeout 600 "$LOCK" "$@" before-sleep "$LOCK" lock "$LOCK" >/dev/nul
 # Primeros pasos (códecs y Chrome): solo hasta que se atiende la primera vez
 [ -e "${XDG_STATE_HOME:-$HOME/.local/state}/titan/primeros-pasos" ] ||
     (sleep 3; exec /usr/bin/titan-welcome --inicio >/dev/null 2>&1) &
+# Aviso si algo del equipo no funciona por falta de driver: mira una vez y termina
+(sleep 8; exec /usr/bin/python3 -I -m titan_hardware >/dev/null 2>&1) &
 exit 0
 ''', 0o755)
 
