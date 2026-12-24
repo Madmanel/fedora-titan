@@ -14,7 +14,7 @@ Dentro de un Debian 14, con `TRABAJO` como carpeta de trabajo:
 2. `TITAN_BUILD_DIR=TRABAJO packaging/build_wayfire_plugins.sh`. Es el mismo guion que en Fedora: elige el código
    según la versión de Wayfire instalada.
 3. `desktop/src/remoto/compilar.sh TRABAJO/motores`
-4. `packaging/debian/construir_deb.sh 1.3-43 TRABAJO`
+4. `packaging/debian/construir_deb.sh 1.3-43+deb2 TRABAJO`
 5. `sudo apt install ./libwf-config1_*.deb ./libwf-utils0t64_*.deb ./wayfire_*.deb ./titan-desktop_*.deb`
 
 Todo lo demás sale de Debian 14: Quickshell 0.3.2, PySide6 6.11, FreeRDP 3.34, wlroots 0.20 y Adwaita Sans.
@@ -113,10 +113,19 @@ Secure Boot y en BIOS. Entrada automática, idioma, teclado, usuario y discos co
 `tests/probar_instalador.py`, 6 de 6 en Debian. **Sin probar**: eligiendo la partición con el arranque de
 Debian, y el motor en una ISO de Fedora después de separarlo.
 
+### Las demás aplicaciones
+
+- `movil/construir.sh DESTINO` hace los .deb de kcd y scrcpy, con las mismas versiones que en Fedora. Debian trae scrcpy
+  5.0.1, que no vale: Móvil usa `--vd-name`, y ese paquete descarga la parte del teléfono al instalarse.
+- `apps/rpm_a_deb.sh DESTINO *.rpm` pasa a .deb los RPM de `packaging/suite` (Música, Radio, Podcast, Agenda, Taskora,
+  Torrent, Git, Python, Visor STL, PdfParade) y el de ConnorAi. Su código sale del disco SuiteKey, así que hacen falta los
+  RPM ya construidos. Debian reparte Qt en muchos paquetes: lo que use una app nueva va en la tabla del guion.
+- Writer, Calc e Impress son los de Debian, con `libreoffice-gtk3` para que sigan el tema del escritorio.
+- La ISO los lleva todos: sus .deb van en la misma carpeta que `titan-desktop`.
+
 ### Falta
 
-kcd y scrcpy (Móvil), Adwaita Mono, paquetes de las apps que van aparte, repositorio apt firmado y
-probar en un equipo real.
+Impresión, Adwaita Mono, repositorio apt firmado y probar en un equipo real.
 
 # Prueba sobre Debian 13 (24-12-2026)
 

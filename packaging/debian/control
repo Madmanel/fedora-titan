@@ -19,6 +19,6 @@ Depends: quickshell, wayfire (>= 0.10), qml6-module-qtquick-effects, qml6-module
  gnome-keyring, upower, python3-apt, apt-config-icons, apt-config-icons-large, kimageformat6-plugins,
  qt6-translations-l10n, ca-certificates, hwdata, fwupd, mokutil
 Recommends: fwupd-signed, efibootmgr, sddm, network-manager, firewalld, pipewire-pulse, wireplumber, xwayland, adb,
- mesa-va-drivers, va-driver-all
+ mesa-va-drivers, va-driver-all, kcd, scrcpy (>= 5.2)
 Description: Escritorio Titan (Wayfire + Quickshell)
- Faltan kcd y scrcpy (app Móvil), que Debian no tiene.
+ La app Móvil necesita kcd y scrcpy, de packaging/debian/movil.

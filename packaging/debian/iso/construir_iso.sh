@@ -1,7 +1,8 @@
 #!/bin/bash
 # Construye la ISO de Linux Titan sobre Debian 14: arranca en vivo, desde BIOS o UEFI (con Secure Boot), e instala.
 #   Uso: construir_iso.sh CARPETA_DE_DEBS CARPETA_DE_TRABAJO SALIDA.iso     (como administrador, en un Debian 14)
-#   CARPETA_DE_DEBS: titan-desktop, wayfire, libwf-config1 y libwf-utils0t64 (ver ../LEEME.md).
+#   CARPETA_DE_DEBS: titan-desktop, wayfire, libwf-config1, libwf-utils0t64, kcd, scrcpy (../movil) y las apps (../apps).
+#   Ver ../LEEME.md.
 #   Necesita: mmdebstrap squashfs-tools xorriso mtools dosfstools apt-utils grub-common grub-pc-bin librsvg2-bin imagemagick icnsutils
 # La imagen se monta igual que la de Fedora (dracut, LiveOS/squashfs.img), porque de ahí copia el instalador.
 set -euo pipefail
@@ -29,6 +30,10 @@ paquetes=(
     # (son «recomendados» de otros paquetes, y mmdebstrap no los pone)
     wpasupplicant alsa-ucm-conf alsa-topology-conf pipewire-alsa systemd-timesyncd power-profiles-daemon usb-modeswitch
     fonts-noto-color-emoji unzip
+    # las aplicaciones aprobadas que no van dentro de titan-desktop. Chrome lo pone «Primeros pasos»
+    libreoffice-writer libreoffice-calc libreoffice-impress libreoffice-gtk3 libreoffice-l10n-es
+    hunspell-es hyphen-es mythes-es fonts-liberation fonts-crosextra-carlito fonts-crosextra-caladea
+    musickey radiokey podcastkey agendakey taskora torrentkey gitkey pythonkey visorstl pdfparade connorai kcd scrcpy
     # firmware de Wi-Fi, Bluetooth, sonido y gráficas, y arreglos de los procesadores: sin él, en un equipo real no habría red
     firmware-iwlwifi firmware-atheros firmware-ath9k-htc firmware-brcm80211 firmware-realtek firmware-mediatek firmware-libertas
     firmware-amd-graphics firmware-intel-graphics firmware-nvidia-graphics firmware-sof-signed firmware-intel-sound firmware-cirrus
