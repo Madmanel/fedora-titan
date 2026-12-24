@@ -1,5 +1,5 @@
 """Pestaña Inicio de ConnorAi, la primera y siempre a la vista. Al abrir la app se empieza en ella.
-Las conversaciones van justo detrás, delante de las demás secciones.
+Los chats y los proyectos se abren desde ella, cada uno en su pestaña; las demás secciones van a la derecha.
 
 Copia inicio_ui.py e instalar_ia.py a nucleo/. Lo aplica 16_connorai.py, después de connorai_limites.py."""
 import os
@@ -23,6 +23,7 @@ CAMBIOS = [
         elif DialogoCuenta(self, cmd).exec() == QDialog.DialogCode.Accepted:
             self.decir('''),
     ("        self.barra_tabs = BarraFichas(self.colores())\n", "        self.barra_tabs = BarraInicio(self.colores())\n"),
+    ("        self.barra_tabs.nueva_pestana.connect(self._nueva_conversacion_tab)\n", ""),
     ("from proyectos_ui import ConProyectos, ProyectosPanel  # noqa: E402\n",
      "from proyectos_ui import ConProyectos, ProyectosPanel  # noqa: E402\nimport instalar_ia  # noqa: E402\nfrom inicio_ui import BarraInicio, InicioPanel  # noqa: E402\n"),
     ('''        if not self.providers and not self.prov_error:
@@ -31,10 +32,10 @@ CAMBIOS = [
             QTimer.singleShot(0, self._abrir_primera)
 ''', '''        self._mostrar_inicio()
 '''),
-    ('''        for tipo, texto in (("proyectos", "Proyectos"),''',
-     '''        for tipo, texto in (("inicio", "Inicio"), ("proyectos", "Proyectos"),'''),
-    ('''        self.pestana_proy = fijas["proyectos"]
-''', '''        self.pestana_proy = fijas["proyectos"]
+    ('''        for tipo, texto in (("historial", "Historial"),''',
+     '''        for tipo, texto in (("inicio", "Inicio"), ("historial", "Historial"),'''),
+    ('''        self.pestana_term, self.pestana_aj = fijas["terminal"], fijas["ajustes"]
+''', '''        self.pestana_term, self.pestana_aj = fijas["terminal"], fijas["ajustes"]
         self.pestana_inicio = fijas["inicio"]
 '''),
     ('''        """Sin conversaciones abiertas: página de inicio y ninguna pestaña seleccionada."""

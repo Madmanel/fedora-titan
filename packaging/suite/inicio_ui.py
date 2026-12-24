@@ -1,4 +1,4 @@
-"""Pestaña Inicio de ConnorAi: aquí se abre un chat nuevo, con el título que se quiera.
+"""Pestaña Inicio de ConnorAi: aquí se abre un chat o un proyecto, cada uno en su pestaña.
 
 Sin ninguna IA conectada, explica cómo empezar. Después enseña lo último que se ha hecho."""
 import threading
@@ -8,75 +8,66 @@ import instalar_ia
 import proyectos as P
 import termia as T
 from pestanas_suite import BarraFichas
-from PySide6.QtCore import QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QPainter
-from PySide6.QtWidgets import (QComboBox, QDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton, QScrollArea, QVBoxLayout,
+from PySide6.QtCore import QSize, Qt, Signal
+from PySide6.QtGui import QIcon
+from PySide6.QtWidgets import (QComboBox, QDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton, QScrollArea, QSizePolicy, QVBoxLayout,
                                QWidget)
 from proyectos_ui import Fila
 from titan_common import mezclar
 
-PESTANAS = (("Proyectos", "Junta conversaciones, archivos e instrucciones de un mismo tema."),
+PESTANAS = (("Inicio", "Desde aquí abres chats y proyectos. Cada uno tiene su pestaña, a la izquierda."),
             ("Historial", "Tus conversaciones guardadas. Se guardan solas."),
             ("Proveedores", "Las IA que usas: añadir otra, cambiar de cuenta y ver cuánto te queda."),
-            ("+", "Un chat nuevo, sin pasar por aquí."))
+            ("Ajustes", "La letra, las carpetas que puede usar la IA y las copias de seguridad."))
 
 
 class BarraInicio(BarraFichas):
-    """Inicio, las conversaciones y «+» a la izquierda; las demás secciones, a la derecha.
+    """Inicio y lo que está abierto, a la izquierda; las demás secciones, a la derecha.
 
-    El nombre de las conversaciones va en el color de acento."""
+    El nombre de los chats y los proyectos va en el color de acento, y los proyectos llevan una carpeta."""
 
-    def _ultima(self) -> int:
-        """Última conversación (o Inicio, si no hay): el «+» va detrás."""
-        return min(sum(f.tipo == "chat" for f in self.fichas), self.count() - 1)
+    def __init__(self, colores) -> None:
+        super().__init__(colores, con_nueva=False)
+
+    def _abiertas(self) -> int:
+        return sum(f.tipo != "fija" for f in self.fichas)
 
     def anadir(self, f, cerrable) -> None:
-        if f.tipo != "chat":
+        if f.tipo == "fija":
             super().anadir(f, cerrable)
             return
-        i = 1 + sum(x.tipo == "chat" for x in self.fichas)
+        i = 1 + self._abiertas()
         self.fichas.insert(i, f)
         self.insertTab(i, f.titulo)
         self.set_fija(i, not cerrable)
         self.pintar_ficha(f)
 
-    # El sitio del «+» se reserva a la derecha de la pestaña que lo lleva detrás
-    def _sitio(self) -> int:
-        libre = int(self._disponible() - sum(self._anchos()))
-        return self.CURVA + self.BOTON + 4 + max(0, libre)
+    def pintar_ficha(self, f) -> None:
+        super().pintar_ficha(f)
+        if f.tipo == "proyecto":
+            self.setTabIcon(self.fichas.index(f), QIcon.fromTheme("folder"))
+            self.setTabToolTip(self.fichas.index(f), f"Proyecto «{f.titulo}»")
 
-    def _disponible(self):
-        return super()._disponible() - self.CURVA
+    # El sitio que sobra queda detrás de lo abierto
+    def _ultima(self) -> int:
+        return min(self._abiertas(), self.count() - 1)
+
+    def _sobra(self) -> int:
+        return max(0, int(self._disponible() - sum(self._anchos())))
 
     def tabSizeHint(self, i):  # noqa: N802
         t = super().tabSizeHint(i)
-        return QSize(t.width() + self._sitio(), t.height()) if i == self._ultima() else t
-
-    def sizeHint(self):  # noqa: N802
-        t = super().sizeHint()
-        return QSize(t.width() + self.CURVA, t.height())
+        return QSize(t.width() + self._sobra(), t.height()) if i == self._ultima() else t
 
     def cuerpo(self, i):
         r = super().cuerpo(i)
-        return r.adjusted(0, 0, -self._sitio(), 0) if i == self._ultima() else r
-
-    def rect_nueva(self):
-        x = self.cuerpo(self._ultima()).right() + self.CURVA if self.count() else self._margen()
-        return QRectF(x, self._centro() - self.BOTON / 2, self.BOTON, self.BOTON)
+        return r.adjusted(0, 0, -self._sobra(), 0) if i == self._ultima() else r
 
     def _pintar_contenido(self, p, i, col, activa):
-        if i < len(self.fichas) and self.fichas[i].tipo == "chat":
+        if i < len(self.fichas) and self.fichas[i].tipo != "fija":
             color = mezclar(self._c["accent"], self._c["text"], 0.25)
             col = {**col, "texto": color, "tenue": color}
         super()._pintar_contenido(p, i, col, activa)
-
-    def paintEvent(self, e) -> None:  # noqa: N802
-        super().paintEvent(e)
-        n = self.count() - 1
-        if n > 0 and (self.sin_activa or self.currentIndex() != n):     # detrás de la última no va separador
-            p = QPainter(self)
-            p.fillRect(self.tabRect(n).right() - 1, self.AIRE, 5, self.ALTO - self.AIRE, self.paleta()["tira"])
-            p.end()
 
 
 def _tarjeta(titulo: str) -> tuple[QFrame, QVBoxLayout]:
@@ -113,7 +104,7 @@ class InicioPanel(QWidget):
         h.setContentsMargins(16, 24, 16, 24)
         h.addStretch(1)
         col = QWidget()
-        col.setMaximumWidth(860)
+        col.setMaximumWidth(960)
         h.addWidget(col, 1000)
         h.addStretch(1)
         v = QVBoxLayout(col)
@@ -124,30 +115,22 @@ class InicioPanel(QWidget):
         self.titulo.setWordWrap(True)
         v.addWidget(self.titulo)
 
-        # Con alguna IA conectada: abrir un chat
-        self.caja = QFrame()
-        self.caja.setObjectName("tarjeta")
-        g = QGridLayout(self.caja)
-        g.setContentsMargins(14, 14, 14, 14)
-        g.setHorizontalSpacing(12)
-        g.setVerticalSpacing(10)
-        g.addWidget(QLabel("Título"), 0, 0)
-        self.e_titulo = QLineEdit()
-        self.e_titulo.setMaxLength(80)
-        self.e_titulo.setPlaceholderText("Si lo dejas vacío, será tu primera pregunta")
-        self.e_titulo.returnPressed.connect(self.abrir)
-        g.addWidget(self.e_titulo, 0, 1, 1, 2)
-        g.addWidget(QLabel("IA"), 1, 0)
+        # Con alguna IA conectada: a la izquierda los chats y a la derecha los proyectos
+        self.caja, g = self._formulario("Chat nuevo", "Título")
+        self.e_titulo = self._campo(g, "Si lo dejas vacío, será tu primera pregunta", self.abrir)
+        g.addWidget(QLabel("IA"), 2, 0)
         self.cb_ia = QComboBox()
-        self.cb_ia.setMinimumWidth(220)
+        self.cb_ia.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
         self.cb_ia.activated.connect(lambda _i: self._elegir(self.cb_ia.currentText()))
-        g.addWidget(self.cb_ia, 1, 1, Qt.AlignmentFlag.AlignLeft)
-        b = QPushButton("Abrir chat")
-        b.setObjectName("primario")
-        b.clicked.connect(lambda: self.abrir())
-        g.addWidget(b, 1, 2)
-        g.setColumnStretch(1, 1)
-        v.addWidget(self.caja)
+        g.addWidget(self.cb_ia, 2, 1)
+        self._boton(g, "Abrir chat", self.abrir)
+        self.caja_proy, g = self._formulario("Proyecto nuevo", "Nombre")
+        self.e_proyecto = self._campo(g, "Por ejemplo: Reforma de la casa", self.crear_proyecto)
+        d = QLabel("Chats, archivos e instrucciones de un mismo tema.")
+        d.setObjectName("tarjetadesc")
+        d.setWordWrap(True)
+        g.addWidget(d, 2, 0, 1, 2)
+        self._boton(g, "Crear proyecto", self.crear_proyecto)
 
         # Sin ninguna: cómo empezar
         self.conectar, cv = _tarjeta("Primero, conecta una IA")
@@ -179,13 +162,15 @@ class InicioPanel(QWidget):
         self.msg.hide()
         v.addWidget(self.msg)
 
-        self.listas = QHBoxLayout()
-        self.listas.setSpacing(12)
         self.recientes, self.v_recientes = _tarjeta("Conversaciones recientes")
-        self.proyectos, self.v_proyectos = _tarjeta("Proyectos")
-        for f in (self.recientes, self.proyectos):
-            self.listas.addWidget(f, 1, Qt.AlignmentFlag.AlignTop)
-        v.addLayout(self.listas)
+        self.proyectos, self.v_proyectos = _tarjeta("Tus proyectos")
+        columnas = QGridLayout()
+        columnas.setSpacing(12)
+        for c, (arriba, abajo) in enumerate(((self.caja, self.recientes), (self.caja_proy, self.proyectos))):
+            columnas.addWidget(arriba, 0, c)
+            columnas.addWidget(abajo, 1, c, Qt.AlignmentFlag.AlignTop)
+            columnas.setColumnStretch(c, 1)
+        v.addLayout(columnas)
 
         self.guia, cv = _tarjeta("Qué hay en cada pestaña")
         for nombre, texto in PESTANAS:
@@ -202,6 +187,38 @@ class InicioPanel(QWidget):
         v.addWidget(self.guia)
         v.addStretch(1)
 
+    @staticmethod
+    def _formulario(titulo: str, campo: str) -> tuple[QFrame, QGridLayout]:
+        f = QFrame()
+        f.setObjectName("tarjeta")
+        g = QGridLayout(f)
+        g.setContentsMargins(14, 10, 14, 14)
+        g.setHorizontalSpacing(12)
+        g.setVerticalSpacing(10)
+        t = QLabel(titulo)
+        t.setObjectName("tarjetatitulo")
+        g.addWidget(t, 0, 0, 1, 3)
+        g.addWidget(QLabel(campo), 1, 0)
+        g.setColumnStretch(1, 1)
+        g.setRowStretch(3, 1)
+        return f, g
+
+    @staticmethod
+    def _campo(g: QGridLayout, ayuda: str, al_entrar) -> QLineEdit:
+        e = QLineEdit()
+        e.setMaxLength(80)
+        e.setPlaceholderText(ayuda)
+        e.returnPressed.connect(al_entrar)
+        g.addWidget(e, 1, 1, 1, 2)
+        return e
+
+    @staticmethod
+    def _boton(g: QGridLayout, texto: str, al_clic) -> None:
+        b = QPushButton(texto)
+        b.setObjectName("primario")
+        b.clicked.connect(lambda: al_clic())
+        g.addWidget(b, 2, 2)
+
     # ---------- contenido
     def recargar(self) -> None:
         provs = [p["nombre"] for p in self.app.providers]
@@ -209,11 +226,12 @@ class InicioPanel(QWidget):
         if self.prov not in provs:
             pref = self.app.settings.get("proveedor")
             self.prov = pref if pref in provs else provs[0] if provs else ""
-        self.titulo.setText("¿Abrimos un chat nuevo?" if hay else "Te damos la bienvenida a ConnorAi")
+        self.titulo.setText("¿Qué quieres abrir?" if hay else "Te damos la bienvenida a ConnorAi")
         self.cb_ia.clear()
         self.cb_ia.addItems(provs)
         self.cb_ia.setCurrentText(self.prov)
         self.caja.setVisible(hay)
+        self.caja_proy.setVisible(hay)
         self.conectar.setVisible(not hay)
         if self.app.prov_error:
             self.decir(f"× {self.app.prov_error}")
@@ -222,12 +240,12 @@ class InicioPanel(QWidget):
         self._rellenar(self.recientes, self.v_recientes, [
             (c["titulo"] or "Conversación", c["actualizada"][:10], "⋯", "Más opciones",
              lambda b, cid=c["id"]: self.app._menu_conv(cid, b), lambda cid=c["id"]: self.app.open_conversation(cid))
-            for c in convs[:5]])
+            for c in convs[:8]])
         proys = sorted(P.lista(), key=lambda d: d.get("actualizado", ""), reverse=True)
         self._rellenar(self.proyectos, self.v_proyectos, [
             (d["nombre"], "", "+", "Nueva conversación en este proyecto",
              lambda _b, pid=d["id"]: self.app.nueva_en_proyecto(pid), lambda pid=d["id"]: self.app.abrir_proyecto(pid))
-            for d in proys[:5]])
+            for d in proys])
 
     @staticmethod
     def _rellenar(tarjeta: QFrame, v: QVBoxLayout, filas: list[tuple]) -> None:
@@ -268,6 +286,16 @@ class InicioPanel(QWidget):
             p = self.app.pestana_chat_actual
             p.titulo_personalizado = True
             p.set_titulo(titulo)
+
+    def crear_proyecto(self) -> None:
+        nombre = self.e_proyecto.text()
+        if not nombre.strip():
+            self.e_proyecto.setFocus()
+            return
+        pid = self.app.nuevo_proyecto(nombre)
+        if pid:
+            self.e_proyecto.clear()
+            self.app.abrir_proyecto(pid)
 
     def _elegir(self, nombre: str) -> None:
         self.prov = nombre
