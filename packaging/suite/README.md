@@ -42,6 +42,8 @@ de Wayfire, sin negritas, Adwaita Sans, datos en `~/.local/share/<app>`) y const
   ChatGPT, saldo de DeepSeek y OpenRouter, peticiones de Groq), con consultas oficiales que no gastan.
 - `connorai_inicio.py` e `inicio_ui.py`: pestaña Inicio de ConnorAi. Desde ahí se abre un chat con su título o un proyecto; sin ninguna IA
   conectada, explica cómo empezar.
+- `connorai_archivos.py` y `puente_mcp.py`: Claude y ChatGPT, entrando con la cuenta, usan las herramientas de
+  archivos de ConnorAi, con sus mismos permisos y carpetas.
 - `instalar_ia.py`: descarga con un botón los programas oficiales de Claude y ChatGPT, con su propio instalador.
 - `16_connorai.py` hace el RPM de ConnorAi con una copia adaptada; `Proyectos/ConnorAi` no se toca.
 
