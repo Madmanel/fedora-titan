@@ -129,10 +129,11 @@ def abrir_cortafuegos():
     try:
         if subprocess.run([exe, "--state"], timeout=10, **NULO).returncode:
             return True        # apagado: no hay nada que abrir
-        if subprocess.run([exe, "--query-service=kdeconnect"], timeout=10, **NULO).returncode == 0:
-            return True
-        for extra in (["--permanent"], []):
-            if subprocess.run([exe, *extra, "--add-service=kdeconnect"], timeout=120, **NULO).returncode:
+        # mdns: para encontrar el móvil al vincular su pantalla por la Wi-Fi
+        faltan = [s for s in ("kdeconnect", "mdns")
+                  if subprocess.run([exe, "--query-service=" + s], timeout=10, **NULO).returncode]
+        for extra in (["--permanent"], []) if faltan else ():
+            if subprocess.run([exe, *extra, *("--add-service=" + s for s in faltan)], timeout=120, **NULO).returncode:
                 return False
     except (OSError, subprocess.SubprocessError):
         return False
@@ -488,30 +489,78 @@ def estado_adb():
     return elegir_adb(adb("devices"))
 
 
+def _servicios_red(tipo):
+    """Direcciones «IP:puerto» que anuncian los móviles por la red: «pairing» o «connect»."""
+    try:
+        salida = adb("mdns", "services")
+    except ErrorMovil:
+        return []
+    r = []
+    for ln in salida.splitlines():
+        m = re.search(r"(\S+:\d+)\s*$", ln)
+        if f"_adb-tls-{tipo}." in ln and m:
+            r.append(m.group(1))
+    return r
+
+
+def esperar_adb(segundos=6):
+    """Un móvil vinculado por la Wi-Fi tarda unos segundos en aparecer al arrancar adb."""
+    fin, probadas = time.monotonic() + segundos, set()
+    while True:
+        estado, serie = estado_adb()
+        if estado != "nada" or time.monotonic() > fin:
+            return estado, serie
+        for d in _servicios_red("connect"):
+            if d not in probadas:
+                probadas.add(d)
+                try:
+                    adb("connect", d, plazo=8)
+                except ErrorMovil:
+                    pass
+        time.sleep(0.7)
+
+
 def serie_lista(cable=False):
-    estado, serie = estado_adb()
+    estado, serie = estado_adb() if cable else esperar_adb()
     if estado == "permiso":
         raise ErrorMovil("Acepta en el móvil el aviso «¿Permitir depuración USB?».")
+    if cable and (estado != "listo" or por_red(serie)):
+        raise ErrorMovil("Para esto hace falta conectar el móvil con el cable y activar la depuración USB.")
     if estado != "listo":
-        raise ErrorMovil("Conecta el móvil con el cable y activa la depuración USB.")
-    if cable and por_red(serie):
-        raise ErrorMovil("Para esto hace falta conectar el móvil con el cable.")
+        raise ErrorMovil("No se encuentra el móvil. Comprueba que tiene activada la «Depuración inalámbrica» y que "
+                         "está en la misma red Wi-Fi.")
     return serie
 
 
-def sin_cable():
-    """Deja la pantalla disponible por la Wi-Fi hasta que se reinicie el móvil."""
-    serie = serie_lista(cable=True)
-    m = re.search(r"\bsrc (\d+\.\d+\.\d+\.\d+)", adb("shell", "ip", "route", serie=serie))
-    if not m:
-        raise ErrorMovil("El móvil no está conectado a la Wi-Fi.")
-    adb("tcpip", "5555", serie=serie)
-    destino = m.group(1) + ":5555"
-    for _ in range(6):              # adbd se reinicia en el móvil
-        time.sleep(1)
-        if "connected to" in adb("connect", destino):
-            return destino
-    raise ErrorMovil("El móvil no ha aceptado la conexión por Wi-Fi.")
+class FaltaDireccion(ErrorMovil):
+    """La red no deja encontrar el móvil solo: hay que escribir la dirección que enseña."""
+
+
+def vincular(codigo, direccion=""):
+    """Vincula el móvil por la Wi-Fi (Android 11 o posterior) con el código de seis cifras que enseña."""
+    codigo, direccion = re.sub(r"\D", "", codigo), direccion.strip()
+    if len(codigo) != 6:
+        raise ErrorMovil("El código tiene seis cifras.")
+    if direccion and not re.fullmatch(r"\d{1,3}(\.\d{1,3}){3}:\d{1,5}", direccion):
+        raise ErrorMovil("La dirección es como 192.168.1.20:37123, tal como sale en el móvil.")
+    destinos = [direccion] if direccion else []
+    fin = time.monotonic() + 8
+    while not destinos and time.monotonic() < fin:
+        destinos = _servicios_red("pairing")
+        if not destinos:
+            time.sleep(0.7)
+    if not destinos:
+        raise FaltaDireccion("No se encuentra el móvil en la red. Escribe también la dirección que sale junto al código.")
+    for d in destinos:
+        try:
+            if "successfully paired" in adb("pair", d, codigo, plazo=25).lower():
+                break
+        except ErrorMovil:
+            continue
+    else:
+        raise ErrorMovil("El móvil no ha aceptado el código. Pide uno nuevo en su pantalla y escríbelo.")
+    if esperar_adb(12)[0] != "listo":
+        raise ErrorMovil("Vinculado, pero el móvil no se conecta. Apaga y enciende la «Depuración inalámbrica».")
 
 
 def permitir_codigos():
