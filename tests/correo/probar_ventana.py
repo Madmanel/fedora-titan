@@ -39,6 +39,7 @@ P = v.panel
 if os.path.exists(ENV): os.unlink(ENV)
 boton("Responder").click(); assert not P.isHidden() and "> " in P.texto.toPlainText()
 P.para.setText("esto no vale"); P.b_enviar.click(); assert "direcciones" in P.estado.text() and not P.isHidden()
+P.para.setText("a@b.example"); P.cco.setText("mal"); P.enviar(); assert not P.isHidden(); P.cco.clear(); P.para.setText("a@b.example, "); assert P.valido()
 P.para.setText("José Pérez <jose@correo.example>"); P.b_enviar.click(); assert P.isHidden() and v.espera
 v.deshacer(); quieto(); assert not P.isHidden() and "jose@" in P.para.text() and not os.path.exists(ENV); print("deshacer bien")
 assert P.con_formato() is None, "un texto normal no debe volverse HTML al deshacer"

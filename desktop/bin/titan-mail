@@ -4,6 +4,7 @@ import datetime
 import html
 import os
 import re
+import shutil
 import sys
 import tempfile
 import zlib
@@ -11,16 +12,16 @@ from concurrent.futures import ThreadPoolExecutor
 from email.utils import getaddresses
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from PySide6.QtCore import (QAbstractListModel, QEvent, QPoint, QStringListModel, QModelIndex, QObject, QPointF, QRect, QSize, Qt,
+from PySide6.QtCore import (QAbstractListModel, QBuffer, QEvent, QPoint, QStringListModel, QModelIndex, QObject, QPointF, QRect, QSize, Qt,
                             QTimer, QUrl, Signal)
 from PySide6.QtGui import (QColor, QDesktopServices, QFont, QFontMetrics, QIcon, QKeySequence, QPainter, QPen, QPixmap,
                            QShortcut, QTextCharFormat, QTextDocument, QTextListFormat)
-from PySide6.QtWidgets import (QApplication, QButtonGroup, QComboBox, QCompleter, QDialog, QFileDialog, QFrame, QHBoxLayout, QInputDialog, QLabel,
+from PySide6.QtWidgets import (QApplication, QSizePolicy, QButtonGroup, QComboBox, QCompleter, QDialog, QFileDialog, QFrame, QHBoxLayout, QInputDialog, QLabel,
                                QLineEdit, QListView, QMainWindow, QMenu, QMessageBox, QPushButton, QScrollArea,
                                QStackedWidget, QStyle, QStyledItemDelegate, QTextBrowser, QTextEdit, QToolButton, QVBoxLayout,
                                QWidget)
 
-from titan_mail_motor import (CARPETAS, POR_PAGINA, ErrorCorreo, cabe_etiqueta, cuentas, enviar_programados,
+from titan_mail_motor import (CARPETAS, POR_PAGINA, TOPE_ADJUNTOS, ErrorCorreo, cabe_etiqueta, cuentas, enviar_programados,
                               guardar_ajustes, leer_ajustes, nombre_etiqueta, programados, programar, tomar_programado)
 from titan_common import (_colores_dialogos, estilo, init_app, instancia_unica, is_dark, seguir_modo, theme_icon,
                           vivo)
@@ -39,12 +40,17 @@ ICONOS = {
     "spam": "mail-mark-junk", "papelera": "edit-delete", "sin_leer": "mail-mark-unread", "leido": "mail-mark-read",
     "volver": "go-previous", "adjunto": "mail-attachment", "responder": "mail-reply-sender",
     "a_todos": "mail-reply-all", "reenviar": "mail-forward", "carpeta": "folder", "mover": "folder-move",
-    "programados": "clock", "mas": "overflow-menu", "firma": "document-properties", "todas": "edit-select-all",
+    "programados": "clock", "mas": "overflow-menu", "firma": "configure", "persona": "user-identity", "plantilla": "insert-text", "regla": "view-filter",
+    "teclado": "input-keyboard", "bloquear": "im-ban-user", "ampliar": "view-fullscreen", "todas": "edit-select-all",
     "marca": "dialog-ok", "negrita": "format-text-bold", "cursiva": "format-text-italic",
     "subrayado": "format-text-underline", "vinetas": "format-list-unordered", "enlace": "insert-link",
     "cerrar": "window-close", "abajo": "go-down", "etiqueta": "tag", "nueva": "list-add",
 }
 _CACHE = {}
+# Lo que se abre directamente desde un mensaje; lo demás (programas, páginas web…) solo se puede guardar
+ABRIBLES = set("pdf png jpg jpeg gif webp heic bmp txt csv md doc docx odt rtf xls xlsx ods ppt pptx odp mp3 ogg opus "
+               "flac wav m4a mp4 mkv webm mov ics vcf zip 7z rar tar gz".split())
+ABIERTOS = os.path.expanduser("~/.cache/titan-mail/abiertos")
 
 
 def col():
@@ -203,7 +209,8 @@ class Modelo(QAbstractListModel):
 
 
 class Fila(QStyledItemDelegate):
-    ALTO, CABEZA = 48, 34
+    CABEZA = 34
+    ALTO = property(lambda s: 38 if s.v.general("compacta") else 48)
 
     def __init__(self, v):
         super().__init__(v)
@@ -258,7 +265,7 @@ class Fila(QStyledItemDelegate):
         if not c.leida:   # sin leer: marca del color de acento en el borde
             p.setPen(Qt.NoPen)
             p.setBrush(QColor(k["accent"]))
-            p.drawRoundedRect(QRect(r.left() + 3, r.top() + 14, 4, r.height() - 28), 2, 2)
+            p.drawRoundedRect(QRect(r.left() + 3, r.top() + 10, 4, r.height() - 20), 2, 2)
 
         # Inicial de la persona; con el ratón encima se convierte en casilla
         if marcada or (encima and z["casilla"].contains(raton)) or v.modelo.marcadas:
@@ -318,7 +325,7 @@ class Fila(QStyledItemDelegate):
         ancho = min(QFontMetrics(f).horizontalAdvance(c.ultimo.asunto) + 2, fin - x)
         if ancho > 20:
             texto(c.ultimo.asunto, x, ancho, f, k["text"])
-            if fin - x - ancho > 60 and c.ultimo.resumen:
+            if fin - x - ancho > 60 and c.ultimo.resumen and v.general("vista_previa"):
                 texto(c.ultimo.resumen, x + ancho + 12, fin - x - ancho - 12, normal, k["dim"])
         p.restore()
 
@@ -388,6 +395,21 @@ class Visor(QTextBrowser):
         e.ignore()
 
 
+class Texto(QTextEdit):
+    """El cuerpo del mensaje. Los archivos que se sueltan y las imágenes que se pegan se adjuntan."""
+
+    def __init__(self, panel):
+        super().__init__(tabChangesFocus=True, acceptRichText=False)
+        self.panel = panel
+
+    def canInsertFromMimeData(self, datos):
+        return datos.hasUrls() or datos.hasImage() or super().canInsertFromMimeData(datos)
+
+    def insertFromMimeData(self, datos):
+        if not self.panel.adjuntar_datos(datos):
+            super().insertFromMimeData(datos)
+
+
 class Redactar(QFrame):
     """Ventanita de redacción, abajo a la derecha. Al cerrarla, lo escrito va a Borradores."""
 
@@ -403,17 +425,30 @@ class Redactar(QFrame):
         h.setContentsMargins(16, 6, 6, 6)
         self.titulo = QLabel("Mensaje nuevo")
         h.addWidget(self.titulo, 1)
+        self.grande = False
+        h.addWidget(v.boton("ampliar", "Ampliar o reducir", self.ampliar, 16))
         h.addWidget(v.boton("cerrar", "Guardar en borradores y cerrar", self.cerrar, 16))
         lay.addWidget(cab)
         self.desde = QComboBox()
+        self.setAcceptDrops(True)
         self.para, self.cc = QLineEdit(placeholderText="Para"), QLineEdit(placeholderText="Cc")
+        self.cco = QLineEdit(placeholderText="Cco: reciben copia sin que los demás lo sepan")
+        self.b_copias = QPushButton("Cc y Cco", objectName="copias", focusPolicy=Qt.NoFocus)
+        self.b_copias.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Expanding)
+        self.b_copias.clicked.connect(lambda: self.ver_copias(self.cc.isHidden()))
+        fila_para = QHBoxLayout()
+        fila_para.setSpacing(0)
+        fila_para.addWidget(self.para, 1)
+        fila_para.addWidget(self.b_copias)
         self.asunto = QLineEdit(placeholderText="Asunto")
-        for w in (self.desde, self.para, self.cc, self.asunto):
+        lay.addWidget(self.desde)
+        lay.addLayout(fila_para)
+        for w in (self.cc, self.cco, self.asunto):
             lay.addWidget(w)
         self.sugerencias = QStringListModel(self)
-        for w in (self.para, self.cc):
+        for w in (self.para, self.cc, self.cco):
             Direcciones(w, self.sugerencias)
-        self.texto = QTextEdit(tabChangesFocus=True, acceptRichText=False)
+        self.texto = Texto(self)
         self.texto.setFrameShape(QFrame.NoFrame)
         lay.addWidget(self.texto, 1)
         self.l_adj = QVBoxLayout()
@@ -430,7 +465,12 @@ class Redactar(QFrame):
         pie.addSpacing(4)
         self.b_tarde = v.boton("programados", "Enviar más tarde", self.mas_tarde)
         pie.addWidget(self.b_tarde)
-        pie.addWidget(v.boton("adjunto", "Adjuntar archivos", self.adjuntar))
+        self.b_adjuntar = QPushButton(" Adjuntar", objectName="normal", toolTip="Adjuntar archivos. También puedes "
+                                      "arrastrarlos aquí o pegar una imagen")
+        self.b_adjuntar.setIcon(icono("adjunto"))
+        self.b_adjuntar.clicked.connect(self.adjuntar)
+        pie.addWidget(self.b_adjuntar)
+        pie.addSpacing(4)
         for que, texto, tecla, fn in (
                 ("negrita", "Negrita", "Ctrl+B", lambda: self.letra("fontWeight", QFont.Bold, QFont.Normal)),
                 ("cursiva", "Cursiva", "Ctrl+I", lambda: self.letra("fontItalic", True, False)),
@@ -444,6 +484,11 @@ class Redactar(QFrame):
                 atajo.setContext(Qt.WidgetShortcut)
                 atajo.activated.connect(fn)
             pie.addWidget(b)
+        self.b_plantillas = v.boton("plantilla", "Plantillas", self.menu_plantillas)
+        pie.addWidget(self.b_plantillas)
+        enviar = QShortcut(QKeySequence("Ctrl+Return"), self)
+        enviar.setContext(Qt.WidgetWithChildrenShortcut)
+        enviar.activated.connect(self.enviar)
         pie.addStretch(1)
         pie.addWidget(v.boton("papelera", "Descartar", self.descartar))
         self.estado.setContentsMargins(16, 4, 16, 0)
@@ -451,6 +496,36 @@ class Redactar(QFrame):
         lay.addWidget(self.estado)
         lay.addLayout(pie)
         self.hide()
+
+    def ampliar(self):
+        self.grande = not self.grande
+        self.colocar()
+
+    def ver_copias(self, si):
+        self.cc.setVisible(si or bool(self.cc.text()))
+        self.cco.setVisible(si or bool(self.cco.text()))
+
+    # --- plantillas ---
+    def menu_plantillas(self):
+        menu = QMenu(self)
+        for p in leer_ajustes()["plantillas"]:
+            menu.addAction(p["nombre"].replace("&", "&&"), lambda t=p["texto"]: (
+                self.texto.insertPlainText(t), self.texto.setFocus()))
+        menu.addSeparator()
+        menu.addAction("Guardar este texto como plantilla…", self.guardar_plantilla).setEnabled(
+            bool(self.texto.toPlainText().strip()))
+        menu.addAction("Cambiar las plantillas…", lambda: self.v.ajustes("plantillas"))
+        menu.exec(self.b_plantillas.mapToGlobal(QPoint(0, -menu.sizeHint().height())))
+
+    def guardar_plantilla(self):
+        from titan_mail_ajustes import EditarPlantilla
+        d = EditarPlantilla(self.v, self.asunto.text(), self.texto.textCursor().selection().toPlainText()
+                            or self.texto.toPlainText().strip())
+        if d.exec() == QDialog.Accepted:
+            a = leer_ajustes()
+            a["plantillas"].append({"nombre": d.nombre.text().strip(), "texto": d.texto.toPlainText().strip()})
+            guardar_ajustes(a)
+            self.v.aviso("Plantilla guardada")
 
     # --- formato ---
     def letra(self, propiedad, si, no):
@@ -513,12 +588,13 @@ class Redactar(QFrame):
         self.estado.setVisible(bool(t))
 
     def abrir(self, cuenta=None, para="", asunto="", texto="", responde=None, cc="", adjuntos=(), borrador=None,
-              titulo=None, formato=None):
+              titulo=None, formato=None, cco=""):
         if self.isVisible():
             self.cerrar()
         self.desde.clear()
         for c in self.v.cuentas:
             self.desde.addItem(c.correo, c)
+        cuenta = cuenta or next((c for c in self.v.cuentas if c.correo == self.v.general("defecto")), None)
         if cuenta in self.v.cuentas:
             self.desde.setCurrentIndex(self.v.cuentas.index(cuenta))
         self.desde.setVisible(len(self.v.cuentas) > 1)
@@ -527,6 +603,8 @@ class Redactar(QFrame):
         self.titulo.setText(titulo or ("Responder" if responde else "Mensaje nuevo"))
         self.para.setText(para)
         self.cc.setText(cc)
+        self.cco.setText(cco)
+        self.ver_copias(False)
         self.asunto.setText(asunto)
         self.texto.setCurrentCharFormat(QTextCharFormat())
         if formato:
@@ -548,30 +626,60 @@ class Redactar(QFrame):
 
     def colocar(self):
         z = self.parentWidget().rect()
-        w, h = min(580, z.width() - 40), min(540, z.height() - 40)
+        w, h = (z.width() - 48, z.height() - 40) if self.grande else (min(600, z.width() - 40), min(540, z.height() - 40))
         self.setGeometry(z.right() - w - 24, z.bottom() - h - 12, w, h)
 
     def contenido(self):
         return (self.para.text(), self.cc.text(), self.asunto.text(), self.texto.toPlainText(), list(self.adjuntos),
-                self.con_formato())
+                self.con_formato(), self.cco.text())
 
     # --- adjuntos ---
+    def dragEnterEvent(self, e):
+        if e.mimeData().hasUrls():
+            e.acceptProposedAction()
+
+    def dropEvent(self, e):
+        if self.adjuntar_datos(e.mimeData()):
+            e.acceptProposedAction()
+
+    def adjuntar_datos(self, datos):
+        """Archivos arrastrados o copiados, o una imagen del portapapeles. Devuelve si había algo que adjuntar."""
+        rutas = [u.toLocalFile() for u in datos.urls() if u.isLocalFile()] if datos.hasUrls() else []
+        archivos = [r for r in rutas if os.path.isfile(r)]
+        if rutas:
+            self.poner_adjuntos(self.adjuntos + archivos)
+            if len(archivos) < len(rutas):
+                self.decir("Las carpetas no se pueden adjuntar: comprímelas antes.")
+            return True
+        if datos.hasImage() and not datos.hasText():
+            b = QBuffer()
+            b.open(QBuffer.WriteOnly)
+            QPixmap(datos.imageData()).save(b, "PNG")
+            nombre = f"Imagen {datetime.datetime.now():%Y-%m-%d %H.%M.%S}.png"
+            self.poner_adjuntos(self.adjuntos + [(nombre, bytes(b.data()))])
+            return True
+        return False
+
     def adjuntar(self):
         rutas, _ = QFileDialog.getOpenFileNames(self, "Adjuntar archivos", os.path.expanduser("~"))
         self.poner_adjuntos(self.adjuntos + rutas)
 
     def poner_adjuntos(self, lista):
         self.adjuntos = lista
+        total = 0
         while self.l_adj.count():
             w = self.l_adj.takeAt(0).widget()
             w.hide()
             w.deleteLater()
-        for a in lista[:4]:
+        for i, a in enumerate(lista):
             nombre = a[0] if isinstance(a, tuple) else os.path.basename(a)
             try:
                 n = len(a[1]) if isinstance(a, tuple) else os.path.getsize(a)
             except OSError:
                 n = 0
+            total += n
+            if i >= 4:
+                continue
             f = QFrame(objectName="imagenes")
             h = QHBoxLayout(f)
             h.setContentsMargins(12, 0, 2, 0)
@@ -582,12 +690,14 @@ class Redactar(QFrame):
             self.l_adj.addWidget(f)
         if len(lista) > 4:
             self.l_adj.addWidget(QLabel(f"y {len(lista) - 4} más", objectName="tenue"))
+        self.decir(f"Los adjuntos ocupan {tamano(total)} y el máximo es {tamano(TOPE_ADJUNTOS)}: quita alguno."
+                   if total > TOPE_ADJUNTOS else "")
 
     # --- cerrar, descartar y enviar ---
     def componer(self):
         c, resp = self.desde.currentData(), self.responde
-        para, cc, asunto, texto, adj, formato = self.contenido()
-        return c, lambda: c.componer(para, asunto, texto, resp, cc, adj, formato)
+        para, cc, asunto, texto, adj, formato, cco = self.contenido()
+        return c, lambda: c.componer(para, asunto, texto, resp, cc, adj, formato, cco)
 
     def por_guardar(self):
         return not self.isHidden() and self.contenido() != self.inicial and any(self.contenido())
@@ -615,10 +725,11 @@ class Redactar(QFrame):
             self.v.modelo.quitar([c for c in self.v.modelo.filas if b in c.visibles])
 
     def valido(self):
-        todas = getaddresses([self.para.text(), self.cc.text()])
-        todas = [a for n, a in todas if n or a]
+        # campo a campo: si uno no se entiende, getaddresses lo devuelve vacío y así se nota
+        campos = [t for t in (w.text().strip(" ,") for w in (self.para, self.cc, self.cco)) if t]
+        todas = [a for t in campos for _, a in getaddresses([t])]
         if not self.para.text().strip() or not all(re.fullmatch(r"[^@\s]+@[^@\s]+", a) for a in todas):
-            self.decir("Revisa las direcciones de «Para» y «Cc».")
+            self.decir("Revisa las direcciones: alguna no está bien escrita.")
             self.para.setFocus()
             return False
         if not self.adjuntos and re.search(r"(?i)\b(adjunt|te mando el archivo)", "\n".join(
@@ -642,8 +753,8 @@ class Redactar(QFrame):
         self.v.en_espera(c, msg, borrador, estado)
 
     def guardar_estado(self):
-        para, cc, asunto, texto, adj, formato = self.contenido()
-        return dict(cuenta=self.desde.currentData(), para=para, cc=cc, asunto=asunto, responde=self.responde,
+        para, cc, asunto, texto, adj, formato, cco = self.contenido()
+        return dict(cuenta=self.desde.currentData(), para=para, cc=cc, cco=cco, asunto=asunto, responde=self.responde,
                     adjuntos=adj, borrador=self.borrador, titulo=self.titulo.text(),
                     formato=formato or Visor.de_texto(texto, False))
 
@@ -742,55 +853,10 @@ class EditarEtiqueta(QDialog):
         l.addLayout(h)
 
 
-class Opciones(QDialog):
-    """Firma de cada cuenta y reglas. Nada más: el resto funciona solo."""
-
-    def __init__(self, v):
-        super().__init__(v)
-        self.setWindowTitle("Opciones de Correo")
-        self.setObjectName("raiz")
-        self.resize(500, 480)
-        self.a = leer_ajustes()
-        l = QVBoxLayout(self)
-        l.setContentsMargins(22, 20, 22, 18)
-        l.setSpacing(10)
-        self.firmas = {}
-        for c in v.cuentas:
-            l.addWidget(QLabel(f"Firma de {c.correo}"))
-            t = QTextEdit(objectName="firma", acceptRichText=False, tabChangesFocus=True)
-            t.setPlainText(self.a["firmas"].get(c.correo, ""))
-            t.setPlaceholderText("Sin firma")
-            t.setFixedHeight(74)
-            self.firmas[c.correo] = t
-            l.addWidget(t)
-        l.addSpacing(6)
-        l.addWidget(QLabel("Reglas"))
-        if not self.a["reglas"]:
-            l.addWidget(QLabel("No hay ninguna. Se crean desde «Mover a» → «Mover siempre».", objectName="tenue",
-                               wordWrap=True))
-        for g in list(self.a["reglas"]):
-            f = QFrame(objectName="imagenes")
-            h = QHBoxLayout(f)
-            h.setContentsMargins(14, 2, 4, 2)
-            h.addWidget(QLabel(f"{g['de']}  →  {g.get('nombre', g['carpeta'])}"), 1)
-            h.addWidget(v.boton("cerrar", "Quitar la regla", lambda f=f, g=g: (self.a["reglas"].remove(g), f.hide()), 15))
-            l.addWidget(f)
-        l.addStretch(1)
-        h = QHBoxLayout()
-        h.addStretch(1)
-        for t, n, fn in (("Cancelar", "normal", self.reject), ("Guardar", "principal", self.guardar)):
-            b = QPushButton(t, objectName=n)
-            b.clicked.connect(fn)
-            h.addWidget(b)
-        l.addLayout(h)
-
-    def guardar(self):
-        self.a["firmas"].update({c: t.toPlainText().strip() for c, t in self.firmas.items()})
-        guardar_ajustes(self.a)
-        self.accept()
-
-
 class Ventana(QMainWindow):
+    etiquetas_cambiadas = Signal()
+    COLORES, col, icono, trazo = COLORES, staticmethod(col), staticmethod(icono), staticmethod(trazo)
+
     def __init__(self):
         super().__init__()
         self.setWindowTitle("Correo")
@@ -798,7 +864,8 @@ class Ventana(QMainWindow):
         self.tareas, self.modelo = Tareas(), Modelo()
         self.cuentas, self.sel, self.carpeta, self.busca, self.peticion = [], None, "recibidos", "", 0
         self.limite, self.pendiente, self.conocidas = POR_PAGINA, None, {}
-        self.conv, self.colores = None, leer_ajustes()["etiquetas"]
+        self.conv, self.aj = None, leer_ajustes()
+        self.colores = self.aj["etiquetas"]
         self.grupo = QButtonGroup(self)   # solo una carpeta o etiqueta marcada a la vez
         raiz = QWidget(objectName="raiz")
         self.setCentralWidget(raiz)
@@ -867,6 +934,14 @@ class Ventana(QMainWindow):
         desliza.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         desliza.setWidget(dentro)
         lp.addWidget(desliza, 1)
+        pie = QVBoxLayout()
+        pie.setContentsMargins(12, 0, 12, 0)
+        self.b_ajustes = QPushButton("Ajustes", objectName="carpeta", toolTip="Ajustes (Ctrl+,)")
+        self.b_ajustes.setIcon(icono("firma"))
+        self.b_ajustes.setIconSize(QSize(18, 18))
+        self.b_ajustes.clicked.connect(lambda: self.ajustes())
+        pie.addWidget(self.b_ajustes)
+        lp.addLayout(pie)
         todo.addWidget(panel)
 
         cuerpo = QVBoxLayout()
@@ -886,7 +961,6 @@ class Ventana(QMainWindow):
         h.addWidget(lupa)
         h.addWidget(self.e_buscar, 1)
         cab.addWidget(caja, 1)
-        cab.addWidget(self.boton("firma", "Firma y reglas", self.opciones))
         cuerpo.addLayout(cab)
 
         # Tarjeta principal: lista, conversación o mensaje de estado
@@ -943,18 +1017,21 @@ class Ventana(QMainWindow):
         self.lista.setItemDelegate(Fila(self))
         self.lista.setVerticalScrollMode(QListView.ScrollPerPixel)
         self.lista.setFrameShape(QFrame.NoFrame)
+        self.lista.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.lista.customContextMenuRequested.connect(self.menu_fila)
         self.pila.addWidget(self.lista)
         self.area = QScrollArea(widgetResizable=True, objectName="area")
         self.area.setFrameShape(QFrame.NoFrame)
         self.pila.addWidget(self.area)
         self.l_estado = QLabel(objectName="estado", alignment=Qt.AlignCenter, wordWrap=True)
         self.pila.addWidget(self.l_estado)
+        self.pila.addWidget(self.hacer_bienvenida())
         cuerpo.addWidget(tarjeta, 1)
 
         self.l_aviso = QLabel(raiz, objectName="aviso")
         self.l_aviso.linkActivated.connect(lambda _: self.deshacer())
         self.espera = None   # mensaje que aún se puede deshacer
-        self.t_espera = QTimer(self, singleShot=True, interval=8000)
+        self.t_espera = QTimer(self, singleShot=True)
         self.t_espera.timeout.connect(self.sale)
         self.l_aviso.hide()
         self.t_aviso = QTimer(self, singleShot=True, interval=3500)
@@ -964,18 +1041,22 @@ class Ventana(QMainWindow):
         for tecla, fn in (("Return", lambda: self.con_actual(self.abrir)), ("Escape", self.volver),
                           ("Delete", lambda: self.mover(self.elegidas(), "papelera")),
                           ("Ctrl+N", self.redactar), ("Ctrl+F", self.e_buscar.setFocus), ("F5", self.cargar),
-                          ("Ctrl+L", self.menu_etiquetas)):
+                          ("Ctrl+L", self.menu_etiquetas), ("Ctrl+,", self.ajustes),
+                          ("Ctrl+R", lambda: self.contestar(self.responder)),
+                          ("Ctrl+Shift+R", lambda: self.contestar(lambda m, k: self.responder(m, k, True))),
+                          ("Ctrl+Shift+F", lambda: self.contestar(self.reenviar))):
             # Intro solo abre desde la lista: en el buscador y al redactar es suyo
             atajo = QShortcut(QKeySequence(tecla), self.lista if tecla == "Return" else self)
             atajo.setContext(Qt.WidgetShortcut if tecla == "Return" else Qt.WindowShortcut)
-            atajo.activated.connect(fn)
+            atajo.activated.connect(lambda fn=fn: fn())
         self.abierto = None
         seguir_modo(lambda _: self.pintar(*self.abierto) if self.conv and self.abierto else None)
         self.botones()
         self.estado("Conectando…")
         self.tareas(cuentas, self.con_cuentas)
-        # Correo nuevo: se mira cada 3 minutos mientras la ventana está abierta
-        t = QTimer(self, interval=180000)
+        shutil.rmtree(ABIERTOS, ignore_errors=True)   # adjuntos abiertos la última vez
+        # Correo nuevo mientras la ventana está abierta
+        t = self.t_mirar = QTimer(self, interval=self.general("cada") * 60000)
         t.timeout.connect(lambda: self.cargar(callado=True) if self.puede_refrescar() else self.contar())
         t.start()
         t = QTimer(self, interval=60000)
@@ -1023,6 +1104,21 @@ QLabel {{ color: {k['text']}; background: transparent; }}
 #carpeta, #cuenta {{ text-align: left; color: {k['text']}; background: transparent; border: none; border-radius: 8px; padding: 0 10px; min-height: 34px; }}
 #carpeta:hover, #cuenta:hover, #carpeta:focus, #cuenta:focus {{ background: {k['panel_hover']}; }}
 #carpeta:checked, #cuenta:checked {{ background: {k['sel']}; color: {k['sel_text']}; }}
+#raya {{ background: {k['line']}; }}
+#copias {{ background: transparent; color: {k['dim']}; border: none; border-bottom: 1px solid {k['line']}; padding: 9px 16px; }}
+#copias:hover {{ color: {k['text']}; }}
+#grande {{ font-size: 15pt; font-weight: 600; }}
+#muted {{ color: {k['dim']}; }}
+#alta {{ background: {k['bg']}; }}
+#alta QScrollArea, #alta QScrollArea > QWidget > QWidget {{ background: transparent; }}
+#alta QPushButton {{ background: {k['card']}; color: {k['text']}; border: 1px solid {k['line']}; border-radius: 8px; padding: 6px 14px; }}
+#alta QPushButton:hover {{ background: {k['hover']}; }}
+#alta QPushButton:focus {{ border: 1px solid {k['accent']}; }}
+#alta QPushButton:default {{ background: {k['accent']}; color: {k['on_accent']}; border: 1px solid {k['accent']}; }}
+#alta QLineEdit {{ background: {k['card']}; color: {k['text']}; border: 1px solid {k['line']}; border-radius: 8px; padding: 6px 10px; }}
+#alta QLineEdit:focus {{ border: 1px solid {k['accent']}; }}
+#alta QGroupBox {{ color: {k['text']}; border: 1px solid {k['line']}; border-radius: 12px; margin-top: 10px; padding: 14px 10px 8px 10px; }}
+#alta QGroupBox::title {{ subcontrol-origin: margin; left: 14px; padding: 0 4px; }}
 #busqueda {{ background: {k['card']}; border: 1px solid {k['line']}; border-radius: 9px; min-height: 34px; max-height: 34px; }}
 #busqueda QLineEdit {{ background: transparent; border: none; color: {k['text']}; }}
 QToolButton {{ background: transparent; border: none; border-radius: 8px; padding: 6px; color: {k['text']}; }}
@@ -1055,6 +1151,7 @@ QTextBrowser#claro {{ background: #ffffff; color: #1d1d1f; border-radius: 8px; p
 #redactar {{ background: {k['card']}; border: 1px solid {k['line']}; border-radius: 12px; }}
 #redactar_cab {{ background: {k['panel']}; border-bottom: 1px solid {k['line']}; border-top-left-radius: 11px; border-top-right-radius: 11px; }}
 #redactar QLineEdit, #redactar QComboBox {{ background: transparent; color: {k['text']}; border: none; border-bottom: 1px solid {k['line']}; padding: 9px 16px; }}
+#redactar QComboBox {{ border-radius: 0; }}
 #redactar QLineEdit:focus {{ border-bottom: 1px solid {k['accent']}; }}
 #redactar QTextEdit {{ background: transparent; color: {k['text']}; padding: 8px 12px; }}
 #aviso {{ background: {k['card']}; color: {k['text']}; border: 1px solid {k['line']}; border-radius: 10px; padding: 10px 16px; }}
@@ -1064,7 +1161,10 @@ QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::su
 """
 
     def color_de(self, cuenta):
-        return PUNTOS[self.cuentas.index(cuenta) % len(PUNTOS)]
+        return self.aj["cuentas"].get(cuenta.correo, {}).get("color") or PUNTOS[self.cuentas.index(cuenta) % len(PUNTOS)]
+
+    def general(self, clave):
+        return self.aj["general"][clave]
 
     def color_etiqueta(self, nombre):
         """El elegido; si no hay ninguno, uno fijo según el nombre."""
@@ -1097,8 +1197,13 @@ QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::su
     def en_espera(self, cuenta, msg, borrador, estado):
         self.sale()   # si había otro esperando, sale ya
         self.espera = (cuenta, msg, borrador, estado)
-        self.t_espera.start()
-        self.t_aviso.setInterval(8000)
+        ms = self.general("deshacer") * 1000
+        if not ms:
+            self.aviso("Enviando…")
+            self.sale()
+            return
+        self.t_espera.start(ms)
+        self.t_aviso.setInterval(ms)
         self.l_aviso.setTextFormat(Qt.RichText)
         self.mostrar_aviso(f"Enviando…&nbsp;&nbsp;&nbsp;<a href='#' style='color:{col()['accent']};"
                            "text-decoration:none'>Deshacer</a>")
@@ -1165,7 +1270,7 @@ QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::su
             self.aviso("Ese mensaje ya ha salido")
             return
         k, c = Contenido(e), next((c for c in self.cuentas if c.correo == correo), None)
-        self.panel.abrir(cuenta=c, para=str(e["To"] or ""), cc=str(e["Cc"] or ""), asunto=str(e["Subject"] or ""),
+        self.panel.abrir(cuenta=c, para=str(e["To"] or ""), cc=str(e["Cc"] or ""), cco=str(e["Bcc"] or ""), asunto=str(e["Subject"] or ""),
                          adjuntos=k.adjuntos, titulo="Mensaje programado",
                          formato=k.html or Visor.de_texto(k.texto, False))
         self.panel.inicial = None
@@ -1173,9 +1278,61 @@ QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::su
         self.ver_programados()
 
     # --- carpetas propias, reglas y opciones ---
-    def opciones(self):
-        if self.cuentas:
-            Opciones(self).exec()
+    def ajustes(self, pagina="general"):
+        from titan_mail_ajustes import Ajustes   # solo si se usan: ahorra memoria
+        Ajustes(self, pagina).exec()
+
+    def poner_ajuste(self, seccion, clave, valor):
+        a = leer_ajustes()
+        a[seccion][clave] = valor
+        guardar_ajustes(a)
+        self.recargar_ajustes()
+        if (seccion, clave) == ("general", "conversaciones"):
+            self.cargar(callado=self.conv is None)
+        if seccion == "cuentas" and "color" in valor:
+            self.poner_cuentas()
+
+    def recargar_ajustes(self):
+        self.aj = leer_ajustes()
+        self.colores = self.aj["etiquetas"]
+        self.t_mirar.setInterval(self.general("cada") * 60000)
+        self.lista.scheduleDelayedItemsLayout()   # por si cambia el alto de las filas
+        self.lista.viewport().update()
+
+    def hacer_bienvenida(self):
+        """Lo que se ve mientras no hay ninguna cuenta."""
+        w = self.bienvenida = QWidget()
+        l = QVBoxLayout(w)
+        l.setSpacing(12)
+        l.addStretch(2)
+        dibujo = QLabel(alignment=Qt.AlignCenter)
+        vivo(lambda: dibujo.setPixmap(trazo("sin_leer", 56, col()["accent"])))
+        l.addWidget(dibujo)
+        l.addWidget(QLabel("Añade tu cuenta de correo", objectName="grande", alignment=Qt.AlignCenter))
+        l.addWidget(QLabel("Gmail, iCloud, Yahoo o cualquier otra con IMAP.\nSi ya la tienes en el Centro de control, "
+                           "enciende ahí su correo y aparecerá sola.", objectName="tenue", alignment=Qt.AlignCenter))
+        h = QHBoxLayout()
+        h.addStretch(1)
+        b = QPushButton("Añadir cuenta…", objectName="principal")
+        b.clicked.connect(self.anadir_cuenta)
+        h.addWidget(b)
+        b = QPushButton("Ver las cuentas", objectName="normal")
+        b.clicked.connect(lambda: self.ajustes("cuentas"))
+        h.addWidget(b)
+        h.addStretch(1)
+        l.addLayout(h)
+        l.addStretch(3)
+        return w
+
+    def anadir_cuenta(self):
+        from titan_mail_ajustes import anadir_cuenta
+        anadir_cuenta(self)
+
+    def mirar_cuentas(self):
+        def mira():
+            self.tareas(cuentas, lambda r, err: self.aviso(err) if err else self.con_cuentas(r, err))
+        mira()
+        QTimer.singleShot(900, mira)   # el servicio de cuentas tarda un momento en ofrecer el correo de una nueva
 
     def direcciones(self):
         """Personas con las que ya hay correo, para completar al escribir."""
@@ -1213,6 +1370,7 @@ QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::su
                 self.l_propias.addWidget(b)
         self.zona_propias.setVisible(any(k.startswith("=") for k in claves))
         self.zona_etiquetas.show()
+        self.etiquetas_cambiadas.emit()
 
     # --- etiquetas ---
     def etiquetas(self):
@@ -1229,7 +1387,7 @@ QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::su
         for n in quita:
             a["etiquetas"].pop(n, None)
         guardar_ajustes(a)
-        self.colores = a["etiquetas"]
+        self.recargar_ajustes()
 
     def menu_etiquetas(self):
         cs = self.elegidas()
@@ -1321,11 +1479,15 @@ QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::su
                 self.cargar()
                 return
             self.guardar_colores({nuevo: color} if nuevo else {}, [viejo])
-            a = leer_ajustes()   # en Gmail una regla puede llevar a esa etiqueta
+            a = leer_ajustes()   # las reglas que usan esa etiqueta; en Gmail también se puede «mover» a ella
+            a["reglas"] = [g for g in a["reglas"] if nuevo or (g["accion"], g["destino"]) != ("etiquetar", viejo)]
+            for g in a["reglas"]:
+                if (g["accion"], g["destino"]) == ("etiquetar", viejo):
+                    g["destino"] = g["nombre"] = nuevo
             gm = {c.correo for c in cs if c.gmail}
-            for g in [g for g in a["reglas"] if g.get("cuenta") in gm and g.get("nombre") == viejo]:
+            for g in [g for g in a["reglas"] if g.get("cuenta") in gm and g["accion"] == "mover" and g["nombre"] == viejo]:
                 if nuevo:
-                    g["carpeta"] = next(k for c in cs if c.correo == g["cuenta"] for k, n in c.propias if n == nuevo)
+                    g["destino"] = next(k for c in cs if c.correo == g["cuenta"] for k, n in c.propias if n == nuevo)
                     g["nombre"] = nuevo
                 else:
                     a["reglas"].remove(g)
@@ -1393,17 +1555,60 @@ QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::su
                 self.poner_propias(), self.mover(cs, k)))
 
     def crear_regla(self, cs, cta, de, carpeta, nombre):
-        a = leer_ajustes()
-        a["reglas"] = [g for g in a["reglas"] if (g.get("cuenta"), g.get("de")) != (cta.correo, de)]
-        a["reglas"].append({"cuenta": cta.correo, "de": de, "carpeta": carpeta, "nombre": nombre})
-        guardar_ajustes(a)
         self.mover(cs, carpeta)
+        self.guardar_regla({"cuenta": cta.correo, "campo": "de", "valor": de, "accion": "mover", "destino": carpeta,
+                            "nombre": nombre}, f"Regla creada: lo de {de} irá a {nombre}")
+
+    def guardar_regla(self, g, texto="Regla creada"):
+        """La añade (en lugar de otra igual, si la hay) y la aplica ya a lo que hay en Recibidos."""
+        a = leer_ajustes()
+        igual = ("cuenta", "campo", "valor", "accion") if g["accion"] == "mover" else tuple(g)
+        a["reglas"] = [x for x in a["reglas"] if any(x.get(k) != g[k] for k in igual)] + [g]
+        guardar_ajustes(a)
 
         def fin(n, error):
-            self.aviso(error or f"Regla creada: lo de {de} irá a {nombre}")
+            self.aviso(error or texto)
             self.volver()
             self.cargar()
-        self.tareas(cta.aplicar_reglas, fin)
+        self.tareas(next(c for c in self.cuentas if c.correo == g["cuenta"]).aplicar_reglas, fin)
+
+    def bloquear(self, cs):
+        """Todo lo de ese remitente irá a Spam, también lo que llegue."""
+        nombre, correo = cs[0].persona(self.carpeta)
+        if QMessageBox.question(self, "Correo", f"¿Bloquear a {correo}?\nLo que envíe irá directo a Spam. Se puede "
+                                "quitar en Ajustes → Reglas.") == QMessageBox.Yes:
+            self.crear_regla(cs, cs[0].cuenta, correo, "spam", "Spam")
+
+    def menu_fila(self, punto):
+        """Botón derecho en la lista: sobre lo marcado o, si no está marcada, sobre esa conversación."""
+        i = self.lista.indexAt(punto)
+        if not i.isValid():
+            return
+        c, antes = i.data(Qt.UserRole), set(self.modelo.marcadas)
+        if c not in antes:
+            self.modelo.marcadas = {c}
+        self.botones()
+        self.lista.viewport().update()
+        cs, menu = self.elegidas(), QMenu(self)
+        if len(cs) == 1:
+            menu.addAction(icono("leido"), "Abrir", lambda: self.abrir(c))
+        if self.b_arch.isVisible():
+            menu.addAction(icono("archivo"), "Archivar", lambda: self.mover(cs, "archivo"))
+        menu.addAction(icono("papelera"), "Eliminar", lambda: self.mover(cs, "papelera"))
+        menu.addAction(icono("sin_leer"), "Marcar como no leído" if all(c.leida for c in cs) else "Marcar como leído",
+                       self.alternar_leidas)
+        menu.addSeparator()
+        menu.addAction(icono("etiqueta"), "Etiquetas…", self.menu_etiquetas)
+        menu.addAction(icono("mover"), "Mover a…", self.menu_mover)
+        if self.carpeta not in ("enviados", "borradores"):
+            menu.addAction(icono("spam"), self.b_spam.toolTip(), self.spam)
+            if len(cs) == 1 and self.carpeta != "spam":
+                menu.addAction(icono("bloquear"), "Bloquear al remitente…", lambda: self.bloquear(cs))
+        menu.exec(self.lista.viewport().mapToGlobal(punto))
+        if c not in antes and self.modelo.marcadas == {c}:   # se marcó solo para el menú
+            self.modelo.marcadas = antes
+            self.botones()
+            self.lista.viewport().update()
 
     def spam(self):
         self.mover(self.elegidas(), "recibidos" if self.carpeta == "spam" else "spam")
@@ -1424,6 +1629,9 @@ QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::su
         menu.addAction("Responder", lambda: self.responder(m, k))
         menu.addAction("Reenviar", lambda: self.reenviar(m, k))
         menu.addSeparator()
+        if self.conv and m.de_correo != m.cuenta.correo.lower():
+            menu.addAction("Bloquear al remitente…", lambda: self.bloquear([self.conv]))
+            menu.addSeparator()
         menu.addAction("Imprimir…", lambda: self.imprimir(m, k))
         menu.addAction("Guardar como PDF…", lambda: self.imprimir(m, k, pdf=True))
         menu.addAction("Guardar el original (.eml)…", lambda: self.guardar_original(m))
@@ -1464,19 +1672,33 @@ QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::su
             return   # sin cambios en Ajustes
         self.cuentas = nuevas
         self.sel = next((c for c in nuevas if self.sel and c.correo == self.sel.correo), None)
+        self.poner_cuentas()
+        self.b_redactar.setEnabled(bool(nuevas))
+        if not nuevas:
+            self.conv = None
+            self.modelo.poner([])
+            self.l_total.clear()
+            self.b_carpetas["recibidos"].cuantos.clear()
+            self.setWindowTitle("Correo")
+            self.botones()
+            if error:
+                self.estado(error)
+            else:
+                self.pila.setCurrentWidget(self.bienvenida)
+            return
+        self.cargar()
+        if self.pendiente:
+            self.mailto(self.pendiente)
+            self.pendiente = None
+
+    def poner_cuentas(self):
         while self.l_cuentas.count():
             w = self.l_cuentas.takeAt(0).widget()
             w.hide()
             w.deleteLater()
-        self.b_redactar.setEnabled(bool(nuevas))
-        if not nuevas:
-            self.modelo.poner([])
-            self.estado(error or "Todavía no hay ninguna cuenta con el correo encendido.\n"
-                                 "Añádela en Ajustes → Cuentas y aparecerá aquí sola.")
-            return
-        if len(nuevas) > 1:
+        if len(self.cuentas) > 1:
             self.l_cuentas.addWidget(QLabel("Cuentas", objectName="seccion"))
-            for c in [None] + nuevas:
+            for c in [None] + self.cuentas:
                 b = QPushButton("Todas", objectName="cuenta", checkable=True, autoExclusive=True)
                 b.setIcon(self.punto(self.color_de(c) if c else col()["dim"]))
                 if c:
@@ -1485,10 +1707,6 @@ QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::su
                 b.setChecked(c is self.sel)
                 b.clicked.connect(lambda _, c=c: self.elegir_cuenta(c))
                 self.l_cuentas.addWidget(b)
-        self.cargar()
-        if self.pendiente:
-            self.mailto(self.pendiente)
-            self.pendiente = None
 
     def changeEvent(self, e):
         super().changeEvent(e)
@@ -1579,7 +1797,7 @@ QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::su
             return
         self.peticion += 1
         n, cs, carpeta, busca = self.peticion, [self.sel] if self.sel else self.cuentas, self.carpeta, self.busca
-        limite, filtro = self.limite, self.filtro
+        limite, filtro, juntar = self.limite, self.filtro, self.general("conversaciones")
         if not callado:
             self.conv = None
             self.modelo.poner([])
@@ -1597,7 +1815,7 @@ QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::su
                     l, t = c.buscar(busca, limite) if busca else c.listar(carpeta, limite=limite, filtro=filtro)
                     ms += l
                     total += t
-                    if carpeta in ("recibidos", "destacados") and not busca:
+                    if juntar and carpeta in ("recibidos", "destacados") and not busca:
                         extra += c.listar("enviados")[0]
                 except ErrorCorreo as e:
                     fallos.append(str(e))
@@ -1612,7 +1830,7 @@ QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::su
             ms, extra, total, fallos = r
             hilos = {}
             for m in ms:
-                hilos.setdefault((id(m.cuenta), m.hilo), []).append(m)
+                hilos.setdefault((id(m.cuenta), m.hilo if juntar else (m.carpeta, m.uid)), []).append(m)
             otros = {}
             for m in extra:
                 otros.setdefault((id(m.cuenta), m.hilo), []).append(m)
@@ -1666,6 +1884,10 @@ QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::su
         self.b_arch.setVisible((leyendo or marcadas) and (self.carpeta in ("recibidos", "destacados")
                                                              or self.carpeta.startswith("#") or bool(self.busca)))
         self.l_total.setVisible(not leyendo)
+        if not self.cuentas:   # sin cuentas no hay nada que buscar ni que elegir
+            for w in (self.b_todas, self.b_act, self.zona_filtros, self.b_mas, self.zona_propias, self.zona_etiquetas):
+                w.hide()
+        self.e_buscar.setEnabled(bool(self.cuentas))
         if leyendo:
             self.b_mas.hide()
         elif " de " in self.l_total.text():
@@ -1728,6 +1950,7 @@ QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::su
         if not ms:
             self.aviso("Ya está en esa carpeta")
             return
+        leyendo = self.modelo.filas.index(self.conv) if self.conv in self.modelo.filas else None
         sigue = destino == "archivo" and self.carpeta.startswith("#")   # archivado, pero con su etiqueta
         if sigue:
             self.modelo.marcadas = set()
@@ -1742,6 +1965,8 @@ QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::su
         self.al_servidor(lambda: [m.cuenta.mover(m, destino) for m in ms], que)
         if sigue:
             self.cargar(callado=True)
+        elif leyendo is not None and self.modelo.filas and self.general("tras_mover") == "siguiente":
+            self.abrir(self.modelo.filas[min(leyendo, len(self.modelo.filas) - 1)])
 
     def volver(self):
         self.conv = None
@@ -1771,13 +1996,14 @@ QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::su
                 self.botones()
                 self.pila.setCurrentWidget(self.lista)
                 self.redactar(cuenta=m.cuenta, para=", ".join(direccion(n, a) for n, a in m.para),
-                              cc=", ".join(direccion(*x) for x in k.cc), borrador=m,
+                              cc=", ".join(direccion(*x) for x in k.cc),
+                              cco=", ".join(direccion(*x) for x in k.cco), borrador=m,
                               formato=k.html or Visor.de_texto(k.texto, False),
                               asunto="" if m.asunto == "(sin asunto)" else m.asunto, adjuntos=k.adjuntos,
                               titulo="Borrador")
                 return
             self.pintar(c, r)
-            if not c.leida:
+            if not c.leida and self.general("leido_al_abrir"):
                 self.poner_leidas([c], True)
         self.tareas(lambda: [m.cuenta.leer(m) for m in c.mensajes], fin)
 
@@ -1861,9 +2087,13 @@ QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::su
         if k.adjuntos:
             h = QHBoxLayout()
             for nombre, datos in k.adjuntos:
-                b = QPushButton(f"  {nombre}   {tamano(len(datos))}", objectName="adjunto", toolTip="Guardar")
+                b = QPushButton(f"  {nombre}   {tamano(len(datos))}", objectName="adjunto", toolTip="Abrir o guardar")
                 b.setIcon(icono("adjunto"))
-                b.clicked.connect(lambda _, n=nombre, x=datos: self.guardar(n, x))
+                b.clicked.connect(lambda _, b=b, n=nombre, x=datos: self.menu_adjunto(b, n, x))
+                h.addWidget(b)
+            if len(k.adjuntos) > 1:
+                b = QPushButton("Guardar todos", objectName="normal")
+                b.clicked.connect(lambda: self.guardar_todos(k.adjuntos))
                 h.addWidget(b)
             h.addStretch(1)
             lc.addLayout(h)
@@ -1885,6 +2115,48 @@ QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::su
         QDesktopServices.openUrl(QUrl.fromLocalFile(ruta))
         QTimer.singleShot(60000, lambda: os.path.exists(ruta) and os.unlink(ruta))
 
+    def menu_adjunto(self, boton, nombre, datos):
+        if os.path.splitext(nombre)[1].lower().lstrip(".") not in ABRIBLES:
+            self.guardar(nombre, datos)
+            return
+        menu = QMenu(self)
+        menu.addAction("Abrir", lambda: self.abrir_adjunto(nombre, datos))
+        menu.addAction("Guardar…", lambda: self.guardar(nombre, datos))
+        menu.exec(boton.mapToGlobal(QPoint(0, boton.height())))
+
+    def abrir_adjunto(self, nombre, datos):
+        """Se abre una copia de solo lectura: lo que se cambie hay que guardarlo aparte."""
+        try:
+            os.makedirs(ABIERTOS, mode=0o700, exist_ok=True)
+            ruta = os.path.join(tempfile.mkdtemp(dir=ABIERTOS), self.nombre_limpio(nombre))
+            with open(ruta, "wb") as f:
+                f.write(datos)
+            os.chmod(ruta, 0o400)
+        except OSError as e:
+            self.aviso(f"No se pudo abrir: {e.strerror}")
+            return
+        QDesktopServices.openUrl(QUrl.fromLocalFile(ruta))
+
+    @staticmethod
+    def nombre_limpio(nombre):
+        return re.sub(r"[/\\\x00-\x1f]", "-", nombre).lstrip(".")[-120:] or "adjunto"
+
+    def guardar_todos(self, adjuntos, carpeta=None):
+        carpeta = carpeta or QFileDialog.getExistingDirectory(self, "Guardar los adjuntos en", os.path.expanduser("~"))
+        if not carpeta:
+            return
+        try:
+            for nombre, datos in adjuntos:
+                base, ext = os.path.splitext(self.nombre_limpio(nombre))
+                ruta, n = os.path.join(carpeta, base + ext), 2
+                while os.path.exists(ruta):   # nunca se pisa un archivo que ya estuviera
+                    ruta, n = os.path.join(carpeta, f"{base} ({n}){ext}"), n + 1
+                with open(ruta, "xb") as f:
+                    f.write(datos)
+            self.aviso(f"{len(adjuntos)} adjuntos guardados")
+        except OSError as e:
+            self.aviso(f"No se pudieron guardar: {e.strerror}")
+
     def guardar(self, nombre, datos):
         ruta, _ = QFileDialog.getSaveFileName(self, "Guardar adjunto",
                                               os.path.join(os.path.expanduser("~"), os.path.basename(nombre)))
@@ -1899,6 +2171,12 @@ QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::su
     def redactar(self, **kw):
         if self.cuentas:
             self.panel.abrir(cuenta=kw.pop("cuenta", self.sel), **kw)
+
+    def contestar(self, fn):
+        """Responder o reenviar con el teclado: el último mensaje de la conversación abierta."""
+        if self.conv and self.abierto and not self.panel.isVisible():
+            c, contenidos = self.abierto
+            fn(c.mensajes[-1], contenidos[-1])
 
     def responder(self, m, contenido, a_todos=False):
         yo = m.cuenta.correo.lower()

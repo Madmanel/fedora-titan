@@ -9,6 +9,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 
 GOA = os.path.expanduser("~/.config/goa-1.0/accounts.conf")
 ESTADO = os.path.expanduser("~/.local/state/titan-mail/avisos.json")
@@ -30,12 +31,17 @@ def main():
         return 0
     from html import escape
 
-    from titan_mail_motor import ErrorCorreo, cuentas, enviar_programados
+    from titan_mail_motor import ErrorCorreo, cuentas, enviar_programados, leer_ajustes, programados
     try:
         with open(ESTADO, encoding="utf-8") as f:
             estado = json.load(f)
     except (OSError, ValueError):
         estado = {}
+    # El temporizador salta cada 5 minutos; si se ha pedido mirar menos, solo se atiende lo programado
+    ajustes = leer_ajustes()
+    toca = not 0 <= time.time() - estado.get("_ultima", 0) < ajustes["general"]["cada"] * 60 - 60
+    if not toca and not any(cuando.timestamp() <= time.time() for _, cuando, _, _ in programados()):
+        return 0
     try:
         cs = cuentas()
     except ErrorCorreo as e:
@@ -44,13 +50,17 @@ def main():
     nuevos = []
     for fallo in enviar_programados(cs):
         avisar("Correo sin enviar", escape(fallo))
+    if not toca:
+        return 0
+    estado["_ultima"] = int(time.time())
     for c in cs:
         try:
             c.aplicar_reglas()
             antes = estado.get(c.correo)
             ms, ultimo = c.nuevos(antes["uid"] if antes else 0)
             # La primera vez, o si el servidor ha renumerado el buzón, solo se toma nota
-            if antes and antes.get("validez") == c.validez:
+            avisa = ajustes["general"]["avisos"] and ajustes["cuentas"].get(c.correo, {}).get("avisos", True)
+            if avisa and antes and antes.get("validez") == c.validez:
                 nuevos += ms
             estado[c.correo] = {"uid": ultimo, "validez": c.validez}
         except (ErrorCorreo, OSError) as e:   # sin conexión: ya se mirará la próxima vez

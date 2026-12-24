@@ -9,7 +9,9 @@ import imaplib
 c = imaplib.IMAP4("127.0.0.1", 1143); c.login("marta@ejemplo.es", "prueba1")
 c.append("INBOX", "", None, "From: Nico <nico@x.example>\r\nSubject: <b>Hola</b>\r\n\r\nqué tal".encode())
 P
-$C
+$C; [ -e /tmp/correo-prueba/avisos ] && echo "MAL: no han pasado 5 minutos" && exit 1
+sed -i 's/"_ultima": [0-9]*/"_ultima": 0/' ~/.local/state/titan-mail/avisos.json; $C
+sed -i 's/"_ultima": [0-9]*/"_ultima": 0/' ~/.local/state/titan-mail/avisos.json
 # Una vez más, sin nada nuevo: es lo que cuesta cada pocos minutos
 python3 - $C <<P
 import resource, subprocess, sys, time
