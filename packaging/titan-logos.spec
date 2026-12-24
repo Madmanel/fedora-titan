@@ -2,7 +2,7 @@
 
 Name:           titan-logos
 Version:        46.1.0
-Release:        1%{?dist}
+Release:        2%{?dist}
 Summary:        Logos e imágenes de Linux Titan
 License:        MIT
 URL:            https://github.com/Madmanel/fedora-titan
@@ -48,5 +48,8 @@ plymouth-set-default-theme linux-titan -R
 %{_datadir}/plymouth/themes/linux-titan/
 
 %changelog
+* Thu Dec 24 2026 Linux Titan <titan@localhost> - 46.1.0-2
+- La animación se vuelve a centrar y ajusta su tamaño si cambia la resolución durante el arranque.
+
 * Thu Dec 24 2026 Linux Titan <titan@localhost> - 46.1.0-1
 - Primera versión, con el logo aprobado y la animación de arranque.
