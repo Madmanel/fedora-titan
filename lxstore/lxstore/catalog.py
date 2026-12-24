@@ -39,7 +39,7 @@ from .models import (
 )
 
 XML_LANG = "{http://www.w3.org/XML/1998/namespace}lang"
-CACHE_SCHEMA = 7
+CACHE_SCHEMA = 8
 
 APPSTREAM_TYPES = ("desktop", "desktop-application")
 
@@ -217,7 +217,11 @@ def _pick_localized(elements: Iterable[ET.Element]) -> Optional[ET.Element]:
             spanish = el
         elif lang.startswith("es") and spanish_any is None:
             spanish_any = el
-    return spanish or spanish_any or default
+    # «or» no vale: un Element sin hijos cuenta como falso y se perdería el texto en español
+    for el in (spanish, spanish_any, default):
+        if el is not None:
+            return el
+    return None
 
 
 def _loc_text(comp: ET.Element, tag: str) -> str:
@@ -254,7 +258,7 @@ def _sanitize_description(comp: ET.Element) -> str:
                 parts.append(_html_escape(child.tail))
         return "".join(parts)
 
-    html = "".join(render(child) for child in el)
+    html = render(el)          # con sus <p> y <ul> de primer nivel: si no, se pegan los párrafos
     html = re.sub(r"<p>\s*</p>", "", html)
     return html.strip()
 
