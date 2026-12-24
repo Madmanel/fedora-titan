@@ -88,7 +88,7 @@ class FirewallClient:
                 catalog[name] = {"name": name, "short": short or name.replace("_", " "),
                                  "description": desc}
         if use_cli:
-            rc, out, _ = run_fw(["--get-services"], timeout=8)
+            rc, out, _ = run_fw(["--get-services"], timeout=20)
             if rc == 0:
                 for name in out.split():
                     catalog.setdefault(name, {"name": name, "short": name, "description": ""})
@@ -138,7 +138,7 @@ class FirewallClient:
             "services": [], "ports": [], "protocols": [], "interfaces": [], "sources": [],
             "rich_rules": [], "target": "", "forward": "", "masquerade": "", "raw": {},
         }
-        rc, out, err = run_fw([f"--zone={zone}", "--list-all"], timeout=10)
+        rc, out, err = run_fw([f"--zone={zone}", "--list-all"], timeout=20)
         if rc != 0:
             info["error"] = err or out or "No se pudo leer la zona."
             return info
@@ -180,8 +180,9 @@ class FirewallClient:
 
     @staticmethod
     def snapshot(selected_zone=""):
-        rc, out, err = run_fw(["--state"], timeout=5)
-        running = rc == 0 and out.strip() == "running"
+        # No «--state»: desde firewalld 2.5 pide permiso de administrador
+        rc, out, err = run_fw(["--get-default-zone"], timeout=20)
+        running = rc == 0 and bool(out)
         snap = {
             "running": running, "default_zone": "public", "panic": False,
             "zones": [], "active_zones": {}, "zone": None, "services_catalog": {},
@@ -225,17 +226,16 @@ class FirewallClient:
                 return snap
             snap["error"] = err or "El servicio firewalld no está en ejecución."
             return snap
-        d_rc, d_out, _ = run_fw(["--get-default-zone"], timeout=8)
-        default_zone = d_out.strip() if d_rc == 0 and d_out.strip() else "public"
+        default_zone = out
         snap["default_zone"] = default_zone
-        p_rc, p_out, _ = run_fw(["--query-panic"], timeout=8)
+        p_rc, p_out, _ = run_fw(["--query-panic"], timeout=20)
         snap["panic"] = p_rc == 0 and p_out.strip() == "yes"
-        z_rc, z_out, _ = run_fw(["--get-zones"], timeout=8)
+        z_rc, z_out, _ = run_fw(["--get-zones"], timeout=20)
         zones = z_out.split() if z_rc == 0 else []
         if default_zone not in zones:
             zones.insert(0, default_zone)
         snap["zones"] = zones
-        a_rc, a_out, _ = run_fw(["--get-active-zones"], timeout=8)
+        a_rc, a_out, _ = run_fw(["--get-active-zones"], timeout=20)
         active = {}
         if a_rc == 0:
             current = None

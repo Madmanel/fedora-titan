@@ -14,7 +14,7 @@ Dentro de un Debian 14, con `TRABAJO` como carpeta de trabajo:
 2. `TITAN_BUILD_DIR=TRABAJO packaging/build_wayfire_plugins.sh`. Es el mismo guion que en Fedora: elige el código
    según la versión de Wayfire instalada.
 3. `desktop/src/remoto/compilar.sh TRABAJO/motores`
-4. `packaging/debian/construir_deb.sh 1.3-37 TRABAJO`
+4. `packaging/debian/construir_deb.sh 1.3-39 TRABAJO`
 5. `sudo apt install ./libwf-config1_*.deb ./libwf-utils0t64_*.deb ./wayfire_*.deb ./titan-desktop_*.deb`
 
 Todo lo demás sale de Debian 14: Quickshell 0.3.2, PySide6 6.11, FreeRDP 3.34, wlroots 0.20 y Adwaita Sans.
@@ -58,10 +58,34 @@ Comprobado con la 1.3-37 en la máquina virtual: buscar, instalar y cancelar en 
 «Primeros pasos» al arrancar, sin conexión, con una firma falsa, cancelando e instalando. **Chrome, solo con un
 repositorio de prueba**: desde la nube no se llega a dl.google.com.
 
+### Cortafuegos
+
+Debian pide la contraseña hasta para leer el estado; `cortafuegos.rules` lo permite, como en Fedora. Además, desde
+firewalld 2.5 `firewall-cmd --state` pide permiso de administrador en cualquier distribución: las apps usan
+`--get-default-zone` para saber si está encendido.
+
+### Instalador e ISO
+
+`iso/construir_iso.sh DEBS TRABAJO SALIDA.iso` hace la imagen, en un Debian 14 y como administrador. Con `NIVEL=3`
+comprime menos y tarda menos, para pruebas. Usa dracut y `LiveOS/squashfs.img`, como la de Fedora: así el Instalador
+encuentra el sistema limpio en `/run/rootfsbase` en las dos.
+
+- El motor (`desktop/bin/titan_instalador.py`) es el mismo. Lo distinto está en las funciones acabadas en `_debian` y
+  `_fedora`, y en los nombres de `CARPETA_EFI`, `GRUB`, `INITRD` y `ADMIN`.
+- `iso/titan-vivo` crea en cada arranque el usuario `liveuser`; el Instalador lo quita del sistema instalado.
+- Arranque firmado de Debian (shim y GRUB): vale con Secure Boot. La carpeta de la EFI tiene que llamarse `debian`.
+- No lleva firmware de Wi-Fi ni de gráficas: es para máquina virtual.
+- En QEMU sin KVM, usar `-cpu Nehalem`: con `-cpu max` el dibujado por software se cae (hilos de llvmpipe).
+
+Comprobado con la 1.3-39, solo en máquina virtual: instalar en un disco vacío y arrancar después sin la ISO, en UEFI con
+Secure Boot y en BIOS. Entrada automática, idioma, teclado, usuario y discos correctos; ningún servicio con fallos.
+`tests/probar_instalador.py`, 6 de 6 en Debian. **Sin probar**: junto a otro sistema o eligiendo la partición con el
+arranque de Debian, y el motor en una ISO de Fedora después de separarlo.
+
 ### Falta
 
-Política del Cortafuegos, kcd y scrcpy (Móvil), Adwaita Mono, instalador, ISO, paquetes de las apps que van aparte,
-repositorio apt firmado y probar en un equipo real.
+kcd y scrcpy (Móvil), Adwaita Mono, paquetes de las apps que van aparte, firmware en la ISO, repositorio apt firmado y
+probar en un equipo real.
 
 # Prueba sobre Debian 13 (24-12-2026)
 

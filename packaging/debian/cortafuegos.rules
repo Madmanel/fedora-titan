@@ -1,0 +1,7 @@
+// Debian pide la contraseña hasta para mirar el Cortafuegos; Fedora solo para cambiarlo. Aquí, como en Fedora.
+polkit.addRule(function(action, subject) {
+    if (["org.fedoraproject.FirewallD1.info", "org.fedoraproject.FirewallD1.config.info",
+         "org.fedoraproject.FirewallD1.direct.info", "org.fedoraproject.FirewallD1.policies.info"]
+            .indexOf(action.id) >= 0 && subject.local && subject.active)
+        return polkit.Result.YES;
+});

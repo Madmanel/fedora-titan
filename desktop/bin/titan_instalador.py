@@ -38,8 +38,17 @@ SESION = "titan.desktop"
 CASAS = ("ext4", "btrfs", "xfs")          # sistemas de archivos que valen para reutilizar /home
 NOMBRES_X = {"es": "es", "latam": "la-latin1", "us": "us", "gb": "uk", "fr": "fr", "de": "de", "pt": "pt-latin1",
              "it": "it"}      # distribución gráfica → la de la consola
-HERRAMIENTAS = ("sfdisk", "partx", "wipefs", "mkfs.fat", "mkfs.ext4", "mkfs.btrfs", "btrfs", "cp", "chroot", "setfiles",
-                "udevadm", "blkid")
+HERRAMIENTAS = ("sfdisk", "partx", "wipefs", "mkfs.fat", "mkfs.ext4", "mkfs.btrfs", "btrfs", "cp", "chroot", "udevadm",
+                "blkid")
+
+# Lo que cambia entre Fedora y Debian: nombres del arranque y el grupo de los administradores. Los pasos distintos
+# están en las funciones acabadas en _fedora y _debian.
+ES_DEBIAN = os.path.isfile("/etc/debian_version")
+if ES_DEBIAN:
+    CARPETA_EFI, GRUB, INITRD, ADMIN = "debian", "grub", "initrd.img-{}", "sudo"
+else:
+    CARPETA_EFI, GRUB, INITRD, ADMIN = "fedora", "grub2", "initramfs-{}.img", "wheel"
+    HERRAMIENTAS += ("setfiles",)
 
 
 def en_vivo():
@@ -416,8 +425,10 @@ class Instalacion(tp.Motor):
         os.chmod(self.en("tmp"), 0o1777)
         b = os.path.join(src, "boot")
         # el initramfs y las entradas de arranque de la ISO no sirven: se hacen nuevos
-        fuera = re.compile(r"efi|loader|initramfs-.*|grub2")
+        fuera = re.compile(r"efi|loader|initramfs-.*|initrd\.img.*|grub2?")
         self._cp([os.path.join(b, x) for x in sorted(os.listdir(b)) if not fuera.fullmatch(x)], self.en("boot"))
+        if ES_DEBIAN:                         # allí el arranque lo pone entero grub-install
+            return
         for x in ("grub2/fonts", "loader/entries"):
             os.makedirs(self.en("boot/" + x), mode=0o700, exist_ok=True)
         if os.path.isdir(b + "/grub2/fonts"):
@@ -476,8 +487,10 @@ class Instalacion(tp.Motor):
         self._escribe("etc/machine-id", self.maquina + "\n", 0o444)
         self._escribe("etc/locale.conf", f"LANG={c['idioma']}\n")
         self._escribe("etc/hostname", c["equipo"] + "\n")
-        self._escribe("etc/vconsole.conf", f"KEYMAP={NOMBRES_X[c['teclado']]}\nXKBLAYOUT={c['teclado']}\n"
-                                           "XKBMODEL=pc105\nXKBOPTIONS=terminate:ctrl_alt_bksp\n")
+        # en Debian, vconsole.conf es un enlace a este otro
+        self._escribe("etc/default/keyboard" if ES_DEBIAN else "etc/vconsole.conf",
+                      f"KEYMAP={NOMBRES_X[c['teclado']]}\nXKBLAYOUT={c['teclado']}\n"
+                      "XKBMODEL=pc105\nXKBOPTIONS=terminate:ctrl_alt_bksp\n")
         self._escribe("etc/X11/xorg.conf.d/00-keyboard.conf",
                       'Section "InputClass"\n        Identifier "system-keyboard"\n        MatchIsKeyboard "on"\n'
                       f'        Option "XkbLayout" "{c["teclado"]}"\n        Option "XkbModel" "pc105"\n'
@@ -503,14 +516,10 @@ class Instalacion(tp.Motor):
             os.mkdir(self.en("run/udev"))
             orden(["mount", "--bind", "/run/udev", self.en("run/udev")])
 
-        # lo que solo hace falta en la ISO
-        self._intenta("systemctl", "disable", "livesys.service", "livesys-late.service")
-        self._intenta("rpm", "-e", "livesys-scripts")
-        self._intenta("rpm", "-e", "dracut-live")
-        shutil.rmtree(self.en("usr/libexec/livesys"), ignore_errors=True)
-        for f in ("etc/sysconfig/livesys", "boot/efi/EFI/fedora/gcdx64.efi"):
-            if os.path.lexists(self.en(f)):
-                os.unlink(self.en(f))
+        self._quitar_vivo()
+        if ES_DEBIAN:                         # Debian solo lleva hechos los idiomas que se piden
+            self._escribe("etc/locale.gen", "".join(f"{i} UTF-8\n" for i in sorted({c["idioma"], "en_US.UTF-8"})))
+            self._dentro("locale-gen", error="No se ha podido preparar el idioma.")
 
         mia = []
         try:                                  # una carpeta personal que ya existía conserva su dueño
@@ -519,7 +528,7 @@ class Instalacion(tp.Motor):
                 mia = ["-u", str(st.st_uid)]
         except FileNotFoundError:
             pass
-        self._dentro("useradd", "-m", "-c", c["nombre"].strip(), "-G", "wheel", *mia, c["usuario"],
+        self._dentro("useradd", "-m", "-s", "/bin/bash", "-c", c["nombre"].strip(), "-G", ADMIN, *mia, c["usuario"],
                      error="No se ha podido crear tu usuario.")
         self._dentro("chpasswd", entrada=f"{c['usuario']}:{c['clave']}\n", error="No se ha podido poner la contraseña.")
         if c.get("directo"):                  # al encender entra solo; al cerrar sesión, la pantalla de entrada de siempre
@@ -527,7 +536,85 @@ class Instalacion(tp.Motor):
                           f"[Autologin]\nUser={c['usuario']}\nSession={SESION}\n")
         self.paso("ajustar", 15)
 
+    def _quitar_vivo(self):
+        """Lo que solo hace falta en la ISO."""
+        if ES_DEBIAN:
+            self._intenta("systemctl", "disable", "titan-vivo.service")
+            sobra = ("etc/systemd/system/titan-vivo.service", "usr/libexec/titan-vivo")
+        else:
+            self._intenta("systemctl", "disable", "livesys.service", "livesys-late.service")
+            self._intenta("rpm", "-e", "livesys-scripts")
+            self._intenta("rpm", "-e", "dracut-live")
+            shutil.rmtree(self.en("usr/libexec/livesys"), ignore_errors=True)
+            sobra = ("etc/sysconfig/livesys", "boot/efi/EFI/fedora/gcdx64.efi")
+        for f in sobra:
+            if os.path.lexists(self.en(f)):
+                os.unlink(self.en(f))
+
     def _arranque(self, d, partes, uefi, modo):
+        if ES_DEBIAN:
+            otros = self._arranque_debian(d, partes, uefi, modo)
+        else:
+            otros = self._arranque_fedora(d, partes, uefi, modo)
+        csv = self.en(f"boot/efi/EFI/{CARPETA_EFI}/BOOTX64.CSV")
+        with open(csv, "wb") as fh:          # nombre que usa el equipo si tiene que rehacer su lista de arranque
+            fh.write(f"shimx64.efi,{SISTEMA},,Arranque de {SISTEMA}\n".encode("utf-16"))
+        self._menu_oculto(otros or modo != "todo")
+        self.paso("ajustar", 85)
+        if uefi:
+            self._entrada_uefi(d, partes, modo)
+
+    def _grub_bios(self, d, partes, uefi):
+        if "bios" in partes and os.path.isdir(self.en("usr/lib/grub/i386-pc")):
+            try:
+                self._dentro(GRUB + "-install", "--target=i386-pc", d["ruta"], error="No se ha podido instalar el arranque.")
+                if not uefi:                 # algunas BIOS solo arrancan discos con una partición marcada como activa
+                    orden(["sfdisk", "-q", "--no-reread", "--no-tell-kernel", "--activate", d["ruta"], "1"], valen=(0, 1))
+            except Fallo:
+                if not uefi:
+                    raise
+        elif not uefi:
+            raise Fallo("Este USB no lleva el arranque para equipos antiguos (BIOS).")
+
+    def _menu(self):
+        """Crea el menú de arranque y dice si hay otros sistemas en él."""
+        self._dentro(GRUB + "-mkconfig", "-o", f"/boot/{GRUB}/grub.cfg", error="No se ha podido crear el menú de arranque.")
+        with open(self.en(f"boot/{GRUB}/grub.cfg"), encoding="utf-8", errors="replace") as fh:
+            return "osprober" in fh.read()
+
+    def _menu_oculto(self, visible):
+        """Si solo está este sistema, el menú no se enseña (sale pulsando Esc al encender)."""
+        if ES_DEBIAN:
+            if not visible:
+                with open(self.en("etc/default/grub"), encoding="utf-8") as fh:
+                    t = fh.read()
+                self._escribe("etc/default/grub", t.replace("GRUB_TIMEOUT=5", "GRUB_TIMEOUT=1\nGRUB_TIMEOUT_STYLE=hidden"))
+                self._menu()
+            return
+        entorno = ["boot_success=1", f"saved_entry={self.maquina}-{self.nucleos[-1]}"]
+        self._dentro("grub2-editenv", "-", "set", *entorno, *([] if visible else ["menu_auto_hide=1"]))
+
+    def _arranque_debian(self, d, partes, uefi, modo):
+        self._escribe("etc/default/grub", "\n".join([
+            "GRUB_TIMEOUT=5", f'GRUB_DISTRIBUTOR="{SISTEMA}"', "GRUB_DEFAULT=0", 'GRUB_CMDLINE_LINUX_DEFAULT="quiet splash"',
+            'GRUB_CMDLINE_LINUX=""', 'GRUB_DISABLE_RECOVERY="true"', "GRUB_DISABLE_OS_PROBER=false", ""]))
+        self.nucleos = sorted(x for x in os.listdir(self.en("usr/lib/modules"))
+                              if os.path.isfile(self.en(f"boot/vmlinuz-{x}")))
+        if not self.nucleos:
+            raise Fallo("La imagen de instalación no lleva núcleo.")
+        for n in self.nucleos:                # con todos los controladores, como en Fedora
+            self._dentro("dracut", "--force", "--quiet", "--no-hostonly", "/boot/" + INITRD.format(n), n,
+                         error="No se ha podido preparar el arranque.")
+        self.paso("ajustar", 70)
+        # La carpeta tiene que llamarse «debian»: la lleva escrita el arranque firmado para Secure Boot.
+        # La copia en EFI/BOOT sirve para los equipos que olvidan su lista de arranque; va en nuestra propia EFI.
+        self._dentro("grub-install", "--target=x86_64-efi", "--efi-directory=/boot/efi", "--bootloader-id=debian",
+                     "--uefi-secure-boot", "--force-extra-removable", "--no-nvram",
+                     error="No se ha podido instalar el arranque.")
+        self._grub_bios(d, partes, uefi)
+        return self._menu()
+
+    def _arranque_fedora(self, d, partes, uefi, modo):
         opciones = f"root=UUID={partes['raiz']['uuid']} ro rootflags=subvol=root rhgb quiet"
         self._escribe("etc/kernel/cmdline", opciones + "\n")
         self._escribe("etc/default/grub", "\n".join([
@@ -554,27 +641,8 @@ class Instalacion(tp.Motor):
         self._escribe("boot/efi/EFI/fedora/grub.cfg",
                       f"search --no-floppy --root-dev-only --fs-uuid --set=dev {partes['boot']['uuid']}\n"
                       "set prefix=($dev)/grub2\nexport $prefix\nconfigfile $prefix/grub.cfg\n", 0o700)
-        csv = self.en("boot/efi/EFI/fedora/BOOTX64.CSV")
-        with open(csv, "wb") as fh:          # nombre que usa el equipo si tiene que rehacer su lista de arranque
-            fh.write(f"shimx64.efi,{SISTEMA},,Arranque de {SISTEMA}\n".encode("utf-16"))
-        if "bios" in partes and os.path.isdir(self.en("usr/lib/grub/i386-pc")):
-            try:
-                self._dentro("grub2-install", "--target=i386-pc", d["ruta"], error="No se ha podido instalar el arranque.")
-                if not uefi:                 # algunas BIOS solo arrancan discos con una partición marcada como activa
-                    orden(["sfdisk", "-q", "--no-reread", "--no-tell-kernel", "--activate", d["ruta"], "1"], valen=(0, 1))
-            except Fallo:
-                if not uefi:
-                    raise
-        elif not uefi:
-            raise Fallo("Este USB no lleva el arranque para equipos antiguos (BIOS).")
-        self._dentro("grub2-mkconfig", "-o", "/boot/grub2/grub.cfg", error="No se ha podido crear el menú de arranque.")
-        with open(self.en("boot/grub2/grub.cfg"), encoding="utf-8", errors="replace") as fh:
-            otros = "osprober" in fh.read()
-        entorno = ["boot_success=1", f"saved_entry={self.maquina}-{nucleos[-1]}"]
-        self._dentro("grub2-editenv", "-", "set", *entorno, *([] if otros or modo != "todo" else ["menu_auto_hide=1"]))
-        self.paso("ajustar", 85)
-        if uefi:
-            self._entrada_uefi(d, partes, modo)
+        self._grub_bios(d, partes, uefi)
+        return self._menu()
 
     def _entrada_uefi(self, d, partes, modo):
         try:
@@ -585,7 +653,7 @@ class Instalacion(tp.Motor):
                 if m and guid and not os.path.exists("/dev/disk/by-partuuid/" + guid.group(1).lower()):
                     orden(["efibootmgr", "-q", "-B", "-b", m.group(1)])
             orden(["efibootmgr", "-q", "-c", "-d", d["ruta"], "-p", str(partes["efi"]["num"]), "-L", SISTEMA,
-                   "-l", r"\EFI\fedora\shimx64.efi"])
+                   "-l", "\\EFI\\" + CARPETA_EFI + "\\shimx64.efi"])
         except Fallo:
             # con el disco entero arranca igual por \EFI\BOOT; junto a otro sistema hay que elegirlo a mano
             if modo != "todo":
@@ -611,11 +679,17 @@ class Instalacion(tp.Motor):
         r = orden(["btrfs", "scrub", "start", "-B", "-r", self.dst], valen=(0, 1, 2, 3))
         if r.returncode or not re.search(r"no errors found", r.stdout + r.stderr):
             raise Fallo("El disco no devuelve lo mismo que se ha escrito. Puede estar estropeado.")
-        hace_falta = ["etc/fstab", "etc/kernel/cmdline", "boot/grub2/grub.cfg", "boot/grub2/grubenv",
-                      "boot/efi/EFI/fedora/grub.cfg", "boot/efi/EFI/fedora/shimx64.efi",
-                      "boot/efi/EFI/fedora/grubx64.efi", "boot/efi/EFI/BOOT/BOOTX64.EFI"]
+        efi = f"boot/efi/EFI/{CARPETA_EFI}/"
+        hace_falta = ["etc/fstab", f"boot/{GRUB}/grub.cfg", efi + "grub.cfg", efi + "shimx64.efi", efi + "grubx64.efi",
+                      "boot/efi/EFI/BOOT/BOOTX64.EFI"]
+        if ES_DEBIAN:
+            entrada = "boot/grub/grub.cfg"
+        else:
+            hace_falta += ["etc/kernel/cmdline", "boot/grub2/grubenv"]
+            hace_falta += [f"boot/loader/entries/{self.maquina}-{n}.conf" for n in self.nucleos]
+            entrada = f"boot/loader/entries/{self.maquina}-{self.nucleos[-1]}.conf"
         for n in self.nucleos:
-            hace_falta += [f"boot/vmlinuz-{n}", f"boot/initramfs-{n}.img", f"boot/loader/entries/{self.maquina}-{n}.conf"]
+            hace_falta += [f"boot/vmlinuz-{n}", "boot/" + INITRD.format(n)]
         for f in hace_falta:
             if not os.path.isfile(self.en(f)) or not os.path.getsize(self.en(f)):
                 raise Fallo(f"Falta un archivo del arranque: /{f}")
@@ -623,7 +697,7 @@ class Instalacion(tp.Motor):
             for f in ("etc/shadow", "boot/grub2/grub.cfg", "usr/bin/bash"):
                 if b"unlabeled" in os.getxattr(self.en(f), "security.selinux"):
                     raise Fallo("No se han podido poner los permisos del sistema nuevo.")
-        with open(self.en(f"boot/loader/entries/{self.maquina}-{self.nucleos[-1]}.conf"), encoding="utf-8") as fh:
+        with open(self.en(entrada), encoding="utf-8") as fh:
             if partes["raiz"]["uuid"] not in fh.read():
                 raise Fallo("El menú de arranque no apunta al disco nuevo.")
         self._desmontar()

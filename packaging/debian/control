@@ -14,11 +14,11 @@ Depends: quickshell, wayfire (>= 0.10), qml6-module-qtquick-effects, qml6-module
  wl-clipboard, swayidle, wlopm, swaylock, 7zip, gnome-online-accounts, rclone, libpam-gnome-keyring,
  lxqt-qtplugin, qt6-wayland, qt6-svg-plugins, xdg-desktop-portal-wlr, xdg-desktop-portal-gtk, libnotify-bin,
  procps, iproute2, xdg-user-dirs, xdg-utils, flatpak, dbus-user-session, dbus-bin, appstream, udisks2, polkitd,
- pkexec, util-linux, e2fsprogs, btrfs-progs, xfsprogs, dosfstools, exfatprogs, ntfs-3g, libmpv2, sshfs,
+ pkexec, util-linux, fdisk, e2fsprogs, btrfs-progs, xfsprogs, dosfstools, exfatprogs, ntfs-3g, libmpv2, sshfs,
  libfreerdp3-3 (>= 3.34), libfreerdp-client3-3 (>= 3.34), libvncclient1, openssh-client, libsecret-tools, wimtools, smartmontools,
- python3-apt, apt-config-icons, apt-config-icons-large, kimageformat6-plugins,
+ gnome-keyring, upower, python3-apt, apt-config-icons, apt-config-icons-large, kimageformat6-plugins,
  qt6-translations-l10n, ca-certificates
-Recommends: sddm, network-manager, firewalld, pipewire-pulse, wireplumber, xwayland, adb,
+Recommends: efibootmgr, sddm, network-manager, firewalld, pipewire-pulse, wireplumber, xwayland, adb,
  mesa-va-drivers, va-driver-all
 Description: Escritorio Titan (Wayfire + Quickshell)
  Faltan kcd y scrcpy (app Móvil), que Debian no tiene.

@@ -36,7 +36,7 @@ def en_vivo():
     """Sesión de la ISO, sin instalar."""
     try:
         with open("/proc/cmdline", encoding="utf-8") as fh:
-            return bool({"rd.live.image", "boot=live"} & set(fh.read().split()))
+            return "rd.live.image" in fh.read().split()
     except OSError:
         return False
 

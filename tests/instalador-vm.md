@@ -26,3 +26,6 @@ administrador en el puerto serie. No usar `console=ttyS0`: systemd-firstboot se 
 
 El motor del disco se prueba aparte, sin máquina virtual: `sudo python3 tests/probar_instalador.py`. La ventana, con
 `python3 tests/probar_instalador_ventana.py [carpeta para capturas]`.
+
+En Debian, la imagen sale de `packaging/debian/iso/construir_iso.sh`. Cambia lo que hay que mirar: no hay SELinux, el grupo
+es `sudo`, la carpeta de la EFI es `debian` y el menú está en `/boot/grub/grub.cfg`.
