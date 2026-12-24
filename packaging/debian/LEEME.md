@@ -34,7 +34,10 @@ La 0.11 usa coordenadas con decimales y otra API, y no compila el código de la 
 ### Comprobado (24-12-2026, máquina virtual, titan-desktop 1.3-36)
 
 - Wayfire 0.11: pasan sus 19 pruebas. Los dos plugins compilan aquí y también con Wayfire 0.10 y wlroots 0.19.
-- RAM en reposo a los 3 minutos, 4 GB, 1920x1080, virtio con 3D, `free -m`: 435 MB.
+- RAM en reposo a los 3 minutos, 4 GB, 1920x1080, virtio con 3D, `free -m`: **488 MB** con la 1.3-43 instalada desde la
+  ISO (Btrfs, Wi-Fi y firmware), y 464 MB con el sistema mínimo de pruebas (ext4). El tope es 500. Ojo al repetirlo: QEMU
+  pone la pantalla del tamaño de su ventana, y a 640x480 salen unos 35 MB menos (de ahí los 435 que se dieron antes).
+  Mirarlo en `/sys/kernel/debug/dri/*/framebuffer`.
 - Abren las 20 apps. Van el menú, maximizar, mover, estirar por la esquina, las flechas de los bordes (también al
   volver desde la app), el modo oscuro con la app abierta, el bloqueo a los 10 minutos y el desbloqueo.
 - Sin probar: equipo real, Wi-Fi, Bluetooth, sonido, impresión, suspensión, Captura, táctil.
@@ -96,12 +99,18 @@ encuentra el sistema limpio en `/run/rootfsbase` en las dos.
 - Lleva el firmware de Wi-Fi, Bluetooth, sonido y gráficas (unos 500 MB más). Los drivers de gráficas no van en el arranque
   (`omit_drivers` en `/etc/dracut.conf.d/10-titan.conf`): con su firmware pasaría de 70 a 220 MB, en la ISO y en cada núcleo
   instalado. Se cargan enseguida, ya desde el disco.
+- `mmdebstrap` no instala los paquetes «recomendados», y varios no se echan en falta en una máquina virtual: `wpasupplicant`
+  (sin él no hay Wi-Fi), `alsa-ucm-conf` (sonido de muchos portátiles), `systemd-timesyncd` (la hora) y `power-profiles-daemon`.
+  Van en la lista de `construir_iso.sh`; al añadir algo de hardware, mirar qué recomienda. Falta `cups` (impresión).
+- Instalada junto a un Windows simulado (EFI, MSR, NTFS y recuperación): sus archivos y particiones quedan idénticos y los dos
+  arrancan desde el menú. Con un Windows de verdad, sin probar.
+- Wi-Fi comprobado con `mac80211_hwsim` (dos antenas simuladas): ve la red y se conecta con contraseña.
 - En QEMU sin KVM, usar `-cpu Nehalem`: con `-cpu max` el dibujado por software se cae (hilos de llvmpipe).
 
 Comprobado con la 1.3-39, solo en máquina virtual: instalar en un disco vacío y arrancar después sin la ISO, en UEFI con
 Secure Boot y en BIOS. Entrada automática, idioma, teclado, usuario y discos correctos; ningún servicio con fallos.
-`tests/probar_instalador.py`, 6 de 6 en Debian. **Sin probar**: junto a otro sistema o eligiendo la partición con el
-arranque de Debian, y el motor en una ISO de Fedora después de separarlo.
+`tests/probar_instalador.py`, 6 de 6 en Debian. **Sin probar**: eligiendo la partición con el arranque de
+Debian, y el motor en una ISO de Fedora después de separarlo.
 
 ### Falta
 

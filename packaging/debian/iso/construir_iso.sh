@@ -25,6 +25,10 @@ paquetes=(
     sddm network-manager firewalld rtkit pipewire pipewire-pulse wireplumber libspa-0.2-bluetooth xwayland adb wtype
     libgl1-mesa-dri mesa-vulkan-drivers mesa-va-drivers va-driver-all fonts-dejavu-core firefox-esr firefox-esr-l10n-es-es
     iputils-ping wget nano less
+    # lo que solo se echa en falta en un equipo real: Wi-Fi, sonido de los portátiles, hora por internet y energía
+    # (son «recomendados» de otros paquetes, y mmdebstrap no los pone)
+    wpasupplicant alsa-ucm-conf alsa-topology-conf pipewire-alsa systemd-timesyncd power-profiles-daemon usb-modeswitch
+    fonts-noto-color-emoji unzip
     # firmware de Wi-Fi, Bluetooth, sonido y gráficas, y arreglos de los procesadores: sin él, en un equipo real no habría red
     firmware-iwlwifi firmware-atheros firmware-ath9k-htc firmware-brcm80211 firmware-realtek firmware-mediatek firmware-libertas
     firmware-amd-graphics firmware-intel-graphics firmware-nvidia-graphics firmware-sof-signed firmware-intel-sound firmware-cirrus
