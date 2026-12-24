@@ -107,7 +107,7 @@ class Recorrido:
     def __exit__(self, *_):
         if self.fd >= 0:
             os.close(self.fd)
-        self.buf.close()
+        self.buf = None         # sin close(): un error en curso aún puede apuntar a él y taparía ese error
 
     def abrir(self, modo):
         self.fd = os.open(self.ruta, modo | os.O_DIRECT | os.O_CLOEXEC)
