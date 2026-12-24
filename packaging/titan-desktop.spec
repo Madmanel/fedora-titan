@@ -16,6 +16,8 @@ Requires:       bluez
 Requires:       python3-pyside6
 Requires:       python3-psutil
 Requires:       papirus-icon-theme
+# Papirus-Dark va en paquete aparte: sin él, en modo oscuro casi no se ven los iconos
+Requires:       papirus-icon-theme-dark
 Requires:       adwaita-sans-fonts
 Requires:       adwaita-mono-fonts
 Requires:       adwaita-cursor-theme
