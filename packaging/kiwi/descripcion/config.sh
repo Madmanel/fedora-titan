@@ -2,22 +2,22 @@
 # Ajustes de la imagen de demostración (se ejecuta dentro del sistema recién instalado)
 set -euxo pipefail
 
-# ---- Identidad: Linux Titan, a Fedora Remix (ID=fedora se mantiene por compatibilidad)
+# ---- Identidad: ComiOS, a Fedora Remix (ID=fedora se mantiene por compatibilidad)
 cat > /usr/lib/os-release <<'EOF'
-NAME="Linux Titan"
-VERSION="45 (demo)"
+NAME="ComiOS"
+VERSION="45"
 RELEASE_TYPE=development
 ID=fedora
 VERSION_ID=45
 PLATFORM_ID="platform:f45"
-PRETTY_NAME="Linux Titan 45 (demo)"
+PRETTY_NAME="ComiOS 45"
 ANSI_COLOR="0;38;2;0;122;255"
 LOGO=fedora-logo-icon
 CPE_NAME="cpe:/o:fedoraproject:fedora:45"
-DEFAULT_HOSTNAME="titan"
+DEFAULT_HOSTNAME="comios"
 HOME_URL="https://github.com/Madmanel/fedora-titan"
 BUG_REPORT_URL="https://github.com/Madmanel/fedora-titan/issues"
-VARIANT="Titan"
+VARIANT="ComiOS"
 VARIANT_ID=titan
 EOF
 
@@ -31,7 +31,7 @@ echo 'vm.swappiness = 10' > /etc/sysctl.d/90-titan-swappiness.conf
 # ---- Sesión en vivo: usuario liveuser, entra solo en Titan
 cat > /usr/libexec/livesys/sessions.d/livesys-titan <<'EOF'
 #!/usr/bin/sh
-# Sesión en vivo de Linux Titan
+# Sesión en vivo de ComiOS
 cat > /etc/sddm.conf.d/90-live.conf <<'SDDM'
 [Autologin]
 User=liveuser

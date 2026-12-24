@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Linux Titan: imagen en vivo de demostración, desde cero (sin partir de otro escritorio). -->
-<image schemaversion="7.4" name="Linux-Titan-Demo">
+<!-- ComiOS: imagen en vivo, desde cero (sin partir de otro escritorio). -->
+<image schemaversion="7.4" name="ComiOS">
 	<description type="system">
-		<author>Linux Titan</author>
+		<author>ComiOS</author>
 		<contact>https://github.com/Madmanel/fedora-titan</contact>
-		<specification>Linux Titan (demo), a Fedora Remix</specification>
+		<specification>ComiOS, a Fedora Remix</specification>
 	</description>
 	<preferences>
 		<version>45</version>
@@ -14,7 +14,7 @@
 		<timezone>Europe/Madrid</timezone>
 		<release-version>45</release-version>
 		<rpm-excludedocs>true</rpm-excludedocs>
-		<type image="iso" publisher="Linux Titan" volid="Linux-Titan-45" application_id="Linux_Titan"
+		<type image="iso" publisher="ComiOS" volid="ComiOS-45" application_id="ComiOS"
 			primary="true" flags="dmsquash" filesystem="erofs" erofscompression="zstd,level=12" mediacheck="true"
 			firmware="uefi" efiparttable="gpt" efifatimagesize="30" kernelcmdline="rhgb quiet"
 			fscreateoptions="-Efragments -C 1048576">
