@@ -174,6 +174,8 @@ class Recorrido:
         if ya or t - self.ultimo >= 0.5:
             self.ultimo = t
             queda = (t - t0) * (tamano - pos) / pos if pos and t - t0 > 5 else None
+            if queda is not None and fase == "escribir":     # después hay que leerlo entero, a un ritmo parecido
+                queda += (t - t0) * tamano / pos
             self.avisar(fase=fase, avance=round(pos / tamano * 100, 2), malo=sum(b - a for a, b in malas), queda=queda)
 
 
