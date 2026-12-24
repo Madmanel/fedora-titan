@@ -1,0 +1,829 @@
+#!/usr/bin/python3
+"""USB de arranque: graba una imagen ISO en un USB y comprueba que ha quedado bien.
+
+Esta ventana corre sin permisos. El motor está en titan_usb.py y trabaja en otro hilo."""
+import os
+import sys
+import threading
+import time
+
+from PySide6.QtCore import QEvent, QLocale, QObject, QPointF, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QPainter, QPen, QPixmap
+from PySide6.QtWidgets import (
+    QApplication, QDialog, QFileDialog, QFrame, QHBoxLayout, QLabel, QMainWindow, QProgressBar,
+    QPushButton, QScrollArea, QSizePolicy, QStackedWidget, QVBoxLayout, QWidget,
+)
+
+import titan_usb as tu
+from titan_common import HOME, accent, init_app, instancia_unica, is_dark, seguir_modo, theme_icon
+
+
+ANCHO = 400             # herramienta pequeña: ventana compacta
+
+
+def tam(b):
+    """Tamaño en unidades decimales, como lo anuncian los USB y las páginas de descarga."""
+    v, u = (b / 1e6, "MB") if b < 1e9 else (b / 1e9, "GB") if b < 1e12 else (b / 1e12, "TB")
+    dec = 0 if u == "MB" or v >= 100 or abs(v - round(v)) < 0.05 else 1
+    return QLocale(QLocale.Spanish).toString(float(v), "f", dec) + " " + u
+
+
+def rato(s):
+    if s < 60:
+        return "queda menos de 1 min"
+    m = round(s / 60)
+    return f"quedan {m} min" if m > 1 else "queda 1 min"
+
+
+def contenido(usb):
+    """Lo que hay ahora en el USB, para que se reconozca antes de borrarlo."""
+    con = [p for p in usb["partes"] if p["nombre"] or p["usado"]]
+    if not con:
+        return ""
+    out = []
+    for p in con[:3]:
+        t = f"«{p['nombre']}»" if p["nombre"] else "Sin nombre"
+        if p["usado"] is not None and p["usado"] >= 1e6:
+            t += f", {tam(p['usado'])} ocupados"
+        out.append(t)
+    if len(con) > 3:
+        out.append(f"{len(con) - 3} más")
+    return "; ".join(out)
+
+
+# ------------------------------------------------------------------ aspecto
+
+def colores():
+    """Los mismos valores que usa el Centro de control."""
+    a = accent()
+    luma = 0.299 * a.red() + 0.587 * a.green() + 0.114 * a.blue()
+    if is_dark():
+        c = dict(bg="#171922", card="#222633", fg="#f2f5fb", dim="#9aa5b8", line="#343a4a", hover="#2c303d",
+                 panel="#222633", suave="#2c3a52", suave_fg="#8fc1ff", peligro="#ff7b86", peligro_bg="#4b2a30",
+                 bien="#8bd49c", sobre_bien="#1d1d1f")
+    else:
+        c = dict(bg="#f3f5fa", card="#ffffff", fg="#1d1d1f", dim="#6f7680", line="#dce2ec", hover="#e5ebf4",
+                 panel="#f0f3f8", suave="#d8e7ff", suave_fg="#14305a", peligro="#c62828", peligro_bg="#fdecea",
+                 bien="#2e7d32", sobre_bien="#ffffff")
+    c.update(acento=a.name(), acento2=a.lighter(110).name(), sobre="#1d1d1f" if luma > 165 else "#ffffff")
+    return c
+
+
+def hoja(c):
+    return f"""
+QMainWindow, QDialog {{ background: {c['bg']}; }}
+QWidget {{ color: {c['fg']}; }}
+QScrollArea, QWidget#lista {{ background: transparent; border: none; }}
+QLabel {{ background: transparent; }}
+QLabel#titulo {{ font-size: 13pt; font-weight: 600; }}
+QLabel#grupo {{ color: {c['dim']}; font-size: 9pt; font-weight: 600; }}
+QLabel#fuerte {{ font-weight: 600; }}
+QLabel#dim {{ color: {c['dim']}; }}
+QLabel#mal {{ color: {c['peligro']}; }}
+QLabel#aviso {{ background: {c['peligro_bg']}; color: {c['peligro']}; border-radius: 8px; padding: 9px 12px; }}
+QFrame#tarjeta {{ background: {c['card']}; border: 1px solid {c['line']}; border-radius: 12px; }}
+QFrame#tarjeta[encima="true"] {{ border: 1px solid {c['acento']}; }}
+QFrame#usb {{ background: transparent; border: 1px solid transparent; border-radius: 9px; }}
+QFrame#usb:hover {{ background: {c['hover']}; }}
+QFrame#usb:focus {{ border: 1px solid {c['acento']}; }}
+QFrame#usb[elegido="true"] {{ background: {c['suave']}; }}
+QFrame#usb[elegido="true"] QLabel {{ color: {c['suave_fg']}; }}
+QPushButton {{ background: {c['card']}; border: 1px solid {c['line']}; border-radius: 8px; padding: 6px 14px; }}
+QPushButton:hover {{ background: {c['hover']}; }}
+QPushButton:focus {{ border: 1px solid {c['acento']}; }}
+QPushButton:disabled {{ color: {c['dim']}; background: {c['panel']}; }}
+QPushButton#primario {{ background: {c['acento']}; color: {c['sobre']}; border: 1px solid {c['acento']}; padding: 6px 22px; }}
+QPushButton#primario:hover {{ background: {c['acento2']}; }}
+QPushButton#primario:disabled {{ background: {c['panel']}; color: {c['dim']}; border-color: {c['line']}; }}
+QProgressBar {{ background: {c['line']}; border: none; border-radius: 2px; max-height: 4px; min-height: 4px; }}
+QProgressBar::chunk {{ background: {c['acento']}; border-radius: 2px; }}
+"""
+
+
+def etiqueta(texto="", nombre="", ajustar=False):
+    e = QLabel(texto)
+    e.setTextFormat(Qt.PlainText)      # los nombres de archivos y de USB no se interpretan como HTML
+    e.setObjectName(nombre)
+    e.setWordWrap(ajustar)
+    return e
+
+
+def boton(texto, primario=False):
+    b = QPushButton(texto)
+    b.setCursor(Qt.PointingHandCursor)
+    if primario:
+        b.setObjectName("primario")
+    return b
+
+
+def tarjeta(margen=16):
+    t = QFrame()
+    t.setObjectName("tarjeta")
+    lay = QVBoxLayout(t)
+    lay.setContentsMargins(margen, margen, margen, margen)
+    return t, lay
+
+
+def marca(tipo, lado, dpr):
+    """Círculo con el estado: bien, mal o pendiente."""
+    c = colores()
+    pm = QPixmap(QSize(lado, lado) * dpr)
+    pm.setDevicePixelRatio(dpr)
+    pm.fill(Qt.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.Antialiasing)
+    p.scale(lado / 20, lado / 20)
+    if tipo == "pendiente":
+        p.setPen(QPen(QColor(c["line"]), 1.6))
+        p.drawEllipse(QPointF(10, 10), 8, 8)
+    elif tipo == "ahora":
+        p.setPen(QPen(QColor(c["acento"]), 1.6))
+        p.drawEllipse(QPointF(10, 10), 8, 8)
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(c["acento"]))
+        p.drawEllipse(QPointF(10, 10), 3.4, 3.4)
+    else:
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(c["bien" if tipo == "bien" else "peligro"]))
+        p.drawEllipse(QPointF(10, 10), 9, 9)
+        p.setPen(QPen(QColor(c["sobre_bien"]), 1.8, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+        if tipo == "bien":
+            p.drawPolyline([QPointF(6, 10.3), QPointF(8.8, 13), QPointF(14, 7.4)])
+        else:
+            p.drawLine(QPointF(10, 5.8), QPointF(10, 10.8))
+            p.drawPoint(QPointF(10, 14))
+    p.end()
+    return pm
+
+
+class Nombre(QLabel):
+    """Una línea que se recorta por el medio si no cabe (los nombres de las ISO son largos)."""
+
+    def __init__(self, nombre=""):
+        super().__init__()
+        self.setTextFormat(Qt.PlainText)
+        self.setObjectName(nombre)
+        self.entero = ""
+        self.setMinimumWidth(40)
+
+    def poner(self, texto):
+        self.entero = texto
+        self.recortar()
+
+    def recortar(self):
+        corto = self.fontMetrics().elidedText(self.entero, Qt.ElideMiddle, self.width())
+        self.setText(corto)
+        self.setToolTip(self.entero if corto != self.entero else "")
+
+    def sizeHint(self):
+        return QSize(120, super().sizeHint().height())
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self.recortar()
+
+
+class Icono(QLabel):
+    def __init__(self, nombre, lado):
+        super().__init__()
+        self.lado = lado
+        self.setFixedSize(lado, lado)
+        self.poner(nombre)
+
+    def poner(self, nombre):
+        self.nombre = nombre
+        self.setPixmap(theme_icon(nombre, "drive-harddisk").pixmap(QSize(self.lado, self.lado)))
+
+
+# ------------------------------------------------------------------ piezas
+
+class FilaUsb(QFrame):
+    pulsada = Signal(str)
+
+    def __init__(self, u, falta):
+        super().__init__()
+        self.ruta, self.cabe = u["ruta"], not falta
+        self.setObjectName("usb")
+        self.setEnabled(self.cabe)
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(8, 5, 10, 5)
+        lay.setSpacing(10)
+        self.icono = Icono("media-flash-sd-mmc" if u["tarjeta"] else "drive-removable-media-usb", 28)
+        lay.addWidget(self.icono)
+        col = QVBoxLayout()
+        col.setSpacing(0)
+        n = Nombre("fuerte")
+        n.poner(u["nombre"])
+        col.addWidget(n)
+        d = Nombre("mal" if falta else "dim")
+        d.poner(f"Es demasiado pequeño: hacen falta {tam(falta)}" if falta else contenido(u) or "Sin archivos a la vista")
+        col.addWidget(d)
+        lay.addLayout(col, 1)
+        lay.addWidget(etiqueta(tam(u["tamano"])))
+        if self.cabe:
+            self.setCursor(Qt.PointingHandCursor)
+            self.setFocusPolicy(Qt.StrongFocus)
+        self.setAccessibleName(f"{u['nombre']}, {tam(u['tamano'])}")
+
+    def marcar(self, si):
+        self.setProperty("elegido", si)
+        for w in (self, *self.findChildren(QLabel)):
+            w.style().unpolish(w)
+            w.style().polish(w)
+
+    def mousePressEvent(self, _):
+        self.pulsada.emit(self.ruta)
+
+    def keyPressEvent(self, e):
+        if e.key() in (Qt.Key_Space, Qt.Key_Return, Qt.Key_Enter):
+            self.pulsada.emit(self.ruta)
+        else:
+            super().keyPressEvent(e)
+
+
+class Pregunta(QDialog):
+    """Confirmación antes de borrar: enseña qué USB es, su tamaño y lo que contiene."""
+
+    def __init__(self, padre, u, titulo, texto, ok):
+        super().__init__(padre)
+        self.setWindowTitle(titulo)
+        self.setFixedWidth(380)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(16, 14, 16, 14)
+        lay.setSpacing(10)
+        lay.addWidget(etiqueta(texto, ajustar=True))
+        t, tl = tarjeta(10)
+        f = QHBoxLayout()
+        f.setSpacing(10)
+        f.addWidget(Icono("media-flash-sd-mmc" if u["tarjeta"] else "drive-removable-media-usb", 32))
+        col = QVBoxLayout()
+        col.setSpacing(2)
+        col.addWidget(etiqueta(f"{u['nombre']}, {tam(u['tamano'])}", "fuerte", True))
+        col.addWidget(etiqueta(contenido(u) or "No se ven archivos dentro", "dim", True))
+        f.addLayout(col, 1)
+        tl.addLayout(f)
+        lay.addWidget(t)
+        lay.addWidget(etiqueta("Se borrará todo y no se podrá recuperar.", "aviso", True))
+        pie = QHBoxLayout()
+        pie.addStretch(1)
+        no, si = boton("Cancelar"), boton(ok, True)
+        no.clicked.connect(self.reject)
+        si.clicked.connect(self.accept)
+        si.setAutoDefault(False)
+        no.setDefault(True)           # Intro no borra nada
+        pie.addWidget(no)
+        pie.addWidget(si)
+        lay.addLayout(pie)
+        no.setFocus()
+
+    def showEvent(self, e):
+        self.setFixedHeight(self.layout().totalHeightForWidth(self.width()))
+        super().showEvent(e)
+
+
+class Paso(QWidget):
+    """Una fase del trabajo con su barra."""
+
+    def __init__(self, texto):
+        super().__init__()
+        self.estado = "pendiente"
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(6)
+        f = QHBoxLayout()
+        f.setSpacing(8)
+        self.marca = QLabel()
+        self.marca.setFixedSize(16, 16)
+        self.texto, self.detalle = etiqueta(texto), etiqueta("", "dim")
+        f.addWidget(self.marca)
+        f.addWidget(self.texto, 1)
+        f.addWidget(self.detalle)
+        lay.addLayout(f)
+        self.barra = QProgressBar()
+        self.barra.setTextVisible(False)
+        self.barra.setRange(0, 1000)
+        lay.addWidget(self.barra)
+
+    def poner(self, estado, detalle="", parte=0.0):
+        self.estado = estado
+        self.detalle.setText(detalle)
+        self.barra.setRange(0, 0 if parte is None else 1000)
+        self.barra.setValue(int((parte or 0) * 1000))
+        self.pintar()
+
+    def pintar(self):
+        self.marca.setPixmap(marca(self.estado, 16, self.devicePixelRatioF()))
+
+
+class Trabajo(QObject):
+    """Ejecuta el motor en un hilo. «avance» llega como mucho unas pocas veces por segundo."""
+    avance = Signal(str, float, float)
+    fin = Signal(str, str)             # resultado (bien, cancelado, permiso, error) y texto
+
+    def __init__(self, padre):
+        super().__init__(padre)
+        self.cancelar, self.hilo, self.ultimo = threading.Event(), None, ("", 0)
+
+    def en_marcha(self):
+        return self.hilo is not None
+
+    def empezar(self, fn):
+        self.cancelar.clear()
+        self.ultimo = ("", 0)
+        self.hilo = threading.Thread(target=self._correr, args=(fn,), daemon=True)
+        self.hilo.start()
+
+    def _avisar(self, fase, hecho, total):
+        ahora = time.monotonic()
+        if fase != self.ultimo[0] or ahora - self.ultimo[1] > 0.2 or hecho == total:
+            self.ultimo = (fase, ahora)
+            self.avance.emit(fase, hecho, total)
+
+    def _correr(self, fn):
+        try:
+            fn(tu.Motor(self._avisar, self.cancelar))
+            r = ("bien", "")
+        except tu.Cancelado:
+            r = ("cancelado", "")
+        except tu.SinPermiso:
+            r = ("permiso", "")
+        except tu.Fallo as e:
+            r = ("error", str(e))
+        except Exception as e:                 # que un fallo inesperado no deje la ventana esperando
+            r = ("error", f"Ha ocurrido un error inesperado: {e}")
+        self.hilo = None
+        self.fin.emit(*r)
+
+
+# ------------------------------------------------------------------ ventana
+
+class Ventana(QMainWindow):
+    leidos = Signal(object, str)
+
+    def __init__(self):
+        super().__init__()
+        self.setWindowTitle("USB de arranque")
+        self.setAcceptDrops(True)
+        self.imagen, self.usbs, self.sel, self.filas, self.error_usb = None, None, None, {}, ""
+        self.accion, self.escrito, self.muestras, self.cerrar_luego = "", False, [], False
+
+        self.paginas = QStackedWidget()
+        self.setCentralWidget(self.paginas)
+        for p in (self._pagina_elegir(), self._pagina_trabajo(), self._pagina_final()):
+            self.paginas.addWidget(p)
+            p.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Ignored)   # el alto lo pone cada página
+        self.paginas.currentChanged.connect(lambda _: self.ajustar())
+
+        self.trabajo = Trabajo(self)
+        self.trabajo.avance.connect(self.avanzar)
+        self.trabajo.fin.connect(self.acabar)
+        self.leidos.connect(self.poner_usbs)
+        self.leyendo = self.releer = False
+        self.huella = tu.huella_conectados()
+        self.reloj = QTimer(self, interval=1000)
+        self.reloj.timeout.connect(self.mirar)
+        self.reloj.start()
+        self.tema()
+        seguir_modo(lambda _: self.tema())
+        self.pintar()
+        self.leer()
+
+    # ---- páginas
+
+    @staticmethod
+    def _hoja():
+        w = QWidget()
+        lay = QVBoxLayout(w)
+        lay.setContentsMargins(14, 12, 14, 12)
+        lay.setSpacing(6)
+        return w, lay
+
+    def _pagina_elegir(self):
+        w, lay = self._hoja()
+        lay.addWidget(etiqueta("Imagen", "grupo"))
+        self.t_imagen, tl = tarjeta(10)
+        f = QHBoxLayout()
+        f.setSpacing(10)
+        self.i_imagen = Icono("media-optical", 32)
+        f.addWidget(self.i_imagen)
+        col = QVBoxLayout()
+        col.setSpacing(0)
+        self.n_imagen, self.d_imagen = Nombre("fuerte"), etiqueta("", "dim", True)
+        col.addWidget(self.n_imagen)
+        col.addWidget(self.d_imagen)
+        f.addLayout(col, 1)
+        self.b_imagen = boton("Elegir…")
+        self.b_imagen.clicked.connect(self.elegir_imagen)
+        f.addWidget(self.b_imagen)
+        tl.addLayout(f)
+        lay.addWidget(self.t_imagen)
+        lay.addSpacing(4)
+        lay.addWidget(etiqueta("USB", "grupo"))
+        t, self.l_usb = tarjeta(4)
+        self.vacio = QWidget()
+        v = QHBoxLayout(self.vacio)
+        v.setContentsMargins(8, 5, 8, 5)
+        v.setSpacing(10)
+        self.i_vacio = Icono("drive-removable-media-usb", 28)
+        v.addWidget(self.i_vacio)
+        col = QVBoxLayout()
+        col.setSpacing(0)
+        self.t_vacio, self.d_vacio = etiqueta("", "fuerte"), etiqueta("", "dim", True)
+        col.addWidget(self.t_vacio)
+        col.addWidget(self.d_vacio)
+        v.addLayout(col, 1)
+        self.l_usb.addWidget(self.vacio, 1)
+        self.zona = QScrollArea()
+        self.zona.setWidgetResizable(True)
+        self.zona.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.zona.viewport().setAutoFillBackground(False)
+        self.lista = QWidget()
+        self.lista.setObjectName("lista")
+        self.l_filas = QVBoxLayout(self.lista)
+        self.l_filas.setContentsMargins(0, 0, 0, 0)
+        self.l_filas.setSpacing(2)
+        self.l_filas.addStretch(1)
+        self.zona.setWidget(self.lista)
+        self.l_usb.addWidget(self.zona, 1)
+        lay.addWidget(t)
+        lay.addStretch(1)
+        lay.addSpacing(4)
+        pie = QHBoxLayout()
+        self.b_vaciar = boton("Vaciar USB…")
+        self.b_vaciar.setToolTip("Borra el USB y lo deja con todo su espacio para guardar archivos")
+        self.b_vaciar.clicked.connect(self.vaciar)
+        self.b_grabar = boton("Grabar…", True)
+        self.b_grabar.clicked.connect(self.grabar)
+        pie.addWidget(self.b_vaciar)
+        pie.addStretch(1)
+        pie.addWidget(self.b_grabar)
+        lay.addLayout(pie)
+        return w
+
+    def _pagina_trabajo(self):
+        w, lay = self._hoja()
+        self.t_trabajo, self.s_trabajo = etiqueta("", "titulo"), etiqueta("", "dim", True)
+        lay.addWidget(self.t_trabajo)
+        lay.addWidget(self.s_trabajo)
+        lay.addSpacing(2)
+        t, tl = tarjeta(12)
+        tl.setSpacing(12)
+        self.p_grabar, self.p_comprobar = Paso("Grabar"), Paso("Comprobar")
+        tl.addWidget(self.p_grabar)
+        tl.addWidget(self.p_comprobar)
+        lay.addWidget(t)
+        lay.addStretch(1)
+        pie = QHBoxLayout()
+        pie.addStretch(1)
+        self.b_cancelar = boton("Cancelar")
+        self.b_cancelar.clicked.connect(self.cancelar)
+        pie.addWidget(self.b_cancelar)
+        lay.addLayout(pie)
+        return w
+
+    def _pagina_final(self):
+        w, lay = self._hoja()
+        lay.addStretch(1)
+        self.m_final = QLabel()
+        self.m_final.setFixedSize(36, 36)
+        self.m_final.tipo = "bien"
+        lay.addWidget(self.m_final, 0, Qt.AlignHCenter)
+        lay.addSpacing(2)
+        self.t_final, self.d_final = etiqueta("", "titulo", True), etiqueta("", "dim", True)
+        for e in (self.t_final, self.d_final):
+            e.setAlignment(Qt.AlignCenter)
+            lay.addWidget(e)
+        self.d_final.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        lay.addStretch(1)
+        pie = QHBoxLayout()
+        pie.addStretch(1)
+        self.b_volver, self.b_expulsar = boton("Volver"), boton("Expulsar USB", True)
+        self.b_volver.clicked.connect(self.volver)
+        self.b_expulsar.clicked.connect(self.expulsar)
+        pie.addWidget(self.b_volver)
+        pie.addWidget(self.b_expulsar)
+        lay.addLayout(pie)
+        return w
+
+    # ---- aspecto
+
+    def tema(self):
+        self.setStyleSheet(hoja(colores()))
+        for i in self.findChildren(Icono):
+            i.poner(i.nombre)
+        for p in self.findChildren(Paso):
+            p.pintar()
+        self.pintar_final()
+
+    def pintar_final(self):
+        self.m_final.setPixmap(marca(self.m_final.tipo, 36, self.devicePixelRatioF()))
+
+    def pintar(self):
+        im = self.imagen
+        if not im:
+            self.n_imagen.poner("Elige una imagen")
+            self.d_imagen.setText("O arrastra aquí un .iso o .img")
+        else:
+            self.n_imagen.poner(im["nombre"])
+            self.d_imagen.setText(im["problema"] or tam(im["tamano"]) + (
+                ". Windows: el USB arrancará en equipos UEFI" if im["clase"] == "windows" else ""))
+        self.d_imagen.setObjectName("mal" if im and im["problema"] else "dim")
+        self.d_imagen.style().unpolish(self.d_imagen)
+        self.d_imagen.style().polish(self.d_imagen)
+        self.b_imagen.setText("Cambiar…" if im else "Elegir…")
+        lista = self.usbs or []
+        self.vacio.setVisible(not lista)
+        self.zona.setVisible(bool(lista))
+        self.ajustar()
+        if self.usbs is None:
+            self.t_vacio.setText("Buscando…")
+            self.d_vacio.setText("")
+        elif self.error_usb:
+            self.t_vacio.setText("No se pueden ver los USB")
+            self.d_vacio.setText(self.error_usb)
+        else:
+            self.t_vacio.setText("Conecta un USB")
+            self.d_vacio.setText("Los discos internos y externos no se muestran.")
+        for ruta, f in self.filas.items():
+            f.marcar(ruta == self.sel)
+        self.b_vaciar.setEnabled(bool(self.usb()))
+        self.b_grabar.setEnabled(bool(im and not im["problema"] and self.usb() and self.filas[self.sel].cabe))
+
+    def ajustar(self):
+        """Ventana compacta de tamaño fijo: crece con la lista hasta tres USB; con más, se desplaza."""
+        filas = list(self.filas.values())
+        if filas:
+            alto = max(f.sizeHint().height() for f in filas)
+            self.zona.setFixedHeight(alto * min(3, len(filas)) + 2 * (min(3, len(filas)) - 1))
+        lay = self.paginas.currentWidget().layout()
+        lay.activate()
+        self.setFixedSize(ANCHO, max(210, lay.totalHeightForWidth(ANCHO)))
+
+    # ---- USB conectados
+
+    def usb(self):
+        return next((u for u in self.usbs or [] if u["ruta"] == self.sel), None)
+
+    def mirar(self):
+        if self.trabajo.en_marcha() or self.isMinimized():
+            return
+        h = tu.huella_conectados()
+        if h != self.huella:
+            self.huella = h
+            self.leer()
+            QTimer.singleShot(2000, self.leer)     # los nombres de las particiones tardan un poco más
+
+    def leer(self):
+        if self.leyendo:
+            self.releer = True
+            return
+        self.leyendo = True
+
+        def correr():
+            try:
+                self.leidos.emit(tu.leer_usb(), "")
+            except Exception as e:
+                self.leidos.emit([], str(e))
+        threading.Thread(target=correr, daemon=True).start()
+
+    def poner_usbs(self, lista, error):
+        self.leyendo = False
+        if self.releer:
+            self.releer = False
+            QTimer.singleShot(300, self.leer)
+        if lista != self.usbs or error != self.error_usb:
+            self.usbs, self.error_usb = lista, error
+            self.hacer_filas()
+
+    def hacer_filas(self):
+        for f in self.filas.values():
+            self.l_filas.removeWidget(f)
+            f.hide()
+            f.deleteLater()
+        self.filas = {}
+        hace_falta = tu.necesario(self.imagen) if self.imagen and not self.imagen["problema"] else 0
+        for i, u in enumerate(self.usbs or []):
+            f = FilaUsb(u, hace_falta if hace_falta > u["tamano"] else 0)
+            f.pulsada.connect(self.elegir_usb)
+            self.l_filas.insertWidget(i, f)
+            self.filas[u["ruta"]] = f
+        caben = [r for r, f in self.filas.items() if f.cabe]
+        if self.sel not in caben:
+            self.sel = caben[0] if len(caben) == 1 else None    # con varios, que lo elija la persona
+        self.pintar()
+
+    def elegir_usb(self, ruta):
+        self.sel = ruta
+        self.pintar()
+
+    # ---- imagen
+
+    def elegir_imagen(self):
+        inicio = os.path.dirname(self.imagen["ruta"]) if self.imagen else next(
+            (p for p in (os.path.join(HOME, "Descargas"), os.path.join(HOME, "Downloads")) if os.path.isdir(p)), HOME)
+        ruta, _ = QFileDialog.getOpenFileName(self, "Elegir imagen", inicio,
+                                              "Imágenes de disco (*.iso *.ISO *.img *.IMG *.raw);;Todos los archivos (*)")
+        if ruta:
+            self.poner_imagen(ruta)
+
+    def poner_imagen(self, ruta):
+        if self.trabajo.en_marcha():
+            return
+        self.imagen = tu.leer_imagen(os.path.abspath(ruta))
+        self.paginas.setCurrentIndex(0)
+        self.hacer_filas()
+
+    def recibir(self, args, cwd=None):
+        for a in args:
+            if not a.startswith("-"):
+                self.poner_imagen(os.path.join(cwd or os.getcwd(), a))
+                break
+
+    @staticmethod
+    def _soltado(e):
+        return next((u.toLocalFile() for u in e.mimeData().urls() if u.isLocalFile()), "")
+
+    def _encima(self, si):
+        self.t_imagen.setProperty("encima", si)
+        self.t_imagen.style().unpolish(self.t_imagen)
+        self.t_imagen.style().polish(self.t_imagen)
+
+    def dragEnterEvent(self, e):
+        if self._soltado(e) and not self.trabajo.en_marcha():
+            e.acceptProposedAction()
+            self._encima(True)
+
+    def dragLeaveEvent(self, _):
+        self._encima(False)
+
+    def dropEvent(self, e):
+        self._encima(False)
+        self.poner_imagen(self._soltado(e))
+
+    # ---- trabajo
+
+    def grabar(self):
+        im, u = self.imagen, self.usb()
+        if Pregunta(self, u, "Grabar en este USB", f"Vas a grabar «{im['nombre']}» en:", "Borrar y grabar").exec():
+            self.empezar("grabar", lambda m: m.grabar(im, u), f"Grabando en {u['nombre']}")
+
+    def vaciar(self):
+        u = self.usb()
+        if Pregunta(self, u, "Vaciar este USB", "Quedará vacío y con todo su espacio para guardar archivos.",
+                    "Borrar todo").exec():
+            self.empezar("vaciar", lambda m: m.vaciar(u), f"Vaciando {u['nombre']}")
+
+    def empezar(self, accion, fn, titulo):
+        self.accion, self.usado, self.escrito, self.muestras = accion, self.usb(), False, []
+        self.t_trabajo.setText(titulo)
+        self.s_trabajo.setText("No desconectes el USB ni apagues el equipo.")
+        self.p_grabar.texto.setText("Grabar" if accion == "grabar" else "Borrar")
+        self.p_grabar.poner("ahora", "Preparando…", None)
+        self.p_comprobar.poner("pendiente")
+        self.p_comprobar.setVisible(accion == "grabar")
+        self.b_cancelar.setVisible(accion == "grabar")
+        self.b_cancelar.setEnabled(True)
+        self.paginas.setCurrentIndex(1)
+        self.trabajo.empezar(fn)
+
+    def avanzar(self, fase, hecho, total):
+        if fase not in ("grabar", "comprobar") or not total:
+            return
+        ahora = time.monotonic()
+        if fase == "comprobar" and self.p_comprobar.estado != "ahora":
+            self.muestras = []
+            self.p_grabar.poner("bien", "Hecho", 1)
+        self.escrito = True
+        # Velocidad de los últimos segundos
+        self.muestras = [m for m in self.muestras if ahora - m[0] < 12] + [(ahora, hecho)]
+        t0, h0 = self.muestras[0]
+        detalle = f"{min(99, int(hecho * 100 / total))} %"
+        if ahora - t0 > 2 and hecho > h0:
+            v = (hecho - h0) / (ahora - t0)
+            detalle += f", {tam(v)}/s, {rato((total - hecho) / v)}"
+        if hecho >= total:
+            detalle = "Terminando…"
+        (self.p_grabar if fase == "grabar" else self.p_comprobar).poner("ahora", detalle, hecho / total)
+
+    def cancelar(self):
+        self.b_cancelar.setEnabled(False)
+        self.s_trabajo.setText("Cancelando…")
+        self.trabajo.cancelar.set()
+
+    def acabar(self, resultado, texto):
+        self.b_volver.setText("Volver")
+        self.b_volver.setEnabled(True)
+        self.b_expulsar.setVisible(resultado == "bien")
+        self.b_expulsar.setEnabled(True)
+        self.huella = tu.huella_conectados()
+        self.leer()
+        QTimer.singleShot(2000, self.leer)
+        if self.cerrar_luego:
+            self.close()
+            return
+        if resultado == "permiso" or (resultado == "cancelado" and not self.escrito):
+            self.volver()                # no se ha tocado nada: se queda todo elegido
+            return
+        a_medias = "El USB ha quedado a medias. Vacíalo o vuelve a grabarlo para poder usarlo."
+        if resultado == "bien" and self.accion == "grabar":
+            titulo = "El USB está listo"
+            texto = ("Se ha comprobado que está bien grabado. Para usarlo, enciende el equipo con él puesto y "
+                     "elígelo en el menú de arranque (F12, F8 o Esc).")
+        elif resultado == "bien":
+            titulo, texto = "El USB está vacío", "Ya puedes guardar archivos en él."
+        elif resultado == "cancelado":
+            titulo, texto = "Grabación cancelada", a_medias
+        else:
+            titulo = "No se ha podido grabar" if self.accion == "grabar" else "No se ha podido vaciar"
+            if self.escrito and self.p_comprobar.estado != "ahora":
+                texto += "\n" + a_medias
+        self.final("bien" if resultado == "bien" else "mal", titulo, texto)
+
+    def final(self, tipo, titulo, texto):
+        self.m_final.tipo = tipo
+        self.pintar_final()
+        self.t_final.setText(titulo)
+        self.d_final.setText(texto)
+        self.paginas.setCurrentIndex(2)
+        self.ajustar()
+        if not self.isActiveWindow():
+            QApplication.alert(self)
+
+    def volver(self):
+        self.paginas.setCurrentIndex(0)
+        self.pintar()
+
+    def expulsar(self):
+        self.b_expulsar.setEnabled(False)
+        self.b_volver.setEnabled(False)
+        usb = self.usado
+
+        def fin(resultado, texto):
+            self.b_volver.setEnabled(True)
+            if resultado == "bien":
+                self.b_expulsar.hide()
+                self.final("bien", "Ya puedes desconectar el USB", "")
+            else:
+                self.b_expulsar.setEnabled(True)
+                self.d_final.setText(texto or "No se ha podido expulsar el USB.")
+            self.leer()
+        t = Trabajo(self)
+        t.fin.connect(fin)
+        t.empezar(lambda _m: tu.expulsar(usb))
+
+    def closeEvent(self, e):
+        if not self.trabajo.en_marcha():
+            e.accept()
+            return
+        e.ignore()
+        if self.accion != "grabar" or self.cerrar_luego:
+            return
+        d = QDialog(self)
+        d.setWindowTitle("Se está grabando un USB")
+        d.setFixedWidth(380)
+        lay = QVBoxLayout(d)
+        lay.setContentsMargins(16, 14, 16, 14)
+        lay.setSpacing(12)
+        lay.addWidget(etiqueta("Si cierras ahora, el USB quedará a medias y no servirá hasta que lo vuelvas a grabar.",
+                               ajustar=True))
+        pie = QHBoxLayout()
+        pie.addStretch(1)
+        si, no = boton("Cancelar grabación y cerrar"), boton("Seguir grabando", True)
+        si.clicked.connect(d.accept)
+        no.clicked.connect(d.reject)
+        si.setAutoDefault(False)
+        no.setDefault(True)
+        pie.addWidget(si)
+        pie.addWidget(no)
+        lay.addLayout(pie)
+        if d.exec():
+            if self.trabajo.en_marcha():
+                self.cerrar_luego = True     # se cierra al soltar el USB
+                self.cancelar()
+            else:
+                self.close()
+
+    def event(self, e):
+        if e.type() == QEvent.WindowActivate and hasattr(self, "leyendo") and not self.trabajo.en_marcha():
+            self.leer()
+        return super().event(e)
+
+
+def main():
+    app = QApplication(sys.argv)
+    init_app(app, "titan-usb", "titan-usb")
+    v = None
+
+    def recibir(args, cwd=None):
+        if v is not None:
+            v.recibir(args, cwd)
+    if not instancia_unica("titan-usb", sys.argv[1:], recibir):
+        return 0
+    v = Ventana()
+    v.recibir(sys.argv[1:])
+    v.show()
+    return app.exec()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -80,6 +80,7 @@
         "titan-control",
         "qt-firewall",
         "org.fedoraproject.MediaWriter",
+        "titan-usb",
         "titan-monitor",
         "titan-terminal",
         "sddm_conf",
