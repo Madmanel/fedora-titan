@@ -96,6 +96,38 @@ def main():
             {"critical_warning": 0, "media_errors": 0, "percentage_used": 95}}
     assert i(nvme)["estado"] == "riesgo"
 
+    # lo que permite cada conexión, con un /sys inventado
+    def sys_de(dev, **archivos):
+        raiz = tempfile.mkdtemp(dir=tp.ESTADO)
+        os.makedirs(f"{raiz}/devices/puerto/disco/{dev}")
+        os.makedirs(f"{raiz}/class/block")
+        os.symlink(f"{raiz}/devices/puerto/disco/{dev}", f"{raiz}/class/block/{dev}")
+        for k, v in archivos.items():
+            with open(f"{raiz}/devices/puerto/{k}", "w", encoding="ascii") as fh:
+                fh.write(v + "\n")
+        return raiz
+
+    def sata(ahora, tope):
+        return {"interface_speed": {k: {"units_per_second": v, "bits_per_unit": 100000000}
+                                    for k, v in (("current", ahora), ("max", tope)) if v}}
+    c = ts.conexion("sda", sata(30, 60), sys_de("sda"))
+    assert (c["nombre"], c["limite"]) == ("SATA a 3 Gb/s", 300e6) and "SATA a 6 Gb/s" in c["aviso"], c
+    c = ts.conexion("sda", sata(60, 60), sys_de("sda", idVendor="1", speed="480"))
+    assert (c["nombre"], c["limite"]) == ("USB 2.0", 60e6) and c["aviso"], c
+    c = ts.conexion("sda", sata(30, 30), sys_de("sda", idVendor="1", speed="5000"))
+    assert (c["nombre"], c["limite"], c["aviso"]) == ("SATA a 3 Gb/s", 300e6, ""), c
+    c = ts.conexion("nvme0n1", {}, sys_de("nvme0n1", current_link_speed="8.0 GT/s PCIe", current_link_width="4",
+                                          max_link_speed="16.0 GT/s PCIe", max_link_width="4"))
+    assert (c["nombre"], c["limite"]) == ("PCIe 3.0 x4", 3940e6) and "PCIe 4.0 x4" in c["aviso"], c
+    raiz = sys_de("otro", current_link_speed="8.0 GT/s PCIe", current_link_width="4")
+    sub = raiz + "/devices/virtual/nvme-subsystem/nvme-subsys0"
+    os.makedirs(sub + "/nvme0n1")
+    os.makedirs(sub + "/nvme0")
+    os.symlink(raiz + "/devices/puerto", sub + "/nvme0/device")
+    os.symlink(sub + "/nvme0n1", raiz + "/class/block/nvme0n1")
+    assert ts.conexion("nvme0n1", {}, raiz)["limite"] == 3940e6
+    assert ts.conexion("sda", {}, sys_de("sda")) is None
+
     motor = tp.Motor(pruebas=True)
     nunca = lambda: False  # noqa: E731
     lecturas = []

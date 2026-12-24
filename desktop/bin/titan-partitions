@@ -741,6 +741,49 @@ def duracion(seg):
     return f"quedan unas {h} horas" if h < 48 else f"quedan unos {round(h / 24)} días"
 
 
+def ritmo(b):
+    m, n = b / 1e6, QLocale(QLocale.Spanish).toString
+    return f"{n(m / 1000, 'f', 1)} GB/s" if m >= 1000 else f"{n(m, 'f', 0 if m >= 10 else 1)} MB/s"
+
+
+class BarrasVelocidad(QWidget):
+    """Una barra por medida: el fondo es lo que permite la conexión y lo lleno, lo que da el disco."""
+    FILA = 24
+
+    def poner(self, conexion, lectura, escritura):
+        tope = conexion["limite"] if conexion else max(lectura, escritura or 0)
+        self.filas = [(n, v, min(1.0, v / tope), f"{v / tope * 100:.0f} %" if conexion else "")
+                      for n, v in (("Lectura", lectura), ("Escritura", escritura)) if v]
+        self.teorica = f"Teórica: {ritmo(tope)} · {conexion['nombre']}" if conexion else ""
+        self.setFixedHeight(self.FILA * (len(self.filas) + bool(conexion)))
+        self.setAccessibleName(". ".join([self.teorica] + [f"{n}: {ritmo(v)}" for n, v, _, _ in self.filas]))
+        self.update()
+
+    def paintEvent(self, _):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        c, w, y = colores(), self.width(), 0
+        izq, der = 70, 122
+        centro = Qt.AlignVCenter
+        if self.teorica:
+            p.setPen(QColor(c["dim"]))
+            p.drawText(QRectF(0, y, w, self.FILA), Qt.AlignLeft | centro, self.teorica)
+            y += self.FILA
+        for nombre, v, lleno, parte in self.filas:
+            p.setPen(QColor(c["fg"]))
+            p.drawText(QRectF(0, y, izq, self.FILA), Qt.AlignLeft | centro, nombre)
+            p.drawText(QRectF(w - der, y, der - 44, self.FILA), Qt.AlignRight | centro, ritmo(v))
+            p.setPen(QColor(c["dim"]))
+            p.drawText(QRectF(w - 44, y, 44, self.FILA), Qt.AlignRight | centro, parte)
+            r = QRectF(izq, y + self.FILA / 2 - 4, w - izq - der - 4, 8)
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(c["line"]))
+            p.drawRoundedRect(r, 4, 4)
+            p.setBrush(QColor(c["acento"]))
+            p.drawRoundedRect(QRectF(r.left(), r.top(), max(8.0, r.width() * lleno), 8), 4, 4)
+            y += self.FILA
+
+
 class DialogoSalud(QDialog):
     """Estado del disco según él mismo, buscar sectores dañados y recuperarlo borrándolo entero."""
     ESTADOS = {"bien": ("hecho", "El disco está bien"), "riesgo": ("aviso", "El disco tiene daños"),
@@ -772,7 +815,10 @@ class DialogoSalud(QDialog):
         self.detalle.setWordWrap(True)
         g.addWidget(self.ic, 0, 0)
         g.addWidget(self.estado, 0, 1)
-        g.addWidget(self.detalle, 1, 1)
+        self.barras = BarrasVelocidad()
+        self.barras.hide()
+        g.addWidget(self.barras, 1, 1)
+        g.addWidget(self.detalle, 2, 1)
         lay.addWidget(tar)
         self.filas = QWidget()
         f = QGridLayout(self.filas)
@@ -784,7 +830,7 @@ class DialogoSalud(QDialog):
         self.t_recup = "Lo escribe y lo comprueba entero para que aparte los sectores malos. Borra todo lo que tiene."
         for i, (t, x, b, fn) in enumerate((
                 ("Buscar sectores dañados", "Lee el disco entero sin cambiar nada.", self.b_buscar, self.buscar),
-                ("Medir la velocidad", "Lectura, escritura y tiempo de respuesta. No borra nada.", self.b_vel, self.medir),
+                ("Medir la velocidad", "Compara la velocidad real con la teórica. No borra nada.", self.b_vel, self.medir),
                 ("Recuperar el disco", self.t_recup, self.b_recup, self.recuperar))):
             c = QVBoxLayout()
             c.setSpacing(1)
@@ -813,6 +859,7 @@ class DialogoSalud(QDialog):
         v.pedir({"orden": "salud", "disco": d.ruta}, self.salud)
 
     def poner(self, tipo, titulo, lineas):
+        self.barras.hide()
         self.ic.setPixmap(marca(tipo, self.devicePixelRatioF()))
         self.estado.setText(titulo)
         self.detalle.setText("\n".join(lineas))
@@ -917,7 +964,7 @@ class DialogoSalud(QDialog):
             self.poner("espera", "Parado antes de terminar",
                        ["El disco se ha quedado a medio borrar." if self.orden == "recuperar" else "No se ha cambiado nada."])
         elif self.orden == "velocidad":
-            self.poner("hecho", "Velocidad del disco", self.rapidez(x))
+            self.velocidad(x)
         elif self.orden == "recuperar":
             tipo, titulo = self.VALE[x["vale"]]
             t = [x["por"]]
@@ -934,21 +981,24 @@ class DialogoSalud(QDialog):
         else:
             self.poner("aviso" if x["lentos"] else "hecho", "No hay sectores dañados", self.lento(x))
 
-    @staticmethod
-    def rapidez(x):
-        n = QLocale(QLocale.Spanish).toString
-
-        def ritmo(b):
-            m = b / 1e6
-            return f"{n(m / 1000, 'f', 1)} GB/s" if m >= 1000 else f"{n(m, 'f', 0 if m >= 10 else 1)} MB/s"
-        t = f"Lectura: {ritmo(x['lectura'])}"
+    def velocidad(self, x):
+        """Barras de lectura y escritura sobre lo que permite la conexión, y qué significa."""
+        c, t = x["conexion"], []
         if x["final"] < x["principio"] * 0.8:            # lo normal en un disco duro
-            t += f" ({ritmo(x['principio'])} al principio y {ritmo(x['final'])} al final)"
-        usb = ["Está en un puerto USB 2.0, que no pasa de unos 40 MB/s. En uno USB 3 puede ir más rápido."] \
-            if x["usb"] and x["usb"] <= 480 else []
-        return [t, "Escritura: " + (ritmo(x["escritura"]) if x["escritura"] else
-                                    "sin medir. Hace falta una partición montada con 2 GB libres."),
-                f"Tiempo de respuesta: {n(x['respuesta'], 'f', 2 if x['respuesta'] < 1 else 1)} ms"] + usb
+            t.append(f"Al principio lee a {ritmo(x['principio'])} y al final a {ritmo(x['final'])}.")
+        if not x["escritura"]:
+            t.append("Para medir la escritura hace falta una partición montada con 2 GB libres.")
+        t.append(f"Tiempo de respuesta: {QLocale(QLocale.Spanish).toString(x['respuesta'], 'f', 2 if x['respuesta'] < 1 else 1)} ms.")
+        frenada = c and x["lectura"] > c["limite"] * 0.55
+        if x["mecanico"] and x["lectura"] < 50e6 and not frenada:
+            t.append("Es muy lento para un disco duro: puede ser señal de daños.")
+        elif x["mecanico"] and c and not frenada:
+            t.append("Un disco duro no llega al límite de la conexión: lo normal es entre 80 y 250 MB/s.")
+        if c and c["aviso"]:
+            t.append(c["aviso"])
+        self.poner("hecho", "Velocidad real y teórica" if c else "Velocidad del disco", t)
+        self.barras.poner(c, x["lectura"], x["escritura"])
+        self.barras.show()
 
     def medir(self):
         self.lanzar({"orden": "velocidad", "disco": self.d.ruta})

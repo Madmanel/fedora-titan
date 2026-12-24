@@ -4,6 +4,7 @@ dañados y recuperar un disco escribiéndolo entero. Lo usa el ayudante, como ad
 Un disco solo cambia un sector dañado por uno de reserva cuando se escribe en él: por eso
 recuperar() borra el disco entero y después lo lee para comprobarlo."""
 import errno
+import glob
 import json
 import mmap
 import os
@@ -28,23 +29,24 @@ class Parado(Exception):
 
 def leer_salud(ruta):
     """Lo que dice el disco de sí mismo, ya interpretado."""
-    peor = {}
-    for extra in ([], ["-d", "sat"]):       # muchas cajas USB solo responden pidiéndolo así
+    return interpretar(_smartctl(ruta, "-a"))
+
+
+def _smartctl(ruta, que):
+    """El JSON de smartctl. Muchas cajas USB solo responden pidiéndoselo como «sat»."""
+    j = {}
+    for extra in ([], ["-d", "sat"]):
         try:
-            r = subprocess.run(["smartctl", "-j", "-a", *extra, ruta], capture_output=True, text=True,
+            r = subprocess.run(["smartctl", "-j", que, *extra, ruta], capture_output=True, text=True,
                                errors="replace", stdin=subprocess.DEVNULL, env=tp.ENTORNO, timeout=60)
-            datos = json.loads(r.stdout)
+            j = json.loads(r.stdout)
         except FileNotFoundError:
             raise tp.Fallo("Falta la herramienta «smartctl» (paquete smartmontools).")
-        except subprocess.TimeoutExpired:
-            return {"estado": "sin_datos", "motivos": ["El disco no contesta."], "datos": {}}
-        except ValueError:
+        except (subprocess.TimeoutExpired, ValueError):
             continue
-        s = interpretar(datos)
-        if s["estado"] != "sin_datos":
-            return s
-        peor = s
-    return peor or {"estado": "sin_datos", "motivos": ["El disco o su caja USB no informa de su estado."], "datos": {}}
+        if "model_name" in j or "smart_status" in j:
+            break
+    return j
 
 
 def interpretar(j):
@@ -235,7 +237,7 @@ def velocidad(motor, ruta, parar):
             veces += 1
         r = {"lectura": sum(lecturas) / PUNTOS, "principio": lecturas[0], "final": lecturas[-1],
              "respuesta": t / veces * 1000, "escritura": None,
-             "usb": _usb(d["dev"])}
+             "mecanico": bool(tp._sys(d["dev"], "queue/rotational")), "conexion": conexion(d["dev"], _smartctl(ruta, "-i"))}
     except OSError as e:
         if e.errno in (errno.EIO, errno.EREMOTEIO, errno.ENODATA, errno.EILSEQ, errno.ETIMEDOUT):
             raise tp.Fallo("El disco ha dado errores al leer y no se puede medir. Busca antes los sectores dañados.")
@@ -266,17 +268,58 @@ def velocidad(motor, ruta, parar):
     return r
 
 
-def _usb(dev):
-    """Velocidad del puerto USB al que está conectado, en Mbit/s, o None si no va por USB."""
-    r = os.path.realpath(f"/sys/class/block/{dev}")
-    while len(r) > len("/sys/devices"):
-        if os.path.exists(r + "/speed") and os.path.exists(r + "/idVendor"):
-            try:
-                with open(r + "/speed", encoding="ascii") as fh:
-                    return int(float(fh.read()))
-            except (OSError, ValueError):
-                return None
+def _lee(ruta):
+    try:
+        with open(ruta, encoding="ascii") as fh:
+            return fh.read().strip()
+    except (OSError, ValueError):
+        return ""
+
+
+# lo que da cada conexión en MB/s, ya descontada la codificación con que viajan los datos
+USB = {12: ("USB 1.1", 1.5), 480: ("USB 2.0", 60), 5000: ("USB 3 a 5 Gb/s", 500), 10000: ("USB 3 a 10 Gb/s", 1212),
+       20000: ("USB 3 a 20 Gb/s", 2424), 40000: ("USB4 a 40 Gb/s", 4848)}
+SATA = {15: ("SATA a 1,5 Gb/s", 150), 30: ("SATA a 3 Gb/s", 300), 60: ("SATA a 6 Gb/s", 600)}
+PCIE = {"2.5": 250, "5.0": 500, "8.0": 985, "16.0": 1969, "32.0": 3938}       # por carril
+GEN = {"2.5": 1, "5.0": 2, "8.0": 3, "16.0": 4, "32.0": 5}
+
+
+def conexion(dev, smart=None, raiz="/sys"):
+    """Lo máximo que permite la conexión: {"nombre", "limite" en bytes/s, "aviso"}, o None si no se sabe.
+    smart es el JSON de smartctl, que dice a qué velocidad SATA va y cuál admite el disco."""
+    r = os.path.realpath(f"{raiz}/class/block/{dev}")
+    if "/nvme-subsystem/" in r:         # disco «virtual»: la conexión es la de su controlador
+        ctl = sorted(glob.glob(os.path.dirname(r) + "/nvme*/device") or [r])
+        r = os.path.realpath(next((x for x in ctl if os.path.exists(x + "/current_link_width")), ctl[0]))
+    usb = None
+    while len(r) > len(os.path.realpath(raiz)) and not usb:
+        v = _lee(r + "/speed") if os.path.exists(r + "/idVendor") else ""
+        if v:
+            usb = USB.get(int(float(v)))
+        ancho, vel = _lee(r + "/current_link_width"), _lee(r + "/current_link_speed").split(" ")[0]
+        if dev.startswith("nvme") and ancho.isdigit() and vel in PCIE:
+            def pcie(v, n):
+                return f"PCIe {GEN[v]}.0 x{n}", PCIE[v] * int(n)
+            nombre, mb = pcie(vel, ancho)
+            max_v, max_n = _lee(r + "/max_link_speed").split(" ")[0], _lee(r + "/max_link_width")
+            aviso = ""
+            if max_v in PCIE and max_n.isdigit() and pcie(max_v, max_n)[1] > mb:
+                aviso = f"El disco admite {pcie(max_v, max_n)[0]}: en otra ranura puede ir más rápido."
+            return {"nombre": nombre, "limite": mb * 1e6, "aviso": aviso}
         r = os.path.dirname(r)
+    v = (smart or {}).get("interface_speed") or {}
+    ahora, tope = (SATA.get(round(x.get("units_per_second", 0) * x.get("bits_per_unit", 0) / 1e8))
+                   for x in (v.get("current") or {}, v.get("max") or {}))
+    if usb:
+        # manda lo más lento: el puerto USB o el disco que hay dentro de la caja
+        dentro = ahora or tope
+        nombre, mb = dentro if dentro and dentro[1] < usb[1] else usb
+        aviso = "En un puerto USB 3 puede ir más rápido." if usb[1] <= 60 else ""
+        return {"nombre": nombre, "limite": mb * 1e6, "aviso": aviso}
+    if ahora:
+        aviso = f"El disco admite {tope[0]}: puede ir más rápido en otro puerto o con otro cable." \
+            if tope and tope[1] > ahora[1] else ""
+        return {"nombre": ahora[0], "limite": ahora[1] * 1e6, "aviso": aviso}
     return None
 
 
