@@ -11,7 +11,7 @@ from rutas import LOCALES, REPO, TRABAJO
 
 ORIGEN = os.path.join(os.path.dirname(REPO), "ConnorAi")
 COPIA = os.path.join(TRABAJO, "connorai")
-PUBLICACION = "5"
+PUBLICACION = "6"
 if not os.path.isdir(ORIGEN):
     raise SystemExit(f"No está {ORIGEN}")
 shutil.rmtree(COPIA, ignore_errors=True)
@@ -199,6 +199,8 @@ import connorai_sobria  # noqa: E402
 connorai_sobria.aplicar(COPIA)
 import connorai_sesiones  # noqa: E402
 connorai_sesiones.aplicar(COPIA)
+import connorai_cuentas  # noqa: E402
+connorai_cuentas.aplicar(COPIA)
 
 AQUI = os.path.dirname(os.path.abspath(__file__))
 for png, lado in (("icono-512.png", 512), ("icono.png", 256), ("icono-64.png", 64)):
