@@ -8,6 +8,10 @@ de 30 GB o más.
 3. **Junto a otro sistema**: disco GPT con una EFI, una partición reservada de Microsoft (tipo `E3C9E316-…`) y una NTFS
    grande con archivos. Elegir «Junto a Windows», y comprobar después que los archivos y la EFI de antes siguen iguales.
 4. **Entrar sin contraseña**: con el interruptor puesto, el equipo llega solo al escritorio y `sudo` pide la contraseña.
+5. **Elegir la partición**: disco GPT con Windows, otro Linux, una partición con archivos, otra con copias y una última de
+   recuperación. Instalar sobre el otro Linux conservando los archivos. Comparar con `sha256sum` cada partición antes y
+   después: solo pueden cambiar la elegida y, en la de los archivos, los datos internos, nunca los archivos.
+6. **Secure Boot**: arrancar la ISO y el sistema instalado con `OVMF_CODE_4M.secboot.fd` y `OVMF_VARS_4M.ms.fd`.
 
 En el sistema instalado, mirar:
 
