@@ -204,7 +204,8 @@ def velocidad(motor, ruta, parar):
     if puntos < 2:
         raise tp.Fallo("El disco es demasiado pequeño para medirlo.")
     total = puntos * SEGUNDOS + 2 * OTRAS
-    con = conexion(d["dev"], _smartctl(ruta, "-i"))
+    info = _smartctl(ruta, "-i")
+    con = conexion(d["dev"], info)
     motor.avisar(fase="v_leer", avance=0, conexion=con)
     buf = mmap.mmap(-1, BLOQUE)
     ultimo = [0.0]
@@ -243,7 +244,7 @@ def velocidad(motor, ruta, parar):
             leer(random.randrange(d["tamano"] // k) * k, k)
             veces += 1
         r = {"lectura": sum(lecturas) / puntos, "lecturas": lecturas, "respuesta": t / veces * 1000, "escritura": None,
-             "mecanico": bool(tp._sys(d["dev"], "queue/rotational")), "conexion": con}
+             "mecanico": mecanico(info.get("rotation_rate"), tp._sys(d["dev"], "queue/rotational"), t / veces), "conexion": con}
     except OSError as e:
         if e.errno in (errno.EIO, errno.EREMOTEIO, errno.ENODATA, errno.EILSEQ, errno.ETIMEDOUT):
             raise tp.Fallo("El disco ha dado errores al leer y no se puede medir. Busca antes los sectores dañados.")
@@ -272,6 +273,12 @@ def velocidad(motor, ruta, parar):
             if fw >= 0:
                 os.close(fw)
     return r
+
+
+def mecanico(vueltas, gira, respuesta):
+    """¿Es un disco de platos? El núcleo dice que sí también de muchos lápices USB: si el disco no da
+    sus revoluciones, decide lo que tarda en encontrar un dato (los platos, varios milisegundos)."""
+    return vueltas > 0 if vueltas is not None else bool(gira) and respuesta > 0.004
 
 
 def _lee(ruta):

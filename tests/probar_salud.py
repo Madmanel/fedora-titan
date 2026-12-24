@@ -130,6 +130,9 @@ def main():
     assert ts.conexion("nvme0n1", {}, raiz)["limite"] == 3940e6
     assert ts.conexion("sda", {}, sys_de("sda")) is None
 
+    assert ts.mecanico(7200, 1, 0.012) and ts.mecanico(None, 1, 0.012)
+    assert not ts.mecanico(None, 1, 0.001) and not ts.mecanico(0, 1, 0.012) and not ts.mecanico(None, 0, 0.012)
+
     motor = tp.Motor(pruebas=True)
     nunca = lambda: False  # noqa: E731
     lecturas = []
