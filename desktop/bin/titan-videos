@@ -669,9 +669,9 @@ class Ventana(QMainWindow):
                 self.abrir(self.vecinos[i])
 
     def pedir_archivo(self):
-        carpeta = os.path.dirname(self.ruta) if self.ruta and not es_url(self.ruta) else carpeta("VIDEOS", "Vídeos")
+        inicio = os.path.dirname(self.ruta) if self.ruta and not es_url(self.ruta) else carpeta("VIDEOS", "Vídeos")
         r, _ = QFileDialog.getOpenFileName(
-            self, "Abrir vídeo", carpeta,
+            self, "Abrir vídeo", inicio,
             "Vídeos (" + " ".join(f"*{x} *{x.upper()}" for x in sorted(VIDEO)) + ");;Todos los archivos (*)")
         if r:
             self.abrir(r)

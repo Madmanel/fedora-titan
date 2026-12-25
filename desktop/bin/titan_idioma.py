@@ -84,3 +84,30 @@ def carpeta(clave, reserva):
     except OSError:
         pass
     return os.path.join(casa, reserva)
+
+
+def permiso(mensaje, accion):
+    """El motivo por el que se pide la contraseña, en el idioma del sistema. Polkit lo manda en inglés, pero el paquete
+    que lo pide suele traer su traducción. Si no la hay, lo devuelve igual."""
+    import gettext
+    import glob
+    from xml.etree import ElementTree
+    for ruta in glob.glob("/usr/share/polkit-1/actions/*.policy"):
+        try:
+            with open(ruta, "rb") as fh:
+                texto = fh.read()
+            if accion.encode() not in texto:
+                continue
+            for a in ElementTree.fromstring(texto).iter("action"):
+                m = a.find("message")
+                if a.get("id") == accion and m is not None and m.get("gettext-domain") and (m.text or "").strip() == mensaje:
+                    return gettext.translation(m.get("gettext-domain"), "/usr/share/locale", [actual()]).gettext(mensaje)
+        except (OSError, ValueError, SyntaxError):
+            continue
+    return mensaje
+
+
+if __name__ == "__main__":      # titan_idioma.py permiso MENSAJE ACCIÓN: lo usa el escritorio al pedir la contraseña
+    import sys
+    if sys.argv[1:2] == ["permiso"] and len(sys.argv) == 4:
+        print(permiso(sys.argv[2].strip(), sys.argv[3]))

@@ -31,6 +31,8 @@ from PySide6.QtWidgets import (
     QApplication, QDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QPushButton, QVBoxLayout,
 )
 
+import titan_idioma
+
 HOME = Path.home()
 THEME_JSON = HOME / ".config/qt-shell/theme.json"
 HELPER = "/usr/lib/polkit-1/polkit-agent-helper-1"
@@ -179,10 +181,13 @@ def traducir_mensaje(message: str, action_id: str, details: dict) -> str:
     msg = (message or "").strip()
     if not msg:
         return "Se necesita autenticación para continuar."
+    traducido = titan_idioma.permiso(msg, action_id)
+    if traducido != msg:
+        return traducido
     m = re.match(r"Authentication (?:is needed|is required) to run [`'](.+?)['`] as the super ?user", msg, re.I)
     if m:
         return f"Se necesita autenticación para ejecutar «{m.group(1)}» como administrador."
-    m = re.match(r"Authentication (?:is needed|is required) to (.+)", msg, re.I)
+    m = re.match(r"Authentication (?:is needed|is required) to (.+?)\.?$", msg, re.I)
     if m:
         return f"Se necesita autenticación para {m.group(1)}."
     return msg
