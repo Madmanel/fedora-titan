@@ -9,9 +9,13 @@ from PySide6.QtCore import Qt, QRect, QRectF, QBuffer, QByteArray, QIODevice, QT
 from PySide6.QtGui import QColor, QGuiApplication, QImage, QKeySequence, QPainter, QPen, QFont, QShortcut
 from PySide6.QtWidgets import QApplication, QWidget
 
-from titan_common import HOME, init_app, theme_icon
+from titan_common import init_app, theme_icon
+from titan_idioma import carpeta
 
-CAPTURE_DIR = os.path.join(HOME, "Imágenes", "Capturas")
+IMAGENES = carpeta("PICTURES", "Imágenes")
+# La que ya haya, aunque se creara con el sistema en otro idioma
+CAPTURE_DIR = next((c for c in (os.path.join(IMAGENES, n) for n in ("Capturas", "Captures", "Screenshots"))  # traducir al mostrar
+                    if os.path.isdir(c)), os.path.join(IMAGENES, "Capturas"))
 
 
 def grab_screen(output=None):

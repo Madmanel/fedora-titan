@@ -255,6 +255,26 @@
   " arbre",
   " tree"
  ],
+ "%d/%m/%Y": [
+  "%d/%m/%Y",
+  "%Y-%m-%d"
+ ],
+ "%d/%m/%Y %H:%M": [
+  "%d/%m/%Y %H:%M",
+  "%Y-%m-%d %H:%M"
+ ],
+ "%d/%m/%Y %H:%M:%S": [
+  "%d/%m/%Y %H:%M:%S",
+  "%Y-%m-%d %H:%M:%S"
+ ],
+ "%d/%m/%y": [
+  "%d/%m/%y",
+  "%Y-%m-%d"
+ ],
+ "%d/%m/%y %H:%M": [
+  "%d/%m/%y %H:%M",
+  "%Y-%m-%d %H:%M"
+ ],
  "(?i)\\b(adjunt|te mando el archivo)": [
   "(?i)\\b(adjunt|us envio el fitxer|t'envio el fitxer|te mando el archivo)",
   "(?i)\\b(attach|adjunt|here is the file)"
@@ -1319,6 +1339,10 @@
   "Afegiu fitxers amb «Afegeix a Destacats» des del menú contextual.",
   "Add files with “Add to Starred” from the context menu."
  ],
+ "Añade o quita el plugin de la lista [core] plugins de wayfire.ini": [
+  "Afegeix o treu el connector de la llista [core] plugins de wayfire.ini",
+  "Adds or removes the plugin in the [core] plugins list of wayfire.ini"
+ ],
  "Añade tu cuenta de correo": [
   "Afegiu el vostre compte de correu",
   "Add your mail account"
@@ -2282,6 +2306,10 @@
  "Comando copiado al portapapeles": [
   "Ordre copiada al porta-retalls",
   "Command copied to the clipboard"
+ ],
+ "Comment[es]": [
+  "Comment[ca]",
+  "Comment[en]"
  ],
  "Como las reparte Gmail": [
   "Com les reparteix Gmail",
@@ -3734,6 +3762,10 @@
  "El idioma no es válido.": [
   "L'idioma no és vàlid.",
   "The language is not valid."
+ ],
+ "El idioma nuevo se verá la próxima vez que entres en tu cuenta. Tus carpetas personales conservan su nombre. Estos cambios pueden pedir la contraseña.": [
+  "L'idioma nou es veurà la pròxima vegada que entreu al vostre compte. Les carpetes personals conserven el nom. Aquests canvis poden demanar la contrasenya.",
+  "You will see the new language the next time you sign in. Your personal folders keep their names. These changes may ask for your password."
  ],
  "El instalador necesita permiso para leer y cambiar los discos": [
   "L'instal·lador necessita permís per llegir i canviar els discos",
@@ -5467,6 +5499,10 @@
   "Idioma del sistema:",
   "System language:"
  ],
+ "Idioma del sistema: {0}": [
+  "Idioma del sistema: {0}",
+  "System language: {0}"
+ ],
  "Idioma y teclado": [
   "Idioma i teclat",
   "Language and keyboard"
@@ -5762,6 +5798,10 @@
  "Kernel:": [
   "Nucli:",
   "Kernel:"
+ ],
+ "L M X J V S D": [
+  "dl dt dc dj dv ds dg",
+  "M T W T F S S"
  ],
  "La aplicación no tiene un identificador de escritorio.": [
   "L'aplicació no té cap identificador d'escriptori.",
@@ -9871,9 +9911,9 @@
   "Subtítols (",
   "Subtitles ("
  ],
- "Subtítulos {0}{1} s": [
-  "Subtítols {0}{1} s",
-  "Subtitles {0}{1} s"
+ "Subtítulos {0} s": [
+  "Subtítols {0} s",
+  "Subtitles {0} s"
  ],
  "Supr": [
   "Supr",
@@ -10955,7 +10995,15 @@
   "retallat",
   "cut"
  ],
+ "d 'de' MMMM 'de' yyyy": [
+  "d MMMM 'de' yyyy",
+  "MMMM d, yyyy"
+ ],
  "dddd, d 'de' MMMM": [
+  "dddd, d MMMM",
+  "dddd, MMMM d"
+ ],
+ "dddd, d MMMM": [
   "dddd, d MMMM",
   "dddd, MMMM d"
  ],

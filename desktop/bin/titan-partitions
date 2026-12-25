@@ -15,7 +15,7 @@ import subprocess
 import sys
 
 from PySide6.QtCore import (
-    QEasingCurve, QEvent, QFileSystemWatcher, QLocale, QPointF, QProcess, QRectF, QSize, QSocketNotifier, Qt, QTimer,
+    QEasingCurve, QEvent, QFileSystemWatcher, QPointF, QProcess, QRectF, QSize, QSocketNotifier, Qt, QTimer,
     QVariantAnimation, Signal)
 from PySide6.QtGui import QAction, QColor, QFont, QIcon, QKeySequence, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import (
@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
 )
 
 import shiboken6
+import titan_idioma
 import titan_particiones as tp
 import titan_salud
 from titan_common import HOME, accent, init_app, instancia_unica, is_dark, seguir_modo, theme_icon
@@ -52,7 +53,7 @@ def tam(b):
     """Tamaño legible en español: 1,5 GB."""
     v, u = (b / MIB, "MB") if b < GIB else (b / GIB, "GB") if b < 1000 * GIB else (b / GIB / 1024, "TB")
     dec = 0 if u == "MB" or abs(v - round(v)) < 0.05 else 1
-    return QLocale(QLocale.Spanish).toString(float(v), "f", dec) + " " + u
+    return titan_idioma.qlocale().toString(float(v), "f", dec) + " " + u
 
 
 # ------------------------------------------------------------------ modelo
@@ -550,7 +551,7 @@ class DialogoRedimension(Dialogo):
         self.campos = []
         for i, t in enumerate(("Libre antes", "Tamaño", "Libre después")):
             s = QSpinBox()
-            s.setLocale(QLocale(QLocale.Spanish))
+            s.setLocale(titan_idioma.qlocale())
             s.setGroupSeparatorShown(True)
             s.setRange(0, (hasta - desde) // MIB)
             s.setSuffix(" MB")
@@ -745,7 +746,7 @@ def duracion(seg):
 
 
 def ritmo(b):
-    m, n = b / 1e6, QLocale(QLocale.Spanish).toString
+    m, n = b / 1e6, titan_idioma.qlocale().toString
     return f"{n(m / 1000, 'f', 1)} GB/s" if m >= 1000 else f"{n(m, 'f', 0 if m >= 10 else 1)} MB/s"
 
 
@@ -1058,7 +1059,7 @@ class DialogoSalud(QDialog):
         self.b_recup.setEnabled(si and not no)
         m = self.a_medias
         self.b_recup.setText("Seguir…" if m else "Recuperar…")
-        self.x_recup.setText(no or (f"Se quedó al {QLocale(QLocale.Spanish).toString(float(m['avance']), 'f', 1)} % del paso "
+        self.x_recup.setText(no or (f"Se quedó al {titan_idioma.qlocale().toString(float(m['avance']), 'f', 1)} % del paso "
                                     f"{m['paso']} de 2. Puedes seguir desde ahí." if m else self.t_recup))
 
     def volver(self):
@@ -1079,7 +1080,7 @@ class DialogoSalud(QDialog):
 
     @staticmethod
     def cifras(d):
-        n = QLocale(QLocale.Spanish).toString
+        n = titan_idioma.qlocale().toString
         out = []
         if "horas" in d:
             out.append(f"{n(d['horas'])} horas encendido")
@@ -1113,7 +1114,7 @@ class DialogoSalud(QDialog):
         self.barra.setValue(int(m["avance"] * 10))
         if self.orden == "velocidad":
             self.grafico.avisar(m)
-        t = [QLocale(QLocale.Spanish).toString(float(m["avance"]), "f", 1) + " %"]
+        t = [titan_idioma.qlocale().toString(float(m["avance"]), "f", 1) + " %"]
         if m.get("queda"):
             t.append(duracion(m["queda"]) + (" en total" if self.orden == "recuperar" else ""))
         if "malo" in m:
@@ -1182,7 +1183,7 @@ class DialogoSalud(QDialog):
         c, t = x["conexion"], []
         if not x["escritura"]:
             t.append("Para medir la escritura hace falta una partición montada con 2 GB libres.")
-        t.append(f"Tiempo de respuesta: {QLocale(QLocale.Spanish).toString(x['respuesta'], 'f', 2 if x['respuesta'] < 1 else 1)} ms.")
+        t.append(f"Tiempo de respuesta: {titan_idioma.qlocale().toString(x['respuesta'], 'f', 2 if x['respuesta'] < 1 else 1)} ms.")
         frenada = c and x["lectura"] > c["limite"] * 0.55
         if x["mecanico"] and x["lectura"] < 50e6 and not frenada:
             t.append("Es muy lento para un disco duro: puede ser señal de daños.")

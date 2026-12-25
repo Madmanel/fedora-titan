@@ -12,6 +12,8 @@ from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPainterPath, QPalette
 from PySide6.QtWidgets import (QApplication, QFileDialog, QMessageBox, QProxyStyle, QStackedWidget,
                                QStyle, QTabBar, QTabWidget, QToolTip)
 
+import titan_idioma
+
 
 class TitanDialogStyle(QProxyStyle):
     """Estilo base que quita los iconos viejos de los botones de los diálogos estándar."""
@@ -304,7 +306,7 @@ def aplicar_estilo_dialogos(app=None, hoja=None):
         try:
             directorio = QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)
             traductores = []
-            for nombre in ("qtbase_es", "qt_es"):
+            for nombre in ("qtbase_" + titan_idioma.actual(), "qt_" + titan_idioma.actual()):
                 ruta = os.path.join(directorio, nombre + ".qm")
                 if os.path.isfile(ruta):
                     tr = QTranslator(app)

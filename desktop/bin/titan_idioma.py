@@ -3,13 +3,10 @@
 El código se escribe en castellano y sin marcas. Al construir el paquete, packaging/idiomas/idiomas.py cambia
 cada texto que está en su lista por una llamada a lo que devuelve para(). En castellano no se carga nada; en
 los demás idiomas, cada módulo carga solo sus textos."""
-import json
 import os
-import re
 
 IDIOMAS = {"es": "Castellano", "ca": "Català", "en": "English"}
 CARPETA = os.environ.get("TITAN_IDIOMAS") or "/usr/share/titan/idiomas"
-_HUECO = re.compile(r"\{(\d+)(?:\?([^|{}]*)\|([^{}]*))?\}")
 
 
 def actual():
@@ -20,18 +17,17 @@ def actual():
     return "es"
 
 
-def _rellenar(texto, valores):
-    """Pone los valores en sus huecos: {0}, o {0?uno|varios} para elegir según si el valor está vacío."""
-    def hueco(m):
-        v = valores[int(m[1])]
-        return v if m[2] is None else (m[3] if v else m[2])
-    return _HUECO.sub(hueco, texto)
+def _elegir(texto, valores):
+    """Resuelve los {1?uno|varios}: lo primero si el valor está vacío, lo segundo si no."""
+    import re
+    return re.sub(r"\{(\d+)\?([^|{}]*)\|([^{}]*)\}", lambda m: m[3] if valores[int(m[1])] else m[2], texto)
 
 
 def para(modulo, idioma=None):
     """La función que traduce los textos de un módulo: t("Abrir"), o t("Abrir {0}", nombre)."""
     idioma, textos = idioma or actual(), {}
     if idioma != "es":
+        import json
         try:
             with open(os.path.join(CARPETA, idioma, modulo + ".json"), encoding="utf-8") as fh:
                 textos = json.load(fh)
@@ -40,8 +36,27 @@ def para(modulo, idioma=None):
 
     def t(texto, *valores):
         texto = textos.get(texto, texto)
-        return _rellenar(texto, valores) if valores else texto
+        if not valores:
+            return texto
+        return (_elegir(texto, valores) if "?" in texto else texto).format(*valores)
     return t
+
+
+def disponibles():
+    """[(nombre, código)] de los idiomas del escritorio que están instalados, primero el de España."""
+    import re
+    import subprocess
+    from PySide6.QtCore import QLocale
+    try:
+        hay = subprocess.run(["locale", "-a"], capture_output=True, text=True, timeout=10).stdout
+    except (OSError, subprocess.SubprocessError):
+        hay = ""
+    codigos = set(re.findall(r"(?mi)^(es_[A-Z]{2}|ca_ES|en_US|en_GB)\.utf-?8$", hay)) | {"es_ES"}
+    nombres = {c: "Català" if c == "ca_ES" else f"{IDIOMAS[c[:2]] if c[:2] != 'es' else 'Español'} "
+               f"({QLocale(c).nativeTerritoryName()})" for c in codigos}
+    orden = ["es_ES", "ca_ES", "en_GB", "en_US"]
+    return sorted(((n, c) for c, n in nombres.items()),
+                  key=lambda x: (orden.index(x[1]) if x[1] in orden else len(orden), x[0]))
 
 
 def qlocale():
@@ -51,15 +66,21 @@ def qlocale():
     return QLocale(codigo.split(".")[0]) if codigo[:2] in IDIOMAS else QLocale(QLocale.Spanish)
 
 
+def coma(numero):
+    """«3.5» con coma decimal, salvo en inglés."""
+    return numero if actual() == "en" else numero.replace(".", ",")
+
+
 def carpeta(clave, reserva):
     """Una carpeta personal (DOWNLOAD, PICTURES…): su nombre depende del idioma con que se creó la cuenta."""
     casa = os.path.expanduser("~")
     base = os.environ.get("XDG_CONFIG_HOME") or os.path.join(casa, ".config")
     try:
         with open(os.path.join(base, "user-dirs.dirs"), encoding="utf-8") as fh:
-            m = re.search(rf'^\s*XDG_{clave}_DIR="(.+)"', fh.read(), re.M)
-        if m:
-            return m[1].replace("$HOME", casa).rstrip("/")
+            for linea in fh:
+                nombre, _, valor = linea.strip().partition("=")
+                if nombre == f"XDG_{clave}_DIR" and valor.strip('"'):
+                    return valor.strip('"').replace("$HOME", casa).rstrip("/")
     except OSError:
         pass
     return os.path.join(casa, reserva)

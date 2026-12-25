@@ -42,6 +42,8 @@
 		<package name="fedora-release"/>
 		<package name="titan-logos"/>
 		<package name="glibc-langpack-es"/>
+		<package name="glibc-langpack-ca"/>
+		<package name="glibc-langpack-en"/>
 		<package name="grubby"/>
 	</packages>
 	<packages type="image" patternType="onlyRequired">
@@ -183,6 +185,7 @@
 		<package name="libreoffice-impress"/>
 		<package name="libreoffice-gtk3"/>
 		<package name="libreoffice-langpack-es"/>
+		<package name="libreoffice-langpack-ca"/>
 		<package name="hunspell-es"/>
 		<package name="hyphen-es"/>
 		<package name="mythes-es"/>

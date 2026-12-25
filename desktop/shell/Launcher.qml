@@ -47,15 +47,15 @@ Sheet {
         case "Favoritos": return "starred-symbolic"
         case "Todas": return "view-app-grid-symbolic"
         case "Internet": return "web-browser-symbolic"
-        case "Oficina": return "x-office-document-symbolic"
-        case "Gráficos": return "applications-graphics-symbolic"
-        case "Sonido y vídeo": return "applications-multimedia-symbolic"
-        case "Juegos": return "applications-games-symbolic"
-        case "Programación": return "applications-engineering-symbolic"
-        case "Educación": return "applications-science-symbolic"
-        case "Accesorios": return "applications-utilities-symbolic"
-        case "Sistema": return "applications-system-symbolic"
-        case "Otras": return "view-more-symbolic"
+        case "Oficina": return "x-office-document-symbolic"  // traducir al mostrar
+        case "Gráficos": return "applications-graphics-symbolic"  // traducir al mostrar
+        case "Sonido y vídeo": return "applications-multimedia-symbolic"  // traducir al mostrar
+        case "Juegos": return "applications-games-symbolic"  // traducir al mostrar
+        case "Programación": return "applications-engineering-symbolic"  // traducir al mostrar
+        case "Educación": return "applications-science-symbolic"  // traducir al mostrar
+        case "Accesorios": return "applications-utilities-symbolic"  // traducir al mostrar
+        case "Sistema": return "applications-system-symbolic"  // traducir al mostrar
+        case "Otras": return "view-more-symbolic"  // traducir al mostrar
         }
         return "folder-symbolic"
     }
@@ -148,7 +148,7 @@ Sheet {
                     }
                     Txt {
                         anchors.verticalCenter: parent.verticalCenter
-                        text: chip.modelData
+                        text: Idioma.t(chip.modelData)
                         font.pixelSize: 13
                         font.weight: chip.on ? Font.DemiBold : Font.Normal
                         color: chip.on ? "#ffffff" : Theme.cardText
@@ -206,7 +206,7 @@ Sheet {
             height: 26
             Txt {
                 anchors.verticalCenter: parent.verticalCenter
-                text: root.searching ? "Resultados" : root.category
+                text: root.searching ? "Resultados" : Idioma.t(root.category)
                 font.pixelSize: 16
                 font.weight: Font.DemiBold
             }

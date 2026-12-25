@@ -16,6 +16,8 @@ import time
 from PySide6.QtCore import QObject, QThread, QTimer, Signal
 from PySide6.QtNetwork import QLocalSocket
 
+from titan_idioma import carpeta
+
 HOME = os.path.expanduser("~")
 CONF = os.environ.get("XDG_CONFIG_HOME") or os.path.join(HOME, ".config")
 CACHE = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.join(HOME, ".cache"), "titan")
@@ -61,7 +63,7 @@ def carpeta_descargas():
             return r
     except (OSError, subprocess.SubprocessError):
         pass
-    return os.path.join(HOME, "Descargas")
+    return carpeta("DOWNLOAD", "Descargas")
 
 
 def preparar_configuracion():

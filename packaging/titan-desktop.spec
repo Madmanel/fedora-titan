@@ -50,6 +50,10 @@ Requires:       dbus-tools
 # Catálogo de aplicaciones de Fedora para la Tienda
 Requires:       appstream-data
 Requires:       udisks2
+# Los idiomas del escritorio: castellano, catalán e inglés
+Requires:       glibc-langpack-es
+Requires:       glibc-langpack-ca
+Requires:       glibc-langpack-en
 # Corrector ortográfico de Correo y ConnorAi (titan_corrector.py): castellano, catalán e inglés
 Requires:       hunspell
 Requires:       hunspell-es-ES

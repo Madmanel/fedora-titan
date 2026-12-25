@@ -312,7 +312,7 @@ PanelWindow {
                     visible: win.val("show_date", true) !== false
                     text: {
                         if (!win.clock) return ""
-                        var t = Qt.locale().toString(win.clock, win.val("date_format", "dddd, d MMMM"))
+                        var t = Qt.locale().toString(win.clock, Idioma.t(win.val("date_format", "dddd, d MMMM")))
                         return t.charAt(0).toUpperCase() + t.slice(1)
                     }
                     font.pixelSize: win.intVal("date_size", 16)
