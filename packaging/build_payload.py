@@ -171,8 +171,8 @@ print("apps copiadas")
 # 2. Parches de titan-control
 tc = d("usr/bin/titan-control")
 replace(tc, [
-    ('WALLPAPER_DEFAULT = os.path.join(HOME, ".local/share/backgrounds/oliba-bosque-claro.png")',
-     'WALLPAPER_DEFAULT = "/usr/share/backgrounds/titan/oliba-bosque-claro.png"'),
+    ('WALLPAPER_DEFAULT = os.path.join(HOME, ".local/share/backgrounds/oliba-valle-claro.jpg")',
+     'WALLPAPER_DEFAULT = "/usr/share/backgrounds/titan/oliba-valle-claro.jpg"'),
     # (las rutas de las apps ya vienen corregidas en el código: se lanzan por su nombre)
 ])
 
@@ -222,8 +222,8 @@ replace(d(f"{SHELL_REL}/QuickSettings.qml"), [
      'root.run(["titan-control"])'),
 ])
 replace(d(f"{SHELL_REL}/Theme.qml"), [
-    ('pick("wallpaper", Quickshell.env("HOME") + "/.local/share/backgrounds/oliba-bosque-claro.png")',
-     'pick("wallpaper", "/usr/share/backgrounds/titan/oliba-bosque-claro.png")'),
+    ('pick("wallpaper", Quickshell.env("HOME") + "/.local/share/backgrounds/oliba-valle-claro.jpg")',
+     'pick("wallpaper", "/usr/share/backgrounds/titan/oliba-valle-claro.jpg")'),
 ])
 
 # labwc: rc.xml, menu.xml, autostart
@@ -324,8 +324,9 @@ def _fondo_repo(ruta):
     return None
 
 
-_bg_claro = _fondo_repo(_th.get("wallpaper")) or os.path.join(REPO, "desktop/backgrounds/oliba-bosque-claro.png")
-_bg_oscuro = _fondo_repo(_th.get("wallpaper_dark")) or os.path.join(REPO, "desktop/backgrounds/oliba-bosque-oscuro.png")
+_bg_claro = _fondo_repo(_th.get("wallpaper")) or os.path.join(REPO, "desktop/backgrounds/oliba-valle-claro.jpg")
+_bg_oscuro = _fondo_repo(_th.get("wallpaper_dark")) or os.path.join(REPO, "desktop/backgrounds/oliba-valle-oscuro.jpg")
+# Se llaman .png aunque sean JPEG: Qt mira el contenido
 copy_file(_bg_claro, f"{SDDM}/fondo-claro.png", 0o644)
 copy_file(_bg_oscuro, f"{SDDM}/fondo-oscuro.png", 0o644)
 write("etc/sddm.conf.d/titan.conf", "[Theme]\nCurrent=titan\n\n[X11]\nDisplayCommand=/usr/libexec/titan-fondo-entrada\n"
@@ -334,7 +335,7 @@ write("etc/sddm.conf.d/titan.conf", "[Theme]\nCurrent=titan\n\n[X11]\nDisplayCom
 # 8. Fondos de pantalla
 # Los de serie son los oliba-*, por parejas de día y de noche. Los Cupertino siguen por si alguien los tiene puestos.
 for _f in sorted(os.listdir(os.path.join(SRC, "backgrounds"))):
-    if _f.endswith(".png"):
+    if _f.endswith((".png", ".jpg")):
         copy_file(os.path.join(SRC, "backgrounds", _f), "usr/share/backgrounds/titan/" + _f, 0o644)
 print("tema sddm y fondos copiados")
 
@@ -766,8 +767,8 @@ try:
         data = json.load(fh)
     wp, noche = data.get("wallpaper", ""), data.get("wallpaper_dark", "")
     if (wp and not os.path.exists(wp)) or (noche and not os.path.exists(noche)):
-        data["wallpaper"] = "/usr/share/backgrounds/titan/oliba-bosque-claro.png"
-        data["wallpaper_dark"] = "/usr/share/backgrounds/titan/oliba-bosque-oscuro.png"
+        data["wallpaper"] = "/usr/share/backgrounds/titan/oliba-valle-claro.jpg"
+        data["wallpaper_dark"] = "/usr/share/backgrounds/titan/oliba-valle-oscuro.jpg"
         tmp = theme_path + ".tmp"
         with open(tmp, "w", encoding="utf-8") as fh:
             json.dump(data, fh, indent=2, ensure_ascii=False)

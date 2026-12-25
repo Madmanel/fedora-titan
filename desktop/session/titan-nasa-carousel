@@ -57,7 +57,7 @@ def load_config():
 
 
 def list_images():
-    for base, fin in ((IMG_DIR, EXTS), (SYS_IMG_DIR, "-claro.png")):   # de los de serie, uno por pareja
+    for base, fin in ((IMG_DIR, EXTS), (SYS_IMG_DIR, ("-claro.png", "-claro.jpg"))):   # de los de serie, uno por pareja
         found = []
         for folder, dirs, names in os.walk(base):
             dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS and not d.startswith("."))
@@ -73,7 +73,7 @@ def apply_wallpaper(path):
     # theme.json (Quickshell)
     d = load_json(THEME, {})
     d["wallpaper"] = path
-    noche = path.replace("-claro.png", "-oscuro.png")
+    noche = path.replace("-claro.", "-oscuro.")
     if noche != path and os.path.isfile(noche):   # los de serie van por parejas, de día y de noche
         d["wallpaper_dark"] = noche
     elif "wallpaper_dark" in d:

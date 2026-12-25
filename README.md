@@ -26,7 +26,7 @@ necesita para actualizarse.
 - `desktop/icons/`, `desktop/desktop-entries/` — iconos SVG y lanzadores `.desktop`.
 - `desktop/skel/` — configuración inicial de usuario (`theme.json`, `widget.json`,
   `menu.json`, `pinned.json`, `lxqt.conf`, `wayfire.ini`…).
-- `desktop/backgrounds/` — cuatro fondos de Oliba, cada uno de día y de noche (los dibuja `packaging/logos/fondos.py`) y Cupertino.
+- `desktop/backgrounds/` — ocho fondos de Oliba, cada uno de día y de noche: cuatro planos (`packaging/logos/fondos.py`) y cuatro en 3D (`packaging/logos/fondos3d`) y Cupertino.
 - `lxstore/` — código fuente de la Tienda.
 - `packaging/` — `titan-desktop.spec`, `build_payload.py`, `remaster_root.sh` y
   scripts de construcción de la ISO.
