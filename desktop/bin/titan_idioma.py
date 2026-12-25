@@ -11,7 +11,7 @@ CARPETA = os.environ.get("TITAN_IDIOMAS") or "/usr/share/titan/idiomas"
 
 def actual():
     """«es», «ca» o «en», según el idioma del sistema. Con cualquier otro, castellano."""
-    for v in ("LC_ALL", "LC_MESSAGES", "LANG"):
+    for v in ("TITAN_IDIOMA", "LC_ALL", "LC_MESSAGES", "LANG"):   # la primera, de quien pone LC_ALL=C para leer órdenes
         if os.environ.get(v):
             return os.environ[v][:2] if os.environ[v][:2] in IDIOMAS else "es"
     return "es"
@@ -62,7 +62,7 @@ def disponibles():
 def qlocale():
     """Para escribir números y fechas como en el idioma del sistema."""
     from PySide6.QtCore import QLocale
-    codigo = next((os.environ[v] for v in ("LC_ALL", "LANG") if os.environ.get(v)), "")
+    codigo = next((os.environ[v] for v in ("TITAN_IDIOMA", "LC_ALL", "LANG") if os.environ.get(v)), "")
     return QLocale(codigo.split(".")[0]) if codigo[:2] in IDIOMAS else QLocale(QLocale.Spanish)
 
 

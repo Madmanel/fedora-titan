@@ -88,6 +88,9 @@ def probar_idioma_del_sistema():
         for lang, sale in (("ca_ES.UTF-8", "ca"), ("en_GB.UTF-8", "en"), ("es_MX.UTF-8", "es"), ("de_DE.UTF-8", "es"), ("C", "es")):
             os.environ["LANG"] = lang
             assert titan_idioma.actual() == sale, lang
+        os.environ.update(TITAN_IDIOMA="ca_ES.UTF-8", LC_ALL="C")      # como la Tienda con dnf
+        assert titan_idioma.actual() == "ca"
+        del os.environ["TITAN_IDIOMA"], os.environ["LC_ALL"]
         with tempfile.TemporaryDirectory() as t:
             os.environ["HOME"] = t
             assert titan_idioma.carpeta("DOWNLOAD", "Descargas") == t + "/Descargas"

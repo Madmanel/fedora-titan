@@ -258,7 +258,10 @@ def aplicar(raiz):
             tabla = {k: {c: textos[c][i] for c in sorted(claves)} for i, k in enumerate(LENGUAS)}
             guardar(os.path.join(modulo[1:], "Idioma.js"),
                     ".pragma library\nvar textos = (" + json.dumps(tabla, ensure_ascii=False, indent=1) +
-                    ")[Qt.locale().name.substring(0, 2)] || {}\nfunction t(s) { return textos[s] || s }\n")
+                    ")[Qt.locale().name.substring(0, 2)] || {}\n"
+                    "// En el Reino Unido, el día va antes que el mes\n"
+                    "function t(s) { var r = textos[s] || s; return Qt.locale().name === \"en_GB\" ? "
+                    "r.replace(\"MMMM d\", \"d MMMM\") : r }\n")
     print("idiomas:", sum(map(len, usados.values())), "textos puestos en", ", ".join(LENGUAS))
 
 
