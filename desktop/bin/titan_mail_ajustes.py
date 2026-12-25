@@ -335,6 +335,8 @@ class Ajustes(QDialog):
                 (c.correo, c.correo) for c in self.v.cuentas]))
         self.fila(t, "Corrector ortográfico", "Subraya las faltas en castellano, catalán e inglés. Botón derecho para corregirlas",
                   si("corrector"))
+        self.fila(t, "Autocorregir al escribir", "Corrige las faltas claras sin preguntar. La tecla de borrar o Ctrl+Z lo deshacen. "
+                  "También vale para ConnorAi", Interruptor(self.v, titan_corrector.autocorrige(), titan_corrector.autocorregir))
         self.fila(t, "Tiempo para deshacer un envío", "", lista("deshacer", [(0, "No esperar"), (8, "8 segundos"),
                                                                       (15, "15 segundos"), (30, "30 segundos")]))
         actual = programa_de_correo()

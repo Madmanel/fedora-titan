@@ -7,17 +7,21 @@
 Subraya las faltas mientras se escribe y las corrige con el botón derecho. El idioma se reconoce solo, párrafo a
 párrafo, y solo se carga el diccionario que hace falta: entre 5 y 12 MB, que se devuelven al rato de no escribir.
 
+Con la autocorrección encendida (vale para todas las apps) cambia además las faltas claras al pulsar espacio. Se deshace
+con la tecla de borrar o con Ctrl+Z, y esa palabra ya no se vuelve a tocar.
+
 Usa Hunspell a través de su interfaz de C, sin módulo de Python: es igual en Fedora y en Debian.
 """
 import ctypes
+import json
 import os
 import re
 import sys
 import unicodedata
 import weakref
 
-from PySide6.QtCore import QEvent, QObject, QTimer
-from PySide6.QtGui import QAction, QActionGroup, QColor, QContextMenuEvent, QSyntaxHighlighter, QTextCharFormat, QTextCursor
+from PySide6.QtCore import QEvent, QObject, Qt, QTimer
+from PySide6.QtGui import QAction, QActionGroup, QColor, QContextMenuEvent, QKeySequence, QSyntaxHighlighter, QTextCharFormat, QTextCursor
 from PySide6.QtWidgets import QMenu
 from shiboken6 import isValid
 
@@ -26,6 +30,7 @@ IDIOMAS = {"es": "Castellano", "ca": "Catalán", "en": "Inglés"}
 DICCIONARIOS = {"es": ("es_ES",), "ca": ("ca_ES",), "en": ("en_US", "en_GB")}
 CARPETAS = [c for c in (os.environ.get("TITAN_DICCIONARIOS"), "/usr/share/hunspell", "/usr/share/myspell") if c]
 PERSONAL = os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"), "titan/palabras.txt")
+AJUSTES = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "titan/corrector.json")
 SIN_USO = 3 * 60 * 1000     # a los 3 minutos sin escribir se suelta la memoria
 
 
@@ -232,17 +237,21 @@ _APOSTROFO_CA = re.compile(r"[ldmnst]'(?=[aeiouhàèéíòóú])", re.I)
 
 
 # De uso diario en los tres idiomas y que no están en todos los diccionarios
-_DE_TODOS = set("ok email emails web webs wifi app apps pdf online link links chat chats whatsapp".split())
+_DE_TODOS = set("ok email emails web webs wifi app apps pdf online link links chat chats whatsapp oliba connorai".split())
 
 
 def _llano(w):
     return w.replace("’", "'").replace("‑", "-")
 
 
+def _empieza_frase(texto, a):
+    return bool(re.search(r"(?:^|[.!?…])\W*$", texto[max(0, a - 40):a]))
+
+
 def _es_nombre(texto, a, w, idioma):
     """Una mayúscula en medio de la frase es casi siempre un nombre (Ferrer, Oliba), que no está en el diccionario.
     Se marca solo si hay una palabra que suena igual: Garcia, Miercoles."""
-    if not w[:1].isupper() or w.isupper() or re.search(r"(?:^|[.!?…])\W*$", texto[max(0, a - 40):a]):     # inicio de frase
+    if not w[:1].isupper() or w.isupper() or _empieza_frase(texto, a):
         return False
     d = next(iter(_diccionarios().get(idioma, ())), None)
     if d is None:
@@ -293,9 +302,13 @@ def con_menos_faltas(texto, si_empatan):
     return mejor
 
 
+def _sin_tildes(w):
+    return "".join(c for c in unicodedata.normalize("NFD", w) if c not in "\u0300\u0301\u0308")
+
+
 def _sonido(w):
     """Cómo suena, más o menos: lo que se confunde al escribir (b y v, la h, las tildes…) da lo mismo."""
-    w = w.lower().replace("ñ", "\1").replace("ç", "s")
+    w = w.lower().replace("ñ", "\1").replace("ç", "s").replace("l·l", "l")
     w = "".join(c for c in unicodedata.normalize("NFD", w) if not unicodedata.combining(c))
     for a, b in ((r"(?<!c)h", ""), ("v", "b"), ("ll", "y"), ("qu", "k"), ("c(?=[ei])|z", "s"), ("c(?!h)", "k"),
                  ("g(?=[ei])", "j"), (r"(.)\1", r"\1")):
@@ -316,7 +329,96 @@ def sugerencias(w, idioma, cuantas=5):
     return (enteras + [s for s in res if " " in s and s not in enteras])[:cuantas]
 
 
+# ------------------------------------------------------------------ autocorrección
+def autocorrige():
+    try:
+        with open(AJUSTES, encoding="utf-8") as f:
+            return json.load(f).get("autocorregir") is True
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
+def autocorregir(si):
+    """Enciende o apaga la autocorrección en todas las apps."""
+    try:
+        os.makedirs(os.path.dirname(AJUSTES), exist_ok=True)
+        with open(AJUSTES + ".tmp", "w", encoding="utf-8") as f:
+            json.dump({"autocorregir": bool(si)}, f)
+        os.replace(AJUSTES + ".tmp", AJUSTES)
+    except OSError as e:
+        print(f"Corrector: {e}", file=sys.stderr)
+
+
+# Faltas muy corrientes que no se deducen del sonido ni de dos letras cambiadas de sitio
+_TIPICAS = {"es": {"manana": "mañana", "espanol": "español", "espana": "España", "senor": "señor", "senora": "señora",
+                   "ninos": "niños", "pequeno": "pequeño", "companero": "compañero", "ke": "que", "hayer": "ayer", "exelente": "excelente",
+                   "telefono": "teléfono", "aber": None, "garcia": None},
+            "ca": {},
+            "en": {"dont": "don't", "doesnt": "doesn't", "didnt": "didn't", "isnt": "isn't", "arent": "aren't",
+                   "wasnt": "wasn't", "couldnt": "couldn't", "wouldnt": "wouldn't", "shouldnt": "shouldn't",
+                   "havent": "haven't", "hasnt": "hasn't", "youre": "you're", "theyre": "they're", "ive": "I've",
+                   "im": "I'm", "thats": "that's", "definately": "definitely", "seperate": "separate", "untill": "until",
+                   "tommorow": "tomorrow", "tomorow": "tomorrow", "wich": "which", "becuase": "because",
+                   "adress": "address", "occured": "occurred", "alot": "a lot"}}
+for _i, _t in _TIPICAS.items():     # también sirven para reconocer el idioma
+    _COMUNES[_i] |= _t.keys()
+
+
+def _cambiadas(w):
+    """La palabra con dos letras seguidas al revés: qeu, recieve."""
+    return {w[:i] + w[i + 1] + w[i] + w[i + 2:] for i in range(len(w) - 1) if w[i] != w[i + 1]}
+
+
+def _de_otro_idioma(w, idioma):
+    """Si la palabra existe en otro de los idiomas. Los diccionarios que carga para mirarlo los suelta después."""
+    for otro, ds in _diccionarios().items():
+        if otro == idioma:
+            continue
+        for d in ds:
+            estaba = bool(d.h)
+            si = d.conoce(w)
+            if not estaba:
+                d.soltar()
+            if si:
+                return True
+    return False
+
+
+def correccion_segura(w, idioma):
+    """Por qué palabra cambiar w sin preguntar, o None si hay la menor duda."""
+    llana, dics = _llano(w), _diccionarios().get(idioma)
+    if not dics or len(llana) < 2 or not llana.isalpha() or llana[1:] != llana[1:].lower() or correcta(llana, idioma):
+        return None
+    baja = llana.lower()
+    if baja in _TIPICAS[idioma]:
+        nueva = _TIPICAS[idioma][baja]
+    else:
+        # una sola palabra que suene igual o que tenga dos letras cambiadas de sitio. En minúsculas: si solo existe
+        # con mayúscula es un nombre propio, y esos no se tocan
+        igual = {s for d in dics for s in d.sugerir(baja) if s.isalpha() or "·" in s} if idioma != "en" else set()
+        igual = {s for s in igual if _sonido(s) == _sonido(baja) and s == s.lower()}
+        vueltas = {s for s in _cambiadas(baja) if len(baja) > 2 and any(d.conoce(s) for d in dics)}
+        if len(vueltas) > 1:
+            vueltas &= _COMUNES[idioma]
+        # entre había y abia, la corriente
+        posibles = igual if len(igual) < 2 else igual & _COMUNES[idioma]
+        posibles = posibles or (set() if igual else vueltas)
+        if len(posibles) != 1:
+            return None
+        nueva = posibles.pop()
+        # dia y estan existen en catalán, y version en inglés, pero en castellano son una tilde olvidada
+        olvidada = _sin_tildes(nueva) == baja and (nueva in _COMUNES[idioma] or idioma == "es" and nueva.endswith("ión"))
+        if not olvidada and _de_otro_idioma(baja, idioma):
+            return None
+    if nueva and llana[0].isupper():
+        nueva = nueva[0].upper() + nueva[1:]
+    return nueva
+
+
 # ------------------------------------------------------------------ en un editor
+_no_tocar = set()       # lo que el usuario ha deshecho: no se vuelve a corregir solo
+
+
 class Revisor(QSyntaxHighlighter):
     """Subraya las faltas de un editor. El subrayado no forma parte del texto: no se copia ni se envía."""
 
@@ -328,6 +430,8 @@ class Revisor(QSyntaxHighlighter):
         self.vistos = [self.general]    # el general y los de los párrafos, para saber si ha cambiado alguno
         self.a_medias = None            # (párrafo, fin) de la palabra que se está escribiendo: aún no se marca
         self.pausa = False
+        self.corrigiendo = False
+        self.puesta = None              # (inicio, palabra, corrección) de lo último que se ha corregido solo
         self.fmt = QTextCharFormat()
         self.fmt.setUnderlineStyle(QTextCharFormat.SpellCheckUnderline)
         self.reloj = QTimer(self, singleShot=True, interval=700)
@@ -367,10 +471,69 @@ class Revisor(QSyntaxHighlighter):
         self.rehighlight()
 
     # --- mientras se escribe ---
-    def _cambio(self, _pos, quitadas, puestas):
+    def _cambio(self, pos, quitadas, puestas):
         if quitadas or puestas:
             self.pausa = False
             self.reloj.start()
+        if not self.corrigiendo:
+            self._mirar_deshecha()
+        # un espacio o un salto de línea recién escritos (no pegados con más texto ni puestos por la app)
+        if puestas - quitadas == 1 and not self.corrigiendo and self.editor.hasFocus() and self.activo() \
+                and self.document().characterAt(pos + puestas - 1) in (" ", "\u2029", "\u2028") and autocorrige():
+            c = QTextCursor(self.document())
+            c.setPosition(pos + puestas - 1)
+            QTimer.singleShot(0, self, lambda: self._autocorregir(c))
+
+    # --- autocorrección ---
+    def _autocorregir(self, c):
+        """Cambia la palabra que acaba en el cursor si es una falta clara."""
+        bloque, fin = c.block(), c.positionInBlock()
+        texto = bloque.text()
+        if texto.startswith(">") or texto.lstrip().startswith("```") or bloque.userState() == 1 or not disponible():
+            return
+        fin = len(re.sub(r"[.,;:!?…)\]»”\"']+$", "", texto[:fin]))
+        personales.leer()
+        _en_uso()
+        idioma = self.idioma(bloque)
+        # se mira el párrafo entero para saltarse direcciones, archivos, código y nombres
+        a, b = next(((a, b) for a, b in faltas(texto, idioma) if b == fin), (0, 0))
+        w = texto[a:b]
+        if not w or a and not (texto[a - 1].isspace() or texto[a - 1] in "¿¡(«“\"'[") or w.lower() in _no_tocar \
+                or w[0].isupper() and not _empieza_frase(texto, a):
+            return
+        nueva = correccion_segura(w, idioma)
+        if not nueva or nueva == w:
+            return
+        ini = bloque.position() + a
+        c.setPosition(ini)
+        c.setPosition(ini + len(w), QTextCursor.KeepAnchor)
+        self.corrigiendo = True
+        c.insertText(nueva, c.charFormat())
+        self.corrigiendo = False
+        self.puesta = (ini, w, nueva, self.editor.textCursor().position())
+
+    def _mirar_deshecha(self):
+        """Si lo escrito vuelve a ser lo de antes de corregir, es que el usuario lo quería así."""
+        if self.puesta:
+            ini, w, _nueva, _pos = self.puesta
+            self.puesta = None
+            c = QTextCursor(self.document())
+            if ini + len(w) < self.document().characterCount():
+                c.setPosition(ini)
+                c.setPosition(ini + len(w), QTextCursor.KeepAnchor)
+                if c.selectedText() == w:
+                    _no_tocar.add(w.lower())
+
+    def deshacer_puesta(self):
+        """Con la tecla de borrar o Ctrl+Z justo después de corregir: vuelve lo que se había escrito."""
+        if not self.puesta or self.editor.textCursor().position() != self.puesta[3] or self.editor.textCursor().hasSelection():
+            return False
+        _ini, w, nueva, pos = self.puesta
+        self.editor.undo()
+        c = self.editor.textCursor()        # al deshacer, Qt lo deja detrás de la palabra: donde estaba
+        c.setPosition(min(pos - len(nueva) + len(w), self.document().characterCount() - 1))
+        self.editor.setTextCursor(c)
+        return True
 
     def _cursor(self):
         if self.a_medias:
@@ -383,7 +546,7 @@ class Revisor(QSyntaxHighlighter):
     def _parado(self):
         """Se ha dejado de escribir un momento: también se marca la última palabra."""
         if self.document().isEmpty():
-            self.elegido = None         # texto nuevo: vuelve a reconocerse el idioma
+            self.elegido, self.general = None, del_sistema()    # texto nuevo: vuelve a reconocerse el idioma
             return
         general = self.general
         if self.activo() and disponible():
@@ -472,6 +635,9 @@ class _Menu(QObject):
             if self.r.fmt.underlineColor() != self.r.color():       # se ha cambiado de claro a oscuro
                 QTimer.singleShot(0, self.r, self.r.rehighlight)
             return False
+        if e.type() == QEvent.KeyPress:
+            borrar = e.key() == Qt.Key_Backspace and e.modifiers() == Qt.NoModifier
+            return objeto is self.r.editor and (borrar or e.matches(QKeySequence.Undo)) and self.r.deshacer_puesta()
         if e.type() != QEvent.ContextMenu or self.r.editor.isReadOnly() or not self.r.activo() or not disponible():
             return False
         ed = self.r.editor
@@ -515,6 +681,9 @@ class _Menu(QObject):
             a.setChecked(clave == r.elegido)
             a.triggered.connect(lambda _=False, clave=clave: r.elegir(clave))
             grupo.addAction(a)
+        a = menu.addAction("Autocorregir al escribir", lambda: autocorregir(not autocorrige()))
+        a.setCheckable(True)
+        a.setChecked(autocorrige())
         menu.addMenu(sub)
         return menu
 
