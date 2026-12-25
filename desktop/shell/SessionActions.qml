@@ -20,8 +20,8 @@ Item {
         { icon: "system-lock-screen-symbolic", text: "Bloquear", cmd: ["qt-shell-labwc", "bloquear"] },
         { icon: "weather-clear-night-symbolic", text: "Suspender", cmd: ["systemctl", "suspend"] },
         { icon: "system-log-out-symbolic", text: "Cerrar sesión", ask: "¿Cerrar la sesión?", cmd: ["titan-logout"] },
-        { icon: "system-reboot-symbolic", text: "Reiniciar", ask: "¿Reiniciar el equipo?", cmd: ["systemctl", "reboot"] },
-        { icon: "system-shutdown-symbolic", text: "Apagar", ask: "¿Apagar el equipo?", cmd: ["systemctl", "poweroff"] }])
+        { icon: "system-reboot-symbolic", text: "Reiniciar", ask: "¿Reiniciar el equipo?", cmd: ["systemctl", "reboot", "--no-wall"] },
+        { icon: "system-shutdown-symbolic", text: "Apagar", ask: "¿Apagar el equipo?", cmd: ["systemctl", "poweroff", "--no-wall"] }])
     signal done()                      // ya se ha lanzado la acción: el menú se puede cerrar
 
     implicitHeight: pending ? confirm.implicitHeight : menu.implicitHeight

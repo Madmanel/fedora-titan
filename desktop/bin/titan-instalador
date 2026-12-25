@@ -660,7 +660,7 @@ class Ventana(QMainWindow):
             self.instalar()
         elif n == self.FINAL:
             if self.m_final.tipo == "bien":
-                subprocess.Popen(["systemctl", "reboot"])
+                subprocess.Popen(["systemctl", "reboot", "--no-wall"])
             else:
                 self.leer_discos()
                 self.ir(self.DISCO)

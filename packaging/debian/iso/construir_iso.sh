@@ -67,6 +67,7 @@ echo "== ajustes"
 chroot "$R" dpkg --purge vim-tiny vim-common >/dev/null     # Debian lo trae de serie y sale en el menú; queda nano
 "$repo/packaging/logos/construir.sh" "$W/logos" >/dev/null
 cp -a "$W/logos/usr/share/plymouth/themes/linux-titan" "$R/usr/share/plymouth/themes/"
+mkdir -p "$R/usr/share/grub/themes"; cp -a "$W/logos/usr/share/grub/themes/linux-titan" "$R/usr/share/grub/themes/"
 cp -an "$W/logos/usr/share/icons/hicolor/." "$R/usr/share/icons/hicolor/"
 chroot "$R" plymouth-set-default-theme linux-titan
 printf '[zram0]\nzram-size = min(ram, 8192)\n' >"$R/etc/systemd/zram-generator.conf"

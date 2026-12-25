@@ -196,7 +196,7 @@ class PaginaHardware(QWidget):
     def reiniciar(self):
         if QMessageBox.question(self, "Reiniciar", "¿Reiniciar el equipo?\n\nGuarda antes lo que tengas abierto.",
                                 QMessageBox.Yes | QMessageBox.No, QMessageBox.No) == QMessageBox.Yes:
-            subprocess.Popen(["systemctl", "reboot"], start_new_session=True)
+            subprocess.Popen(["systemctl", "reboot", "--no-wall"], start_new_session=True)
 
     # ---- pintar
 
