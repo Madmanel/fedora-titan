@@ -106,6 +106,7 @@ if _sec:
 else:
     print("AVISO: sin secreto de cliente de Google: las cuentas de Google no funcionarán")
 copy_file(os.path.join(SRC, "bin", "titan_cuentas_ui.py"), f"{PY_SITE}/titan_cuentas_ui.py", 0o644)
+copy_file(os.path.join(SRC, "bin", "titan_corrector.py"), f"{PY_SITE}/titan_corrector.py", 0o644)
 copy_file(os.path.join(SRC, "bin", "titan_mail_html.py"), f"{PY_SITE}/titan_mail_html.py", 0o644)
 copy_file(os.path.join(SRC, "bin", "titan_mail_ajustes.py"), f"{PY_SITE}/titan_mail_ajustes.py", 0o644)
 copy_file(os.path.join(SRC, "bin", "titan_mail_motor.py"), f"{PY_SITE}/titan_mail_motor.py", 0o644)
