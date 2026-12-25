@@ -14,3 +14,8 @@ fi
 if [ -f /boot/grub/grub.cfg ] && ! grep -q vt.default_red /boot/grub/grub.cfg; then
     update-grub >/dev/null 2>&1 || :
 fi
+# En la pantalla de entrada solo sale nuestro escritorio: Wayfire y Weston traen el suyo, sin nada dentro
+for s in wayfire weston; do
+    dpkg-divert --quiet --package titan-desktop --add --rename \
+        --divert /usr/share/titan/$s.desktop.original /usr/share/wayland-sessions/$s.desktop || :
+done

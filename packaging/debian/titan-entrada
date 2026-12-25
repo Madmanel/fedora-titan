@@ -1,0 +1,13 @@
+#!/bin/sh
+# Compositor de la pantalla de entrada (SDDM). Con Weston se cierra al entrar; con Xorg, lo de serie en Debian, SDDM lo
+# deja abierto toda la sesión: 50 MB. Weston no lee el teclado del sistema, así que se le escribe aquí.
+[ -r /etc/default/keyboard ] && . /etc/default/keyboard
+ini="$XDG_RUNTIME_DIR/titan-entrada.ini"
+cat /usr/lib/titan/weston-entrada.ini - >"$ini" <<I
+
+[keyboard]
+keymap_model=${XKBMODEL:-pc105}
+keymap_layout=${XKBLAYOUT:-es}
+keymap_variant=${XKBVARIANT:-}
+I
+exec weston --shell=kiosk --config="$ini"

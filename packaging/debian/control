@@ -13,7 +13,7 @@ Depends: quickshell, wayfire (>= 0.10), qml6-module-qtquick-effects, qml6-module
  python3-dbus-next, papirus-icon-theme, fonts-adwaita-sans, adwaita-icon-theme, grim, slurp,
  wl-clipboard, swayidle, wlopm, swaylock, 7zip, gnome-online-accounts, rclone, libpam-gnome-keyring,
  lxqt-qtplugin, qt6-wayland, qt6-svg-plugins, xdg-desktop-portal-wlr, xdg-desktop-portal-gtk, libnotify-bin,
- procps, iproute2, xdg-user-dirs, xdg-utils, flatpak, dbus-user-session, dbus-bin, appstream, udisks2, polkitd,
+ procps, iproute2, weston, xdg-user-dirs, xdg-utils, flatpak, dbus-user-session, dbus-bin, appstream, udisks2, polkitd,
  pkexec, util-linux, fdisk, e2fsprogs, btrfs-progs, xfsprogs, dosfstools, exfatprogs, ntfs-3g, libmpv2, sshfs,
  libfreerdp3-3 (>= 3.34), libfreerdp-client3-3 (>= 3.34), libvncclient1, openssh-client, libsecret-tools, wimtools, smartmontools,
  gnome-keyring, upower, python3-apt, apt-config-icons, apt-config-icons-large, kimageformat6-plugins,

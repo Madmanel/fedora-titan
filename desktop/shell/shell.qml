@@ -70,7 +70,12 @@ ShellRoot {
             onActivated: root.openLauncherFromCorner(modelData)
         }
     }
-    TitanConky { id: titanConky; listo: root.listo; onBellClicked: root.only(notifMenu) }
+    // Si la pantalla desaparece un momento (cable, monitor apagado, otra consola), el widget se cierra con ella: al volver se abre de nuevo
+    property var pantalla: Quickshell.screens.length ? Quickshell.screens[0] : null
+    property bool hayPantalla: true
+    onPantallaChanged: { hayPantalla = false; reabrir.restart() }
+    Timer { id: reabrir; interval: 300; onTriggered: root.hayPantalla = root.pantalla !== null }
+    TitanConky { id: titanConky; listo: root.listo && root.hayPantalla; onBellClicked: root.only(notifMenu) }
     Launcher {
         id: launcher
         onQuickRequested: {
