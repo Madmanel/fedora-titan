@@ -16,10 +16,10 @@ PanelWindow {
     // translúcido ("background_opacity": 0-100).
     readonly property bool hasBg: val("background", false) === true
     readonly property int pad: hasBg ? 20 : 8
-    // ¿Texto claro? (según el color de la hora) → sombra/recuadro oscuros; si no, claros
-    readonly property color ink: col("clock", "#ffffff")
-    readonly property bool lightInk: (0.2126 * ink.r + 0.7152 * ink.g + 0.0722 * ink.b) > 0.5
-    readonly property color faint: lightInk ? Qt.rgba(1, 1, 1, 0.16) : Qt.rgba(0, 0, 0, 0.12)
+    // Texto claro con sombra oscura o, si el fondo es claro ahí, texto oscuro con sombra clara
+    property bool sobreClaro: false
+    readonly property bool lightInk: hasBg || !sobreClaro
+    readonly property color faint: lightInk ? Qt.rgba(1, 1, 1, 0.16) : Qt.rgba(0, 0, 0, 0.16)
     implicitWidth: intVal("width", 252) + 2 * pad
     implicitHeight: body.implicitHeight + 2 * pad
     property bool listo: true      // falso mientras carga el escritorio
@@ -47,6 +47,8 @@ PanelWindow {
         var cs = cfg.colors || ({})
         return cs[key] || fallback
     }
+    // Color de un texto: el de widget.json sobre fondo oscuro, y casi negro sobre fondo claro
+    function tinta(key) { return lightInk ? col(key, "#ffffff") : "#1d1d1f" }
     readonly property var metricsList: {
         var m = val("metrics", defaultMetrics)
         if (!Array.isArray(m)) return defaultMetrics
@@ -217,23 +219,22 @@ PanelWindow {
                 text: Math.round(ring.value) + "%"
                 font.pixelSize: Math.round(ring.size * 0.24)
                 font.weight: Font.DemiBold
-                color: win.col("value", "#ffffff")
+                color: win.tinta("value")
             }
         }
         Txt {
             anchors.horizontalCenter: parent.horizontalCenter
             text: ring.title
             font.pixelSize: win.intVal("metric_size", 11)
-            color: win.col("title", "#ffffff")
-            opacity: 0.85
+            color: win.tinta("title")
         }
         Txt {
             anchors.horizontalCenter: parent.horizontalCenter
             visible: ring.sub.length > 0
             text: ring.sub
             font.pixelSize: Math.max(9, win.intVal("metric_size", 11) - 1)
-            color: win.col("date", "#ffffff")
-            opacity: 0.6
+            color: win.tinta("date")
+            opacity: 0.9
         }
     }
 
@@ -253,8 +254,7 @@ PanelWindow {
             anchors { left: parent.left; leftMargin: 15; verticalCenter: parent.verticalCenter }
             text: row2.title
             font.pixelSize: win.intVal("metric_size", 11)
-            color: win.col("title", "#ffffff")
-            opacity: 0.85
+            color: win.tinta("title")
         }
         Txt {
             anchors { right: parent.right; verticalCenter: parent.verticalCenter }
@@ -263,7 +263,7 @@ PanelWindow {
             elide: Text.ElideRight
             text: row2.valueText
             font.pixelSize: win.intVal("value_size", 12)
-            color: win.col("value", "#ffffff")
+            color: win.tinta("value")
         }
     }
 
@@ -306,7 +306,7 @@ PanelWindow {
                     text: win.clock ? Qt.locale().toString(win.clock, win.val("time_format", "HH:mm")) : ""
                     font.pixelSize: win.intVal("time_size", 52)
                     font.weight: Font.Light
-                    color: win.col("clock", "#ffffff")
+                    color: win.tinta("clock")
                 }
                 Txt {
                     visible: win.val("show_date", true) !== false
@@ -316,8 +316,7 @@ PanelWindow {
                         return t.charAt(0).toUpperCase() + t.slice(1)
                     }
                     font.pixelSize: win.intVal("date_size", 16)
-                    color: win.col("date", "#ffffff")
-                    opacity: 0.85
+                    color: win.tinta("date")
                 }
             }
             Txt {
@@ -327,8 +326,8 @@ PanelWindow {
                 font.pixelSize: 11
                 font.weight: Font.DemiBold
                 font.letterSpacing: 3.5
-                color: win.col("clock", "#ffffff")
-                opacity: 0.55
+                color: win.tinta("clock")
+                opacity: win.lightInk ? 0.85 : 1
             }
         }
 
@@ -400,8 +399,8 @@ PanelWindow {
             Rectangle {
                 anchors.fill: parent
                 radius: 12
-                color: notifMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.13) : Qt.rgba(1, 1, 1, 0.0)
-                border.color: notifMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.14) : "transparent"
+                color: notifMouse.containsMouse ? win.faint : "transparent"
+                border.color: notifMouse.containsMouse ? win.faint : "transparent"
                 Behavior on color { ColorAnimation { duration: 120 } }
             }
             Row {
@@ -415,7 +414,7 @@ PanelWindow {
                         id: bellGlyph
                         name: Notifs.quiet ? "notifications-disabled-symbolic"
                               : (Notifs.unread > 0 ? "notification-new-symbolic" : "notifications-symbolic")
-                        tint: win.col("notif", win.col("value", "#ffffff"))
+                        tint: win.tinta("value")
                         implicitSize: 20
                         anchors.centerIn: parent
                     }
@@ -452,7 +451,7 @@ PanelWindow {
                               : "Notificaciones"
                         font.pixelSize: win.intVal("value_size", 12)
                         font.weight: Font.Normal
-                        color: win.col("notif", win.col("value", "#ffffff"))
+                        color: win.tinta("value")
                         elide: Text.ElideRight
                     }
                     Txt {
@@ -461,7 +460,7 @@ PanelWindow {
                         text: Notifs.latestTitle
                         font.pixelSize: win.intVal("metric_size", 11)
                         font.weight: Font.Normal
-                        color: win.col("notif_dim", win.col("date", "#ffffff"))
+                        color: win.tinta("date")
                         elide: Text.ElideRight
                     }
                 }

@@ -36,6 +36,7 @@ OPCIONES = "compress=zstd:1"
 # Arranque sin texto suelto: ni avisos menores del núcleo ni cursor, y la consola con el fondo de la animación
 OPCIONES_ARRANQUE = ("rhgb quiet loglevel=3 vt.global_cursor_default=0 "
                      "vt.default_red=15 vt.default_grn=15 vt.default_blu=19")
+MENU_ARRANQUE = "/usr/lib/titan/grub-menu.sh"      # títulos en español y, si hay otro sistema, el logo
 FIRMWARE = "/sys/firmware/efi"
 SESION = "titan.desktop"
 CASAS = ("ext4", "btrfs", "xfs")          # sistemas de archivos que valen para reutilizar /home
@@ -625,7 +626,8 @@ class Instalacion(tp.Motor):
             # «console» deja en pantalla el logo del equipo, y el menú no se ve si no hay otro sistema
             'GRUB_TERMINAL_OUTPUT="console"',
             f'GRUB_CMDLINE_LINUX="{OPCIONES_ARRANQUE}"', 'GRUB_DISABLE_RECOVERY="true"',
-            "GRUB_ENABLE_BLSCFG=true", "GRUB_DISABLE_OS_PROBER=false", ""]))
+            "GRUB_ENABLE_BLSCFG=true", "GRUB_DISABLE_OS_PROBER=false",
+            f"if [ -f {MENU_ARRANQUE} ]; then . {MENU_ARRANQUE}; fi", ""]))
         # El primer initramfs lleva todos los controladores: si un núcleo futuro falla o el disco pasa a otro
         # equipo, este sigue arrancando. Los siguientes los hace Fedora como siempre.
         self._escribe("etc/dracut.conf.d/00-instalador.conf", 'hostonly="no"\n')
@@ -647,7 +649,23 @@ class Instalacion(tp.Motor):
                       f"search --no-floppy --root-dev-only --fs-uuid --set=dev {partes['boot']['uuid']}\n"
                       "set prefix=($dev)/grub2\nexport $prefix\nconfigfile $prefix/grub.cfg\n", 0o700)
         self._grub_bios(d, partes, uefi)
-        return self._menu()
+        otros = self._menu()
+        if otros and uefi:
+            self._menu_con_logo()
+        return otros
+
+    def _menu_con_logo(self):
+        """El menú se va a ver: con el tema de la ISO. Va en /boot, que es lo que GRUB lee siempre, y sin el tipo de letra
+        (en UEFI va dentro de GRUB, y Secure Boot no admite otro)."""
+        tema, destino = self.en("usr/share/grub/themes/linux-titan"), self.en("boot/grub2/themes/linux-titan")
+        try:
+            os.makedirs(destino, exist_ok=True)
+            for f in ("theme.txt", "logo.png"):
+                shutil.copyfile(f"{tema}/{f}", f"{destino}/{f}")
+            self._dentro("grub2-mkconfig", "-o", "/boot/grub2/grub.cfg")
+        except (OSError, Fallo):       # sin el logo arranca igual, con el menú de texto
+            shutil.rmtree(destino, ignore_errors=True)
+            self._dentro("grub2-mkconfig", "-o", "/boot/grub2/grub.cfg", error="No se ha podido crear el menú de arranque.")
 
     def _entrada_uefi(self, d, partes, modo):
         try:

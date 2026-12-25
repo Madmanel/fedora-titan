@@ -330,7 +330,7 @@ _bg_oscuro = _fondo_repo(_th.get("wallpaper_dark")) or os.path.join(REPO, "deskt
 copy_file(_bg_claro, f"{SDDM}/fondo-claro.png", 0o644)
 copy_file(_bg_oscuro, f"{SDDM}/fondo-oscuro.png", 0o644)
 write("etc/sddm.conf.d/titan.conf", "[Theme]\nCurrent=titan\n\n[X11]\nDisplayCommand=/usr/libexec/titan-fondo-entrada\n"
-      "\n[Wayland]\nCompositorCommand=weston --shell=kiosk --config=/usr/lib/titan/weston-entrada.ini\n")
+      "\n[Wayland]\nCompositorCommand=/usr/libexec/titan-entrada\n")
 
 # 8. Fondos de pantalla
 # Los de serie son los oliba-*, por parejas de día y de noche. Los Cupertino siguen por si alguien los tiene puestos.
@@ -841,7 +841,9 @@ os.symlink("../titan-reserva.service", d("usr/lib/systemd/system/sysinit.target.
 ARRANQUE = os.path.join(REPO, "desktop/arranque")
 copy_file(os.path.join(ARRANQUE, "titan-animacion"), "usr/libexec/titan-animacion", 0o755)
 copy_file(os.path.join(ARRANQUE, "titan-fondo-entrada"), "usr/libexec/titan-fondo-entrada", 0o755)
+copy_file(os.path.join(ARRANQUE, "titan-entrada"), "usr/libexec/titan-entrada", 0o755)
 copy_file(os.path.join(ARRANQUE, "weston-entrada.ini"), "usr/lib/titan/weston-entrada.ini", 0o644)
+copy_file(os.path.join(ARRANQUE, "grub-menu.sh"), "usr/lib/titan/grub-menu.sh", 0o644)
 copy_file(os.path.join(ARRANQUE, "titan-animacion.service"), "usr/lib/systemd/system/titan-animacion.service", 0o644)
 copy_file(os.path.join(ARRANQUE, "plymouth-quit.conf"), "usr/lib/systemd/system/plymouth-quit.service.d/10-titan.conf", 0o644)
 copy_file(os.path.join(ARRANQUE, "display-manager.conf"), "usr/lib/systemd/system/sddm.service.d/10-titan.conf", 0o644)

@@ -122,7 +122,7 @@ además de este. `grub-mkconfig` no tiene opciones para eso: se le da una copia 
 
 ### La pantalla de entrada
 
-SDDM va sobre Weston (`sddm-titan.conf` y `titan-entrada`), como en Fedora. Con Xorg, lo de serie en Debian, el servidor se queda
+SDDM va sobre Weston (`sddm-titan.conf` y `desktop/arranque/titan-entrada`, el mismo que en Fedora). Con Xorg, lo de serie en Debian, el servidor se queda
 abierto toda la sesión al entrar con contraseña: 50 MB. Weston no lee el teclado del sistema: `titan-entrada` se lo pasa.
 Con la 1.3-48+deb3, entrando con contraseña, 415 MB en reposo a 1920x1080.
 

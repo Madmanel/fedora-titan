@@ -9,7 +9,7 @@ pantalla antes de que dibuje el siguiente.
 | Núcleo | consola | `loglevel=3`, cursor apagado y color 0 de la consola cambiado a `#0f0f13` (`vt.default_red/grn/blu`) |
 | Animación | Plymouth | No se cierra: `plymouth deactivate` la deja quieta y suelta la gráfica (`desktop/arranque/titan-animacion soltar`) |
 | Entrada | SDDM | Aparece suavemente desde ese color y, al entrar, vuelve a él |
-| Fondo de la entrada | Xorg o Weston | El mismo color hasta que dibuja SDDM: `titan-fondo-entrada` (Debian) y `weston-entrada.ini` (Fedora) |
+| Fondo de la entrada | Xorg o Weston | El mismo color hasta que dibuja SDDM: `titan-fondo-entrada` (Debian) y `titan-entrada` con `weston-entrada.ini` (Fedora) |
 | Escritorio | Wayfire y Quickshell | `background_color` de Wayfire; el fondo, el reloj y la línea superior salen a la vez, cuando el fondo está cargado |
 
 `titan-animacion.service` cierra Plymouth cuando la gráfica ya enseña la imagen de otro programa, y ahí termina: no
@@ -37,6 +37,12 @@ Ya está en `packaging/kiwi/descripcion`:
 - `config.xml`: `bootloader-theme` y las opciones del núcleo (`kernelcmdline`).
 - `config.sh`: copia `unicode.pf2` a la carpeta del tema, porque el menú necesita un tipo de letra.
 - El tema va en `plymouth-theme-linux-titan`, desde la 46.1.0-3.
+
+Fedora instalada junto a otro sistema: el menú se ve, y sale con el tema de la ISO y en español
+(`desktop/arranque/grub-menu.sh`, que `/etc/default/grub` lee; el Instalador copia el tema a `/boot/grub2/themes`). Si no
+hay otro sistema, el menú va oculto y sin tema, para no borrar el logo del equipo. En UEFI, entre el menú y la animación la
+pantalla se queda en negro lo que tarda GRUB en leer el núcleo y el initramfs: el GRUB firmado no lleva
+`gfxterm_background`, así que ahí no se puede poner ni color ni logo.
 
 El Instalador pone esas opciones del núcleo en el sistema instalado (`OPCIONES_ARRANQUE`). En un equipo ya instalado
 se añaden con `sudo grubby --update-kernel=ALL --args="…"`.

@@ -33,7 +33,6 @@ sed -i 's/Instalar los códecs de vídeo y sonido y Google Chrome/Instalar Googl
 install -Dm755 "$aqui/tienda/titan-apt-helper" "$B/payload/usr/libexec/titan-apt-helper"
 install -Dm644 "$aqui/tienda/org.titan.apt.policy" "$B/payload/usr/share/polkit-1/actions/org.titan.apt.policy"
 install -Dm644 "$aqui/sddm-titan.conf" "$B/payload/etc/sddm.conf.d/titan.conf"
-install -Dm755 "$aqui/titan-entrada" "$B/payload/usr/libexec/titan-entrada"
 install -Dm644 "$aqui/grub-titan.cfg" "$B/payload/etc/default/grub.d/titan.cfg"
 install -Dm755 "$aqui/06_titan" "$B/payload/etc/grub.d/06_titan"
 

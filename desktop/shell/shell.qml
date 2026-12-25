@@ -9,6 +9,9 @@ ShellRoot {
     id: root
     // El escritorio aparece entero cuando el fondo está cargado
     property bool listo: false
+    property bool widgetSobreClaro: false   // el fondo es claro donde está el widget
+    property bool widgetListo: false        // sale cuando ya se sabe, para que no cambie de color a la vista
+    Timer { interval: 3000; running: root.listo && !root.widgetListo; onTriggered: root.widgetListo = true }
     Timer { interval: 30000; running: !root.listo; onTriggered: root.listo = true }   // por si acaso
     Variants {   // fondo de escritorio
         model: Quickshell.screens
@@ -17,14 +20,24 @@ ShellRoot {
             screen: modelData
             anchors { top: true; bottom: true; left: true; right: true }
             exclusionMode: ExclusionMode.Ignore
+            id: ventanaFondo
             color: "#0f0f13"   // el de la animación de arranque: el fondo aparece suavemente sobre él
             WlrLayershell.namespace: "qt-shell-wallpaper"
             WlrLayershell.layer: WlrLayer.Background
+            Claridad {   // debajo del fondo: no se ve
+                id: claridad
+                sourceItem: fondo
+                zona: Qt.rect(parent.width - titanConky.margins.right - titanConky.width, titanConky.margins.top,
+                              titanConky.width, titanConky.height)
+                readonly property bool laDelWidget: ventanaFondo.screen === titanConky.screen
+                onClaraChanged: if (laDelWidget) root.widgetSobreClaro = clara
+                onMedidaChanged: if (laDelWidget) root.widgetListo = true
+            }
             Fondo {
                 id: fondo
                 anchors.fill: parent
                 source: Theme.loaded ? Theme.wallpaperUrl : ""
-                onListoChanged: if (listo) root.listo = true
+                onListoChanged: if (listo) { root.listo = true; claridad.medir() }
                 onStatusChanged: if (status === Image.Error) root.listo = true   // sin fondo, pero con escritorio
                 opacity: root.listo ? 1 : 0
                 // Cuando ya se ha pintado del todo, el archivo avisa a titan-wayfire-session, que abre las ventanas de inicio.
@@ -75,7 +88,7 @@ ShellRoot {
     property bool hayPantalla: true
     onPantallaChanged: { hayPantalla = false; reabrir.restart() }
     Timer { id: reabrir; interval: 300; onTriggered: root.hayPantalla = root.pantalla !== null }
-    TitanConky { id: titanConky; listo: root.listo && root.hayPantalla; onBellClicked: root.only(notifMenu) }
+    TitanConky { id: titanConky; listo: root.widgetListo && root.hayPantalla; sobreClaro: root.widgetSobreClaro; onBellClicked: root.only(notifMenu) }
     Launcher {
         id: launcher
         onQuickRequested: {
