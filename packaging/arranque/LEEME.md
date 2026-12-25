@@ -9,7 +9,7 @@ pantalla antes de que dibuje el siguiente.
 | Núcleo | consola | `loglevel=3`, cursor apagado y color 0 de la consola cambiado a `#0f0f13` (`vt.default_red/grn/blu`) |
 | Animación | Plymouth | No se cierra: `plymouth deactivate` la deja quieta y suelta la gráfica (`desktop/arranque/titan-animacion soltar`) |
 | Entrada | SDDM | Aparece suavemente desde ese color y, al entrar, vuelve a él |
-| Fondo de la entrada | Xorg o Weston | El mismo color hasta que dibuja SDDM: `titan-fondo-entrada` (Debian) y `weston-entrada.ini` (Fedora) |
+| Fondo de la entrada | Xorg o Weston | El mismo color hasta que dibuja SDDM: `titan-fondo-entrada` (Debian) y `titan-entrada` con `weston-entrada.ini` (Fedora) |
 | Escritorio | Wayfire y Quickshell | `background_color` de Wayfire; el fondo, el reloj y la línea superior salen a la vez, cuando el fondo está cargado |
 
 `titan-animacion.service` cierra Plymouth cuando la gráfica ya enseña la imagen de otro programa, y ahí termina: no
