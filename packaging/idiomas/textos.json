@@ -1295,6 +1295,10 @@
   "Autenticació necessària",
   "Authentication required"
  ],
+ "Autocorregir al escribir": [
+  "Corregeix automàticament en escriure",
+  "Autocorrect while typing"
+ ],
  "Automático": [
   "Automàtic",
   "Automatic"
@@ -2778,6 +2782,10 @@
  "Correo:": [
   "Correu:",
   "Email:"
+ ],
+ "Corrige las faltas claras sin preguntar. La tecla de borrar o Ctrl+Z lo deshacen. También vale para ConnorAi": [
+  "Corregeix les faltes clares sense preguntar. La tecla d'esborrar o Ctrl+Z ho desfan. També val per a ConnorAi",
+  "Fixes clear mistakes without asking. Backspace or Ctrl+Z undoes it. Also applies to ConnorAi"
  ],
  "Cortafuegos": [
   "Tallafoc",
