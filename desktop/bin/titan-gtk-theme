@@ -17,7 +17,8 @@ from pathlib import Path
 HOME = Path.home()
 CONF = Path(os.environ.get("XDG_CONFIG_HOME") or HOME / ".config")
 THEME = CONF / "qt-shell" / "theme.json"
-GTK_CSS = (CONF / "gtk-3.0" / "gtk.css", CONF / "gtk-4.0" / "gtk.css")
+GTK3_CSS = CONF / "gtk-3.0" / "gtk.css"
+GTK4_CSS = CONF / "gtk-4.0" / "gtk.css"
 
 
 def cargar_tema() -> dict:
@@ -217,11 +218,75 @@ dialog button {{ min-height: 24px; padding: 3px 12px; }}
 """
 
 
+def css4(c: dict) -> str:
+    """GTK 4 y libadwaita: solo los colores, con sus variables. Retocar cada botón, como en GTK 3, les
+    descompone las barras. Nautilus vuelve a leer este archivo al cambiar (desktop/src/nautilus)."""
+    lado, fondo = ("#222633", "#171922") if c["oscuro"] else ("#f0f3f8", "#ffffff")
+    if c["oscuro"]:
+        texto_acento = f"color-mix(in srgb, {c['accent']} 65%, #ffffff)"
+    else:
+        texto_acento = f"color-mix(in srgb, {c['accent']} 67%, #000000)"
+    v = {
+        "accent-bg-color": c["accent"], "accent-fg-color": c["on_accent"], "accent-color": texto_acento,
+        "destructive-bg-color": c["err"], "destructive-fg-color": "#ffffff", "error-bg-color": c["err"],
+        "window-bg-color": fondo, "window-fg-color": c["fg"], "view-bg-color": fondo, "view-fg-color": c["fg"],
+        "headerbar-bg-color": fondo, "headerbar-fg-color": c["fg"], "headerbar-backdrop-color": fondo,
+        "headerbar-border-color": c["line"], "headerbar-shade-color": c["line"],
+        "headerbar-darker-shade-color": c["line"],
+        "sidebar-bg-color": lado, "sidebar-fg-color": c["fg"], "sidebar-backdrop-color": lado,
+        "sidebar-border-color": c["line"], "sidebar-shade-color": c["line"],
+        "secondary-sidebar-bg-color": lado, "secondary-sidebar-fg-color": c["fg"],
+        "secondary-sidebar-backdrop-color": lado, "secondary-sidebar-border-color": c["line"],
+        "card-bg-color": c["base"], "card-fg-color": c["fg"],
+        "dialog-bg-color": c["bg"], "dialog-fg-color": c["fg"],
+        "popover-bg-color": c["base"], "popover-fg-color": c["fg"],
+        "thumbnail-bg-color": c["base"], "thumbnail-fg-color": c["fg"],
+    }
+    # Los mismos cálculos que titan_common (color_tira) y la barra lateral de las demás apps
+    tira = (f"color-mix(in srgb, {c['accent']} 16%, color-mix(in srgb, #ffffff 7%, {fondo}))" if c["oscuro"]
+            else f"color-mix(in srgb, {c['accent']} 18%, {fondo})")
+    sel = f"color-mix(in srgb, {c['accent']} {28 if c['oscuro'] else 16}%, transparent)"
+    variables = "\n".join(f"    --{k}: {x};" for k, x in v.items())
+    return f"""/* Titan: generado por titan-gtk-theme desde theme.json */
+:root {{
+{variables}
+}}
+
+/* Nautilus: las esquinas y la sombra las pone el escritorio */
+window.nautilus-window {{ --window-radius: 0; border-radius: 0; box-shadow: none; }}
+/* El título ya lo lleva la barra del escritorio, y repetirlo dentro sobra */
+.nautilus-window .sidebar-pane windowtitle {{ opacity: 0; }}
+.nautilus-window placessidebar row:selected {{ background-color: {sel}; color: {texto_acento}; }}
+.nautilus-window gridview > child:selected, .nautilus-window columnview > listview > row:selected {{
+    background-color: {sel};
+}}
+
+/* Pestañas como las de las demás apps (BarraPestanas en titan_common.py): tira de 41, pestaña de 35, esquinas
+   de 10 arriba y curva de 12 hacia fuera abajo */
+.nautilus-window toolbarview > .top-bar tabbar .box {{ background-color: {tira}; padding: 0; }}
+.nautilus-window toolbarview > .top-bar .collapse-spacing tabbar tabbox {{ padding: 6px 0 0 0; min-height: 35px; }}
+.nautilus-window tabbar tabbox > tabboxchild {{ border-radius: 0; }}
+.nautilus-window tabbar tab {{ min-height: 27px; padding: 4px 16px; border-radius: 0; }}
+.nautilus-window tabbar tab:selected, .nautilus-window tabbar tab:selected:hover,
+.nautilus-window tabbar tab:selected:active {{
+    background-color: transparent;
+    background-image:
+        radial-gradient(circle at 0 0, transparent 11.5px, {fondo} 12.5px),
+        radial-gradient(circle at 100% 0, transparent 11.5px, {fondo} 12.5px),
+        radial-gradient(circle at 100% 100%, {fondo} 9.5px, transparent 10.5px),
+        radial-gradient(circle at 0 100%, {fondo} 9.5px, transparent 10.5px),
+        linear-gradient({fondo}, {fondo}), linear-gradient({fondo}, {fondo});
+    background-repeat: no-repeat;
+    background-size: 12px 12px, 12px 12px, 10px 10px, 10px 10px, calc(100% - 44px) 10px, calc(100% - 24px) calc(100% - 10px);
+    background-position: left bottom, right bottom, 12px 0, calc(100% - 12px) 0, center top, center bottom;
+}}
+"""
+
+
 def main() -> int:
     tema = cargar_tema()
     c = colores(tema)
-    texto = css(c)
-    for ruta in GTK_CSS:
+    for ruta, texto in ((GTK3_CSS, css(c)), (GTK4_CSS, css4(c))):
         try:
             ruta.parent.mkdir(parents=True, exist_ok=True)
             tmp = ruta.with_suffix(".css.tmp")

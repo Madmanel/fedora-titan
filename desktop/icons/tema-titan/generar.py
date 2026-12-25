@@ -3,6 +3,7 @@
 (degradado azul suave, esquinas redondeadas, símbolo blanco). El resto de iconos se
 hereda de Papirus. Uso: python3 generar.py  → escribe Titan/ y Titan-Dark/ junto a este archivo."""
 import os
+import shutil
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 # Titan (modo claro, hereda de Papirus) y Titan-Dark (modo oscuro, hereda de Papirus-Dark:
@@ -71,10 +72,15 @@ def main():
             for n in [name] + ALIASES.get(name, []):
                 with open(os.path.join(d, n + ".svg"), "w", encoding="utf-8") as fh:
                     fh.write(svg(emblem))
+        # Nautilus es la app Archivos: lleva su icono de siempre
+        apps = os.path.join(base, "apps", "scalable")
+        os.makedirs(apps, exist_ok=True)
+        shutil.copyfile(os.path.join(HERE, "..", "titan-files.svg"), os.path.join(apps, "org.gnome.Nautilus.svg"))
         with open(os.path.join(base, "index.theme"), "w", encoding="utf-8") as fh:
             fh.write(f"[Icon Theme]\nName={nombre}\nComment=Iconos de Titan (carpetas propias; el resto, de {padre})\n"
-                     f"Inherits={padre},Adwaita,hicolor\nDirectories=places/scalable\n\n"
-                     "[places/scalable]\nContext=Places\nSize=64\nMinSize=16\nMaxSize=512\nType=Scalable\n")
+                     f"Inherits={padre},Adwaita,hicolor\nDirectories=places/scalable,apps/scalable\n\n"
+                     "[places/scalable]\nContext=Places\nSize=64\nMinSize=16\nMaxSize=512\nType=Scalable\n\n"
+                     "[apps/scalable]\nContext=Applications\nSize=64\nMinSize=16\nMaxSize=512\nType=Scalable\n")
         print("tema generado en", base)
 
 

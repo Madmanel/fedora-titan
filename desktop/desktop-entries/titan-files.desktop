@@ -9,4 +9,4 @@ Terminal=false
 Categories=Utility;FileManager;Core;
 Keywords=archivos;ficheros;explorador;carpetas;file manager;
 StartupNotify=true
-StartupWMClass=titan-files
+StartupWMClass=org.gnome.Nautilus
