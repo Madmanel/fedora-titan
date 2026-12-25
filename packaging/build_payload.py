@@ -20,6 +20,10 @@ APPS = os.path.join(SRC, "desktop-entries")
 WAYFIRE_LIBS = [x for x in (os.environ.get("TITAN_WAYFIRE_LIBS"), os.path.join(BUILD, "wayfire"),
                             "/usr/lib64/titan/wayfire") if x]
 PY_SITE = "/usr/lib/python3.15/site-packages"
+# Fedora: /usr/lib64/nautilus/extensions-4; Debian: /usr/lib/x86_64-linux-gnu/nautilus/extensions-4
+NAUTILUS_EXTENSIONES = os.path.join(subprocess.run(
+    ["pkg-config", "--variable=extensiondir", "libnautilus-extension-4"],
+    capture_output=True, text=True, check=True).stdout.strip())
 WAYFIRE_PLUGINS = "/usr/lib64/titan/wayfire"
 WAYFIRE_META = "/usr/share/titan/wayfire/metadata"
 
@@ -82,11 +86,21 @@ if os.path.isdir(P):
 ensure_dir(P)
 
 # 1. Aplicaciones Python y Qt -> /usr/bin
-for name in ("titan-archive", "titan-calculator", "titan-control", "titan-files",
+for name in ("titan-archive", "titan-calculator", "titan-control",
              "titan-monitor", "titan-movil", "titan-movil-llamada", "titan-notes", "titan-partitions", "titan-pdf",
              "titan-screenshot", "titan-images", "titan-remote", "titan-terminal", "titan-volume", "titan-bluetooth", "titan-videos",
              "titan-mail", "titan-mail-check", "titan-app-remove", "titan-polkit-agent", "titan-gtk-theme", "qt-firewall", "qt-net-tray", "qt-webapp"):
     copy_file(os.path.join(SRC, "bin", name), f"usr/bin/{name}", 0o755)
+# Explorador de archivos: Nautilus, el de la distribución. Nuestra app Archivos (desktop/bin/titan-files) sigue en
+# el repositorio, pero no se instala; «titan-files» es ahora la orden que abre Nautilus.
+copy_file(os.path.join(SRC, "bin", "titan-nautilus"), "usr/bin/titan-files", 0o755)
+subprocess.run(["bash", os.path.join(SRC, "src/nautilus/compilar.sh"),
+                d(NAUTILUS_EXTENSIONES)], check=True)
+# El indexador que trae Nautilus leería todos los archivos y se quedaría en memoria: sin él busca igual por nombre
+os.makedirs(d("etc/systemd/user"), exist_ok=True)
+for _u in ("localsearch-3", "localsearch-control-3", "localsearch-writeback-3"):
+    if not os.path.islink(d(f"etc/systemd/user/{_u}.service")):
+        os.symlink("/dev/null", d(f"etc/systemd/user/{_u}.service"))
 copy_file(os.path.join(SRC, "bin", "titan_common.py"), f"{PY_SITE}/titan_common.py", 0o644)
 copy_file(os.path.join(SRC, "bin", "titan_idioma.py"), f"{PY_SITE}/titan_idioma.py", 0o644)
 copy_file(os.path.join(SRC, "bin", "titan_mpv.py"), f"{PY_SITE}/titan_mpv.py", 0o644)
@@ -485,13 +499,14 @@ export QT_QPA_PLATFORM="wayland;xcb"
 export QT_QPA_PLATFORMTHEME="lxqt"
 export ELECTRON_OZONE_PLATFORM_HINT="x11"
 export MOZ_ENABLE_WAYLAND=1
+export GSK_RENDERER=gl    # GTK 4 con OpenGL: con Vulkan, unos 20 MB más por aplicación
 export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
 export XCURSOR_THEME="${XCURSOR_THEME:-Adwaita}"
 export XCURSOR_SIZE="${XCURSOR_SIZE:-24}"
 export WAYFIRE_PLUGIN_PATH="/usr/lib64/titan/wayfire${WAYFIRE_PLUGIN_PATH:+:$WAYFIRE_PLUGIN_PATH}"
 export WAYFIRE_PLUGIN_XML_PATH="/usr/share/titan/wayfire/metadata${WAYFIRE_PLUGIN_XML_PATH:+:$WAYFIRE_PLUGIN_XML_PATH}"
 
-dbus-update-activation-environment --systemd WAYLAND_DISPLAY DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE QT_QPA_PLATFORMTHEME QT_QPA_PLATFORM XDG_RUNTIME_DIR LANG >/dev/null 2>&1
+dbus-update-activation-environment --systemd WAYLAND_DISPLAY DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE QT_QPA_PLATFORMTHEME QT_QPA_PLATFORM XDG_RUNTIME_DIR LANG GSK_RENDERER >/dev/null 2>&1
 # graphical-session.target no admite arranque manual (RefuseManualStart): se activa
 # a través de titan-session.target (BindsTo=). Sin esto los portales no arrancan.
 # El gestor de servicios de usuario sobrevive al cierre de sesión: si quedó una sesión
@@ -627,6 +642,7 @@ export QT_QPA_PLATFORM="wayland;xcb"
 export QT_QPA_PLATFORMTHEME="lxqt"
 export ELECTRON_OZONE_PLATFORM_HINT="x11"
 export MOZ_ENABLE_WAYLAND=1
+export GSK_RENDERER=gl    # GTK 4 con OpenGL: con Vulkan, unos 20 MB más por aplicación
 export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
 export XCURSOR_THEME="${XCURSOR_THEME:-Adwaita}"
 export XCURSOR_SIZE="${XCURSOR_SIZE:-24}"
@@ -762,6 +778,8 @@ elif os.path.exists(wf):
         if "[shortcuts-inhibit]" not in content:
             nuevo = nuevo.rstrip("\n") + ("\n\n[shortcuts-inhibit]\n"
                                           "break_grab = <ctrl> <alt> KEY_DELETE\n")
+    if "org.gnome.Nautilus" not in content and "forced_views" not in content:    # la barra del escritorio
+        nuevo = nuevo.replace("[decoration]\n", '[decoration]\nforced_views = app_id is "org.gnome.Nautilus"\n', 1)
     if nuevo != content:
         wf = os.path.realpath(wf)       # puede ser un enlace
         tmp = wf + ".tmp"

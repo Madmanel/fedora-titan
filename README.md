@@ -35,6 +35,8 @@ necesita para actualizarse.
 
 ### 1. RPM del escritorio
 
+Para compilar la extensión de Nautilus (`desktop/src/nautilus`) hacen falta `gcc`, `nautilus-devel` y `gtk4-devel`.
+
 ```sh
 python3 packaging/build_payload.py       # genera payload/ con las rutas /usr
 rpmbuild --define "_topdir $PWD/rpmbuild" -bb packaging/titan-desktop.spec

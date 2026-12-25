@@ -8,10 +8,12 @@ muestra. Al activarlo se inicia sesión en Google desde el navegador (lo gestion
 import os
 import shutil
 import subprocess
+import urllib.parse
 
 HOME = os.path.expanduser("~")
 CARPETA = os.path.join(HOME, "Google Drive")
 RCLONE = shutil.which("rclone")
+MARCADORES = os.path.join(HOME, ".config/gtk-3.0/bookmarks")     # la barra lateral de Archivos (Nautilus)
 
 
 def disponible():
@@ -51,17 +53,39 @@ def activo(correo):
     return out == "active"
 
 
+def _marcador(correo, poner):
+    """Pone o quita la carpeta del Drive en la barra lateral de Archivos, sin tocar los demás marcadores."""
+    uri = "file://" + urllib.parse.quote(punto_montaje(correo))
+    try:
+        with open(MARCADORES, encoding="utf-8") as fh:
+            antes = fh.read().splitlines()
+    except FileNotFoundError:
+        antes = []
+    lineas = [x for x in antes if x.split(" ", 1)[0] != uri]
+    if poner:
+        if len(lineas) != len(antes):
+            return                      # ya está, quizá con el nombre que le haya puesto la persona
+        lineas.append(f"{uri} Google Drive ({correo.split('@')[0]})")
+    os.makedirs(os.path.dirname(MARCADORES), exist_ok=True)
+    tmp = MARCADORES + ".titan"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        fh.write("".join(x + "\n" for x in lineas))
+    os.replace(tmp, MARCADORES)
+
+
 def montar(correo):
     """Activa el montaje (y lo deja activado para las siguientes sesiones)."""
     os.makedirs(punto_montaje(correo), exist_ok=True)
     rc, out, err = _run(["systemctl", "--user", "enable", "--now", _unidad(correo)], timeout=40)
     if rc != 0:
         raise RuntimeError(err or out or "no se pudo montar Google Drive")
+    _marcador(correo, True)
 
 
 def desconectar(correo, borrar_remoto=True):
     """Desmonta, desactiva el servicio y (por defecto) olvida el inicio de sesión."""
     _run(["systemctl", "--user", "disable", "--now", _unidad(correo)], timeout=40)
+    _marcador(correo, False)
     if borrar_remoto and RCLONE:
         _run([RCLONE, "config", "delete", remoto(correo)])
     try:

@@ -38,6 +38,10 @@ Requires:       lxqt-qtplugin
 Requires:       xdg-desktop-portal-wlr
 Requires:       xdg-desktop-portal-gtk
 Requires:       libnotify
+# Explorador de archivos, con papelera, USB, móviles por cable y carpetas de red
+Requires:       nautilus
+Requires:       gvfs-mtp
+Requires:       gvfs-smb
 # sysctl: titan-reserva.service
 Requires:       procps-ng
 Requires:       iproute
