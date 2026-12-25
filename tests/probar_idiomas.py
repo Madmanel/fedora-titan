@@ -3,6 +3,7 @@
 import ast
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -46,6 +47,18 @@ def probar_reglas():
     q, usados = idiomas.traducir_qml('text: "Cerrar"\nx: "Otras"  // traducir al mostrar\n// "Cerrar"\n',
                                      {"Cerrar", "Otras"}.__contains__, "Idioma.t")
     assert q == 'text: Idioma.t("Cerrar")\nx: "Otras"  // traducir al mostrar\n// "Cerrar"\n' and "Otras" in usados, q
+
+
+def probar_pantalla_de_entrada():
+    """El tema de SDDM trae sus textos en un .js al lado y lo importa."""
+    with tempfile.TemporaryDirectory() as t:
+        tema = os.path.join(t, "usr/share/sddm/themes/titan")
+        os.makedirs(tema)
+        shutil.copy(os.path.join(REPO, "desktop/labwc/sddm/titan/Main.qml"), tema)
+        idiomas.aplicar(t)
+        s = idiomas.leer(tema + "/Main.qml")
+        assert 'Idioma.t("Contraseña")' in s and s.count('import "Idioma.js" as Idioma') == 1
+        assert "Contrasenya" in idiomas.leer(tema + "/Idioma.js")
 
 
 def probar_lectura():

@@ -3011,7 +3011,7 @@ class AppearanceWindow(QMainWindow):
         self.cmb_lang = QComboBox()
         for nombre, codigo in titan_idioma.disponibles():
             self.cmb_lang.addItem(nombre, codigo)
-        self._lang_initial = read_locale()
+        self._lang_initial = read_locale() or os.environ.get("LANG", "")[:5]
         if self.cmb_lang.findData(self._lang_initial) < 0:
             self._lang_initial = "es_ES"         # con cualquier otro, el escritorio sale en castellano
         self.cmb_lang.setCurrentIndex(self.cmb_lang.findData(self._lang_initial))

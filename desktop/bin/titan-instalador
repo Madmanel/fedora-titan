@@ -678,14 +678,14 @@ class Ventana(QMainWindow):
         país se está: ahí se queda lo que hubiera."""
         cod = self.c_idioma.currentData()
         if cod[:2] != "en":
-            self.proponer(cod[3:])
+            self.proponer_pais(cod[3:])
         if cod[:2] != titan_idioma.actual():
             # La ventana se abre otra vez en el idioma elegido, con lo que ya se ha escogido aquí
             os.environ.update(LANG=cod + ".UTF-8", LC_ALL=cod + ".UTF-8")
             os.execv(sys.executable, [sys.executable, os.path.abspath(__file__), "--idioma",
                                       self.c_teclado.currentData(), self.c_zona.currentData()])
 
-    def proponer(self, pais):
+    def proponer_pais(self, pais):
         self.c_teclado.setCurrentIndex(self.c_teclado.findData({"ES": "es", "US": "us"}.get(pais, "latam")))
         z = "Europe/Madrid" if pais == "ES" else next((z for z, p in self.zonas if p == pais), None)
         if z:

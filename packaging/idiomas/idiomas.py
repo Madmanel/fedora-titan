@@ -233,7 +233,7 @@ def aplicar(raiz):
             elif n.endswith(".qml") and "/sddm/" in ruta:
                 s, u = traducir_qml(leer(ruta), vale, "Idioma.t")
                 usados.setdefault("@" + carpeta, set()).update(u)
-                s = s.replace("\nimport ", '\nimport "Idioma.js" as Idioma\nimport ', 1) if u else s
+                s = re.sub(r"(?m)^import ", 'import "Idioma.js" as Idioma\nimport ', s, count=1) if u else s
             elif n.endswith(".desktop"):
                 s, u = traducir_lanzador(leer(ruta), textos), ()
             elif n.endswith(".policy"):

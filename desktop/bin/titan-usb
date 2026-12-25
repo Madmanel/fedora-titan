@@ -16,7 +16,7 @@ from PySide6.QtWidgets import (
 
 import titan_idioma
 import titan_usb as tu
-from titan_common import HOME, accent, init_app, instancia_unica, is_dark, seguir_modo, theme_icon
+from titan_common import accent, init_app, instancia_unica, is_dark, seguir_modo, theme_icon
 
 
 ANCHO = 400             # herramienta pequeña: ventana compacta
