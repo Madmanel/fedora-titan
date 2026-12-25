@@ -43,7 +43,7 @@ Item {
     Connections {
         target: sddm
         function onLoginFailed() { root.busy = false; input.text = ""; root.error = "Contraseña incorrecta"; shake.restart(); input.forceActiveFocus() }
-        function onLoginSucceeded() { root.error = ""; fade.start() }
+        function onLoginSucceeded() { root.error = ""; fade.start(); velo.visto = false }
     }
     Timer { interval: 1000; running: true; repeat: true
         onTriggered: { var d = new Date(); if (d.getMinutes() !== root.now.getMinutes()) root.now = d } }
@@ -74,7 +74,7 @@ Item {
     }
 
     Rectangle { anchors.fill: parent; color: root.dark ? "#16161a" : "#e9ecf5" }
-    Image { anchors.fill: parent; fillMode: Image.PreserveAspectCrop; source: "fondo-" + root.mode + ".png" }
+    Image { id: fondo; anchors.fill: parent; fillMode: Image.PreserveAspectCrop; source: "fondo-" + root.mode + ".png" }
     Rectangle { anchors.fill: parent; color: root.dark ? "#66000000" : "#33ffffff" }
 
     Item {
@@ -189,5 +189,14 @@ Item {
             PowerButton { icon: "reiniciar"; label: "Reiniciar"; visible: sddm.canReboot; onClicked: sddm.reboot() }
             PowerButton { icon: "apagar"; label: "Apagar"; visible: sddm.canPowerOff; onClicked: sddm.powerOff() }
         }
+    }
+
+    // Mismo color que la animación de arranque: la pantalla aparece sobre ella y, al entrar, vuelve a él
+    Rectangle {
+        id: velo
+        property bool visto: false
+        anchors.fill: parent; color: "#0f0f13"; opacity: visto ? 0 : 1; visible: opacity > 0
+        Behavior on opacity { NumberAnimation { duration: 250; easing.type: Easing.OutCubic } }
+        Timer { interval: 50; running: fondo.status !== Image.Loading; onTriggered: velo.visto = true }
     }
 }

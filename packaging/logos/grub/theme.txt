@@ -1,0 +1,36 @@
+# Menú de arranque de Linux Titan. Mismo fondo que la animación, para que no se note el paso de uno a otra.
+title-text: ""
+desktop-color: "#0f0f13"
+terminal-left: "0"
+terminal-top: "0"
+terminal-width: "100%"
+terminal-height: "100%"
+
++ image {
+    left = 50%-135
+    top = 50%-220
+    width = 270
+    height = 220
+    file = "logo.png"
+}
++ boot_menu {
+    left = 50%-240
+    top = 50%+50
+    width = 480
+    height = 130
+    item_color = "#8c8a86"
+    selected_item_color = "#feecc4"
+    item_height = 28
+    item_padding = 4
+    item_spacing = 6
+    scrollbar = false
+}
++ label {
+    id = "__timeout__"
+    left = 50%-240
+    top = 50%+190
+    width = 480
+    align = "center"
+    color = "#8c8a86"
+    text = "Arranca solo en %d s"
+}

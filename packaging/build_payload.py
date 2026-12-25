@@ -335,7 +335,8 @@ _bg_claro = _fondo_repo(_th.get("wallpaper")) or os.path.join(REPO, "desktop/bac
 _bg_oscuro = _fondo_repo(_th.get("wallpaper_dark")) or os.path.join(REPO, "desktop/backgrounds/Cupertino-Dark.png")
 copy_file(_bg_claro, f"{SDDM}/fondo-claro.png", 0o644)
 copy_file(_bg_oscuro, f"{SDDM}/fondo-oscuro.png", 0o644)
-write("etc/sddm.conf.d/titan.conf", "[Theme]\nCurrent=titan\n")
+write("etc/sddm.conf.d/titan.conf", "[Theme]\nCurrent=titan\n\n[X11]\nDisplayCommand=/usr/libexec/titan-fondo-entrada\n"
+      "\n[Wayland]\nCompositorCommand=weston --shell=kiosk --config=/usr/lib/titan/weston-entrada.ini\n")
 
 # 8. Fondos de pantalla
 copy_file(os.path.join(SRC, "backgrounds/Cupertino-Light.png"),
@@ -526,8 +527,13 @@ if grep -qw rd.live.image /proc/cmdline; then
     grep -q titan-instalador "$FIJAS" || sed -i 's/"pinned": \[/&\n    "titan-instalador",/' "$FIJAS"
 fi
 
+# Lo que se abre solo espera a que se vea el escritorio: así no sale antes una ventana sobre un fondo vacío
+LISTO="$XDG_RUNTIME_DIR/titan-escritorio"
+rm -f "$LISTO"
+al_verse() { i=0; while [ ! -e "$LISTO" ] && [ "$i" -lt 200 ]; do sleep 0.2; i=$((i + 1)); done; sleep "$1"; }
+
 # Shell de Titan (fondo, widget, lanzador, hot corner, notificaciones...)
-(sleep 0.4; /usr/bin/qt-shell-labwc panel >/dev/null 2>&1) &
+/usr/bin/qt-shell-labwc panel >/dev/null 2>&1 &
 
 # Bloqueo/suspensión y carrusel de fondos (el agente PolicyKit va dentro del shell: PolkitDialog.qml)
 # Bloquea a los 10 min y apaga la pantalla poco después; también al suspender y con loginctl lock-session
@@ -539,10 +545,10 @@ swayidle -w timeout 600 "$LOCK" "$@" before-sleep "$LOCK" lock "$LOCK" >/dev/nul
 /usr/bin/titan-nasa-carousel --daemon >/dev/null 2>&1 &
 # Primeros pasos (códecs y Chrome): solo hasta que se atiende la primera vez
 [ -e "${XDG_STATE_HOME:-$HOME/.local/state}/titan/primeros-pasos" ] ||
-    (sleep 3; exec /usr/bin/titan-welcome --inicio >/dev/null 2>&1) &
+    (al_verse 1; exec /usr/bin/titan-welcome --inicio >/dev/null 2>&1) &
 # Aviso si algo del equipo no funciona por falta de driver: mira una vez y termina
 (sleep 8; exec /usr/bin/python3 -I -m titan_hardware >/dev/null 2>&1) &
-[ -n "$VIVO" ] && (sleep 3; /usr/bin/titan-instalador >/dev/null 2>&1) &
+[ -n "$VIVO" ] && (al_verse 1; exec /usr/bin/titan-instalador >/dev/null 2>&1) &
 exit 0
 ''', 0o755)
 
@@ -768,6 +774,8 @@ elif os.path.exists(wf):
     with open(wf, encoding="utf-8") as fh:
         content = fh.read()
     nuevo = content
+    if not re.search(r"(?m)^background_color *=", content):    # el de la animación de arranque
+        nuevo = nuevo.replace("[core]\n", "[core]\nbackground_color = 0.059 0.059 0.075 1.0\n", 1)
     if "command_emergencia" not in content and "[command]\n" in content \
             and not re.search(r"<ctrl> *<alt> *KEY_DELETE|<alt> *<ctrl> *KEY_DELETE", content):
         nuevo = nuevo.replace("[command]\n", "[command]\n"
@@ -836,6 +844,17 @@ ExecStart=/usr/sbin/sysctl -q vm.min_free_kbytes=16384
 """)
 ensure_dir(d("usr/lib/systemd/system/sysinit.target.wants"))
 os.symlink("../titan-reserva.service", d("usr/lib/systemd/system/sysinit.target.wants/titan-reserva.service"))
+
+# Arranque sin saltos: la animación se queda en pantalla hasta que dibuja la pantalla de entrada o el escritorio
+ARRANQUE = os.path.join(REPO, "desktop/arranque")
+copy_file(os.path.join(ARRANQUE, "titan-animacion"), "usr/libexec/titan-animacion", 0o755)
+copy_file(os.path.join(ARRANQUE, "titan-fondo-entrada"), "usr/libexec/titan-fondo-entrada", 0o755)
+copy_file(os.path.join(ARRANQUE, "weston-entrada.ini"), "usr/lib/titan/weston-entrada.ini", 0o644)
+copy_file(os.path.join(ARRANQUE, "titan-animacion.service"), "usr/lib/systemd/system/titan-animacion.service", 0o644)
+copy_file(os.path.join(ARRANQUE, "plymouth-quit.conf"), "usr/lib/systemd/system/plymouth-quit.service.d/10-titan.conf", 0o644)
+copy_file(os.path.join(ARRANQUE, "display-manager.conf"), "usr/lib/systemd/system/sddm.service.d/10-titan.conf", 0o644)
+# El arranque lleva el cursor de texto apagado (vt.global_cursor_default=0): se enciende en las consolas de texto
+write("usr/lib/issue.d/90-titan-cursor.issue", "\033[?25h")
 
 print("scripts de sesión escritos")
 print("PAYLOAD LISTO en", P)
