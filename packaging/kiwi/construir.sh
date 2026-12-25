@@ -13,5 +13,5 @@ nice -n 19 ionice -c3 podman run --rm -e HILOS --privileged --security-opt label
   rm -rf /work/salida/build
   taskset -c ${HILOS:-0-7} kiwi-ng --debug --logfile /work/salida/kiwi.log system build --description /work/descripcion --target-dir /work/salida/build
 '
-DEST="${1:-Linux-Titan-Demo.iso}"
+DEST="${1:-Oliba-45.iso}"
 mv -f salida/build/*.iso "$DEST"; sha256sum "$DEST" > "$DEST.sha256"; ls -lh "$DEST"

@@ -3,7 +3,7 @@
 Name:           titan-logos
 Version:        46.1.0
 Release:        3%{?dist}
-Summary:        Logos e imágenes de Linux Titan
+Summary:        Logos e imágenes de Oliba
 License:        MIT
 URL:            https://github.com/Madmanel/fedora-titan
 BuildArch:      noarch
@@ -17,11 +17,11 @@ Conflicts:      fedora-logos
 Conflicts:      generic-logos
 
 %description
-Logo de Linux Titan en los formatos que buscan el sistema, el instalador y el arranque.
+Logo de Oliba en los formatos que buscan el sistema, el instalador y el arranque.
 Sustituye a fedora-logos, que no se puede distribuir en una distribución derivada.
 
 %package -n plymouth-theme-linux-titan
-Summary:        Animación de arranque de Linux Titan
+Summary:        Animación de arranque de Oliba
 Requires:       plymouth-plugin-script
 Requires:       plymouth-plugin-label
 Requires:       plymouth-scripts

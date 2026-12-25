@@ -38,7 +38,7 @@ set timeout_style=${boot_timeout_style}
 
 search ${search_params}
 
-menuentry "Probar o instalar Linux Titan" --class fedora --class gnu-linux --class gnu --class os {
+menuentry "Probar o instalar Oliba" --class fedora --class gnu-linux --class gnu --class os {
 	set color_normal=light-gray/black
 	linux ($$root)${bootpath}/${kernel_file} ${boot_options}
 	initrd ($$root)${bootpath}/${initrd_file}

@@ -28,6 +28,9 @@ from PySide6.QtWidgets import (
 
 from titan_common import aplicar_estilo_dialogos, setup_icon_theme, instancia_unica, seguir_modo, estilo, vivo, Pestanas
 
+ES_DEBIAN = os.path.exists("/usr/libexec/titan-apt-helper")   # el motor apt de la Tienda
+BASE = "Debian" if ES_DEBIAN else "Fedora Linux"   # os-release ya dice Oliba en los dos
+
 HOME = os.path.expanduser("~")
 LXQT_CONF = os.path.join(HOME, ".config/lxqt/lxqt.conf")
 GTK3_CONF = os.path.join(HOME, ".config/gtk-3.0/settings.ini")
@@ -1041,7 +1044,7 @@ PAGE_SUBTITLES = {
     "Bluetooth": "Adaptador y dispositivos emparejados.",
     "Cuentas": "Cuentas en línea para el correo, el calendario, los contactos y los archivos.",
     "Hardware": "Lo que tiene tu equipo y los drivers que necesita.",
-    "Sistema": "Información del equipo y aplicaciones de Titan.",
+    "Sistema": "Información del equipo y aplicaciones de Oliba.",
 }
 
 
@@ -1417,14 +1420,14 @@ class AppearanceWindow(QMainWindow):
         hl = QVBoxLayout(hero)
         hl.setContentsMargins(18, 14, 18, 14)
         hl.setSpacing(3)
-        h1 = QLabel("Bienvenido a Titan")
+        h1 = QLabel("Bienvenido a Oliba")
         f = QFont(); f.setPointSize(17)
         h1.setFont(f)
         try:
             user = os.environ.get("USER") or os.getlogin()
         except Exception:
             user = os.environ.get("USER", "")
-        h2 = QLabel(f"Hola, {user} · {platform.node()} · Fedora Linux + Wayfire + Quickshell")
+        h2 = QLabel(f"Hola, {user} · {platform.node()} · {BASE} + Wayfire + Quickshell")
         estilo(h2, lambda: f"color: {self._dim};")
         hl.addWidget(h1)
         hl.addWidget(h2)
@@ -1585,10 +1588,10 @@ class AppearanceWindow(QMainWindow):
         ic.setPixmap(theme_icon("linux-titan", "titan-control").pixmap(64, 64))
         hl.addWidget(ic)
         col = QVBoxLayout()
-        t = QLabel("Titan")
+        t = QLabel("Oliba")
         f = QFont(); f.setPointSize(18)
         t.setFont(f)
-        st = QLabel("Escritorio Qt personalizado sobre Fedora Linux · Wayfire + Quickshell")
+        st = QLabel(f"Escritorio Qt personalizado sobre {BASE} · Wayfire + Quickshell")
         estilo(st, lambda: f"color: {self._dim};")
         col.addWidget(t); col.addWidget(st)
         hl.addLayout(col, 1)
@@ -1599,12 +1602,12 @@ class AppearanceWindow(QMainWindow):
         form.setSpacing(10)
         rows = [
             ("Equipo:", platform.node()),
-            ("Sistema:", info.get("PRETTY_NAME", "Fedora Linux")),
+            ("Sistema:", info.get("PRETTY_NAME", "Oliba")),
             ("Kernel:", platform.release()),
             ("Arquitectura:", platform.machine()),
             ("Procesador:", cpu or "Desconocido"),
             ("Memoria:", mem or "Desconocida"),
-            ("Escritorio:", "Titan (Wayfire + Quickshell)"),
+            ("Escritorio:", "Propio (Wayfire + Quickshell)"),
             ("Qt / PySide6:", f"Qt 6 · PySide6 {PySide6.__version__} (Python {platform.python_version()})"),
             ("Modo de color:", "Oscuro" if is_dark_mode() else "Claro"),
         ]
@@ -1689,7 +1692,7 @@ class AppearanceWindow(QMainWindow):
 
         self.btn_accent = ColorButton(self.st["accent"], "Color de acento")
         form.addRow("Color de acento:", self.btn_accent)
-        note_mode = QLabel("Titan tiene dos modos, claro y oscuro, con sus iconos y colores fijos para que todo "
+        note_mode = QLabel("Oliba tiene dos modos, claro y oscuro, con sus iconos y colores fijos para que todo "
                            "el escritorio se vea igual y sin sorpresas. También se cambia desde los ajustes rápidos.")
         note_mode.setObjectName("muted")
         note_mode.setWordWrap(True)

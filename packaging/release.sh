@@ -1,5 +1,5 @@
 #!/bin/bash
-# Construye una versión de Fedora Titan, genera el repositorio dnf y la publica
+# Construye una versión de Oliba, genera el repositorio dnf y la publica
 # en el NAS (y en GitHub si hay remoto configurado).
 #
 # Uso: packaging/release.sh [VERSION] [--iso] [--nas] [--push]
@@ -17,7 +17,7 @@ export TITAN_BUILD_DIR="$BUILD_DIR"
 RELEASE="${TITAN_RELEASE:-1}"
 DIST="$REPO_DIR/dist"
 NAS_ROOT="${TITAN_NAS_ROOT:-/mnt/nube/Fedora Titan}"
-ISO_NAME="Fedora-Titan-45-x86_64.iso"
+ISO_NAME="Oliba-45-x86_64.iso"
 
 if [ $# -ge 1 ] && [ "${1#--}" = "$1" ]; then
     VERSION="${1#v}"
@@ -35,7 +35,7 @@ for a in "$@"; do
     esac
 done
 
-echo "==> Fedora Titan $VERSION"
+echo "==> Oliba $VERSION"
 echo "$VERSION" > "$REPO_DIR/VERSION"
 
 # 1. Payload y RPM ----------------------------------------------------------
@@ -66,7 +66,7 @@ if [ -n "${TITAN_GITHUB_USER:-}" ] && [ -n "${TITAN_GITHUB_REPO:-}" ]; then
 fi
 cat > "$DIST/titan.repo" <<EOF
 [titan]
-name=Fedora Titan (escritorio)
+name=Oliba (escritorio)
 baseurl=$REPO_URLS
 enabled=1
 gpgcheck=0
@@ -104,7 +104,7 @@ if [ "$DO_PUSH" = 1 ]; then
     cd "$REPO_DIR"
     git add -A
     if ! git diff --cached --quiet; then
-        git commit -q -m "Fedora Titan $VERSION"
+        git commit -q -m "Oliba $VERSION"
     fi
     if git rev-parse --verify "refs/tags/v$VERSION" >/dev/null 2>&1; then
         git tag -f "v$VERSION"
@@ -125,8 +125,8 @@ if [ "$DO_PUSH" = 1 ]; then
             mkdir -p "$TMP/repo"
             cp -a "$DIST/repo/." "$TMP/repo/"
             cp -a "$DIST/titan.repo" "$TMP/titan.repo"
-            printf '<!doctype html><meta charset="utf-8"><title>Fedora Titan</title><h1>Fedora Titan</h1><p>Repositorio dnf: <a href="repo/">repo/</a></p>\n' > "$TMP/index.html"
-            ( cd "$TMP" && git add -A && git commit -q -m "Repo dnf Fedora Titan $VERSION" || true && git push -q -f origin gh-pages )
+            printf '<!doctype html><meta charset="utf-8"><title>Oliba</title><h1>Oliba</h1><p>Repositorio dnf: <a href="repo/">repo/</a></p>\n' > "$TMP/index.html"
+            ( cd "$TMP" && git add -A && git commit -q -m "Repo dnf Oliba $VERSION" || true && git push -q -f origin gh-pages )
             git worktree remove --force "$TMP" 2>/dev/null || rm -rf "$TMP"
         fi
     else
@@ -135,4 +135,4 @@ if [ "$DO_PUSH" = 1 ]; then
     echo "    Git: $(git log --oneline -1)"
 fi
 
-echo "==> Listo Fedora Titan $VERSION"
+echo "==> Listo Oliba $VERSION"

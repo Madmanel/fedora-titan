@@ -1,5 +1,5 @@
 #!/bin/bash
-# Construye Fedora-Titan-45-x86_64.iso a partir de iso-root/ y new-squashfs.img.
+# Construye Oliba-45-x86_64.iso a partir de iso-root/ y new-squashfs.img.
 # Mantiene el arranque híbrido de la ISO oficial de Fedora LXQt 45:
 #   - El Torito BIOS (eltorito.img con grub2-boot-info) + UEFI (partición EFI adjunta)
 #   - MBR híbrido + GPT (partición 2 EFI adjunta), válido para USB con dd/Media Writer
@@ -9,8 +9,8 @@ REPO_DIR=$(cd "$(dirname "$0")/.." && pwd)
 W="${TITAN_BUILD_DIR:-$(dirname "$REPO_DIR")/fedora-titan-build}"
 VERSION="${1:-$(cat "$REPO_DIR/VERSION")}"
 ORIG="$W/Fedora-LXQt-Live-45-1.4.x86_64.iso"
-ISO="$W/Fedora-Titan-45-x86_64.iso"
-LABEL="Fedora_Titan_45"     # etiqueta ISO 9660 / CDLABEL
+ISO="$W/Oliba-45-x86_64.iso"
+LABEL="Oliba_45"     # etiqueta ISO 9660 / CDLABEL
 
 [ -f "$W/new-squashfs.img" ] || { echo "Falta $W/new-squashfs.img (ejecuta finish_iso_root.sh como root)" >&2; exit 1; }
 [ -f "$W/iso-root/boot/grub2/grub.cfg" ] || { echo "Falta el árbol extraído en $W/iso-root" >&2; exit 1; }

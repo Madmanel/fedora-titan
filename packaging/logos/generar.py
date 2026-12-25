@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Genera los SVG del logo de Linux Titan. Geometría dibujada a mano; sin
+"""Genera los SVG del logo de Oliba. Geometría dibujada a mano; sin
 máscaras ni recortes, para que QtSvg y librsvg los pinten igual."""
 import math, os, sys
 OUT = sys.argv[1] if len(sys.argv) > 1 else 'svg'
@@ -121,7 +121,7 @@ def letras(x, y, k, cl, ct, hueco=5):
             f'<path transform="translate(722 0)" d="{N}"/></g>')
 ANCHO = lambda k, hueco=5: (1960+hueco*4+1749-54)*k/4
 
-def svg(nombre, vb, cuerpo, titulo='Linux Titan'):
+def svg(nombre, vb, cuerpo, titulo='Oliba'):
     w, h = vb[2], vb[3]
     open(f'{OUT}/{nombre}.svg', 'w').write(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{" ".join(f(v) for v in vb)}" width="{f(w)}" height="{f(h)}">\n<title>{titulo}</title>\n'
         + cuerpo.replace('><', '>\n<') + '\n</svg>\n')

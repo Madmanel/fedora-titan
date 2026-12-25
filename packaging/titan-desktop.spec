@@ -6,7 +6,7 @@
 Name:           titan-desktop
 Version:        %{?titan_version}%{!?titan_version:1.0}
 Release:        %{?titan_release}%{!?titan_release:1}%{?dist}
-Summary:        Escritorio Titan para Fedora (Wayfire + Quickshell)
+Summary:        Escritorio de Oliba para Fedora (Wayfire + Quickshell)
 License:        MIT
 URL:            https://titan.local/
 BuildArch:      x86_64
@@ -85,7 +85,7 @@ Requires:       hwdata
 Requires:       fwupd
 
 %description
-Escritorio Titan: shell Quickshell (panel, lanzador, widget nativo, notificaciones,
+Escritorio de Oliba: shell Quickshell (panel, lanzador, widget nativo, notificaciones,
 pantalla de bloqueo), aplicaciones propias (Archivos, Terminal, Calculadora, Bloc de
 notas, Visor de imágenes, Visor de PDF, Compresor, Captura, Monitor, Volumen, Tienda,
 Centro de control, Correo, Escritorio remoto, Red, Cortafuegos, Bluetooth y sesión Wayfire con esquinas redondeadas y efectos.
