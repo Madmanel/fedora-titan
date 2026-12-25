@@ -42,6 +42,8 @@ Requires:       libnotify
 Requires:       nautilus
 Requires:       gvfs-mtp
 Requires:       gvfs-smb
+# Sin él, nuestras apps no pueden abrir un archivo de una carpeta de red
+Requires:       gvfs-fuse
 # sysctl: titan-reserva.service
 Requires:       procps-ng
 Requires:       iproute

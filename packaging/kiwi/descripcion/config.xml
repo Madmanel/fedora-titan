@@ -167,13 +167,14 @@
 		<!-- Escritorio Titan -->
 		<package name="titan-desktop"/>
 		<package name="appstream-data"/> <!-- catálogo de la Tienda -->
-		<!-- Apps propias de serie (RPM locales). MediaNAS no: lleva dentro direcciones de casa. Chat: se está rehaciendo -->
+		<!-- Apps propias de serie (RPM locales). MediaNAS no: lleva dentro direcciones de casa. -->
 		<package name="musickey"/>
 		<package name="radiokey"/>
 		<package name="podcastkey"/>
 		<package name="agendakey"/>
 		<package name="pdfparade"/>
 		<package name="taskora"/>
+		<package name="chat-ligero"/> <!-- «Chat»: WhatsApp Web, sin cuentas dentro -->
 		<package name="connorai"/>
 		<package name="torrentkey"/>
 		<package name="gitkey"/>
@@ -193,7 +194,7 @@
 		<package name="liberation-fonts-all"/>
 		<package name="google-carlito-fonts"/>
 		<package name="google-crosextra-caladea-fonts"/>
-		<!-- Impresión: CUPS arranca al usarlo; avahi encuentra las impresoras de la red -->
+		<!-- Impresión: CUPS arranca al usarlo; avahi encuentra las impresoras y los equipos de la red -->
 		<package name="cups"/>
 		<package name="cups-filters"/>
 		<package name="cups-client"/>
