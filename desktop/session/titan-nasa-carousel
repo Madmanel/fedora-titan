@@ -11,7 +11,7 @@ import time
 HOME = os.path.expanduser("~")
 IMG_DIR = os.path.join(HOME, "Imágenes")
 SKIP_DIRS = {"Capturas"}   # las capturas de pantalla no son fondos
-SYS_IMG_DIR = "/usr/share/titan/backgrounds/nasa"   # si el usuario no tiene imágenes
+SYS_IMG_DIR = "/usr/share/backgrounds/titan"   # si el usuario no tiene imágenes
 CONFIG = os.path.join(HOME, ".config/qt-shell/nasa-carousel.json")
 STATE = os.path.join(HOME, ".cache/titan-nasa-carousel.json")
 THEME = os.path.join(HOME, ".config/qt-shell/theme.json")
@@ -57,12 +57,12 @@ def load_config():
 
 
 def list_images():
-    for base in (IMG_DIR, SYS_IMG_DIR):
+    for base, fin in ((IMG_DIR, EXTS), (SYS_IMG_DIR, "-claro.png")):   # de los de serie, uno por pareja
         found = []
         for folder, dirs, names in os.walk(base):
             dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS and not d.startswith("."))
             found += [os.path.join(folder, n) for n in sorted(names)
-                      if n.lower().endswith(EXTS) and not n.startswith(".")
+                      if n.lower().endswith(fin) and not n.startswith(".")
                       and os.path.isfile(os.path.join(folder, n))]
         if found:
             return found
@@ -73,7 +73,10 @@ def apply_wallpaper(path):
     # theme.json (Quickshell)
     d = load_json(THEME, {})
     d["wallpaper"] = path
-    if "wallpaper_dark" in d:
+    noche = path.replace("-claro.png", "-oscuro.png")
+    if noche != path and os.path.isfile(noche):   # los de serie van por parejas, de día y de noche
+        d["wallpaper_dark"] = noche
+    elif "wallpaper_dark" in d:
         d["wallpaper_dark"] = path
     save_json(THEME, d)
     # pcmanfm-qt

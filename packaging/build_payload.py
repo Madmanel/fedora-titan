@@ -315,13 +315,12 @@ except Exception:
 
 
 def _fondo_repo(ruta):
-    """Devuelve el fichero del repo para un fondo del sistema o de @HOME@/Imágenes, o None."""
-    for prefijo, carpeta in (("/usr/share/backgrounds/titan/", "desktop/backgrounds"),
-                             ("@HOME@/Imágenes/", "desktop/backgrounds/imagenes")):
-        if str(ruta).startswith(prefijo):
-            cand = os.path.join(REPO, carpeta, ruta[len(prefijo):])
-            if os.path.isfile(cand):
-                return cand
+    """Devuelve el fichero del repo para un fondo del sistema, o None."""
+    prefijo = "/usr/share/backgrounds/titan/"
+    if str(ruta).startswith(prefijo):
+        cand = os.path.join(REPO, "desktop/backgrounds", ruta[len(prefijo):])
+        if os.path.isfile(cand):
+            return cand
     return None
 
 
@@ -337,16 +336,6 @@ write("etc/sddm.conf.d/titan.conf", "[Theme]\nCurrent=titan\n\n[X11]\nDisplayCom
 for _f in sorted(os.listdir(os.path.join(SRC, "backgrounds"))):
     if _f.endswith(".png"):
         copy_file(os.path.join(SRC, "backgrounds", _f), "usr/share/backgrounds/titan/" + _f, 0o644)
-copy_tree(os.path.join(REPO, "desktop/backgrounds/nasa"), "usr/share/titan/backgrounds/nasa",
-          ignore=shutil.ignore_patterns("*.tmp"))
-# Imágenes de ejemplo (se copian al home en el primer inicio si faltan). Las capturas de
-# pantalla son personales: no se empaquetan aunque se cuelen en la carpeta.
-copy_tree(os.path.join(REPO, "desktop/backgrounds/imagenes"), "usr/share/titan/backgrounds/imagenes",
-          ignore=shutil.ignore_patterns("*.tmp", "__pycache__", "Capturas", "Captura *"))
-idx = d("usr/share/titan/backgrounds/nasa/index.json")
-if os.path.isfile(idx):
-    write("usr/share/titan/backgrounds/nasa/index.json",
-          read(idx).replace("/home/manel/Imágenes/fondos/nasa", "/usr/share/titan/backgrounds/nasa"))
 print("tema sddm y fondos copiados")
 
 # 9. Configuración por defecto para usuarios nuevos (skel de Titan)
@@ -705,26 +694,8 @@ if not os.path.exists(ud):
     with open(ud, "w", encoding="utf-8") as fh:
         fh.write("\n".join(lines) + "\n")
 
-# Imágenes incluidas con Titan: se copian a ~/Imágenes las que falten (sin pisar las del usuario)
-import shutil as _shutil
-_origen_img = "/usr/share/titan/backgrounds/imagenes"
-if os.path.isdir(_origen_img):
-    for _carpeta, _dirs, _nombres in os.walk(_origen_img):
-        _rel = os.path.relpath(_carpeta, _origen_img)
-        _destino = os.path.join(HOME, "Imágenes") if _rel == "." else os.path.join(HOME, "Imágenes", _rel)
-        ensure(_destino)
-        for _n in _nombres:
-            _src = os.path.join(_carpeta, _n)
-            _dst = os.path.join(_destino, _n)
-            if not os.path.exists(_dst):
-                try:
-                    _shutil.copy2(_src, _dst)
-                except OSError:
-                    pass
-
-# Fondos NASA: ya no se enlazan en ~/Imágenes (los fondos están en ~/Imágenes/Fondos).
-# Se quitan los enlaces antiguos que apuntan a la colección del sistema y la carpeta
-# «fondos» de versiones anteriores si queda vacía. Nunca se borran archivos del usuario.
+# Los fondos de la NASA ya no vienen con el sistema: se quitan los enlaces antiguos a esa colección y la
+# carpeta «fondos» de versiones anteriores si queda vacía. Nunca se borran archivos del usuario.
 _nasa_sys = "/usr/share/titan/backgrounds/nasa"
 for _sub in ("fondos", "Fondos"):
     _link = os.path.join(HOME, "Imágenes", _sub, "nasa")
@@ -788,18 +759,15 @@ elif os.path.exists(wf):
             fh.write(nuevo)
         os.replace(tmp, wf)
 
-# Si el fondo por defecto ya no existe, usar el del sistema
+# Si el fondo elegido ya no existe (los de la NASA se quitaron), usar el de serie, con su pareja de noche
 theme_path = os.path.join(QT, "theme.json")
 try:
     with open(theme_path, encoding="utf-8") as fh:
         data = json.load(fh)
-    wp = data.get("wallpaper", "")
-    if wp and not os.path.exists(wp):
-        for cand in ("/usr/share/backgrounds/titan/oliba-bosque-claro.png",
-                     "/usr/share/titan/backgrounds/nasa/nasa_GSFC_20171208_Archive_e000357.jpg"):
-            if os.path.exists(cand):
-                data["wallpaper"] = cand
-                break
+    wp, noche = data.get("wallpaper", ""), data.get("wallpaper_dark", "")
+    if (wp and not os.path.exists(wp)) or (noche and not os.path.exists(noche)):
+        data["wallpaper"] = "/usr/share/backgrounds/titan/oliba-bosque-claro.png"
+        data["wallpaper_dark"] = "/usr/share/backgrounds/titan/oliba-bosque-oscuro.png"
         tmp = theme_path + ".tmp"
         with open(tmp, "w", encoding="utf-8") as fh:
             json.dump(data, fh, indent=2, ensure_ascii=False)
