@@ -15,6 +15,14 @@ if [ -f /boot/grub/grub.cfg ] && { ! grep -q vt.default_red /boot/grub/grub.cfg 
         dpkg --compare-versions "$2" lt-nl 1.3-49+deb3; }; then
     update-grub >/dev/null 2>&1 || :
 fi
+# Debian solo lleva hechos los idiomas que se piden: los del escritorio, para poder elegirlos en el Centro de control
+if [ -f /etc/locale.gen ]; then
+    hechos=" $(locale -a 2>/dev/null | tr '\n' ' ')" faltan=
+    for i in ca_ES en_GB en_US es_ES; do
+        case "$hechos" in *" $i.utf8 "*) ;; *) faltan=1; echo "$i.UTF-8 UTF-8" >>/etc/locale.gen ;; esac
+    done
+    [ -z "$faltan" ] || locale-gen >/dev/null || :
+fi
 # En la pantalla de entrada solo sale nuestro escritorio: Wayfire y Weston traen el suyo, sin nada dentro
 for s in wayfire weston; do
     dpkg-divert --quiet --package titan-desktop --add --rename \

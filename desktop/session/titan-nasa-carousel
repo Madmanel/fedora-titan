@@ -8,9 +8,11 @@ import signal
 import sys
 import time
 
+from titan_idioma import carpeta
+
 HOME = os.path.expanduser("~")
-IMG_DIR = os.path.join(HOME, "Imágenes")
-SKIP_DIRS = {"Capturas"}   # las capturas de pantalla no son fondos
+IMG_DIR = carpeta("PICTURES", "Imágenes")
+SKIP_DIRS = {"Capturas", "Captures", "Screenshots"}   # las capturas de pantalla no son fondos (traducir al mostrar)
 SYS_IMG_DIR = "/usr/share/backgrounds/titan"   # si el usuario no tiene imágenes
 CONFIG = os.path.join(HOME, ".config/qt-shell/nasa-carousel.json")
 STATE = os.path.join(HOME, ".cache/titan-nasa-carousel.json")

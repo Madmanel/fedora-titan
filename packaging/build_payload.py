@@ -88,6 +88,7 @@ for name in ("titan-archive", "titan-calculator", "titan-control", "titan-files"
              "titan-mail", "titan-mail-check", "titan-app-remove", "titan-polkit-agent", "titan-gtk-theme", "qt-firewall", "qt-net-tray", "qt-webapp"):
     copy_file(os.path.join(SRC, "bin", name), f"usr/bin/{name}", 0o755)
 copy_file(os.path.join(SRC, "bin", "titan_common.py"), f"{PY_SITE}/titan_common.py", 0o644)
+copy_file(os.path.join(SRC, "bin", "titan_idioma.py"), f"{PY_SITE}/titan_idioma.py", 0o644)
 copy_file(os.path.join(SRC, "bin", "titan_mpv.py"), f"{PY_SITE}/titan_mpv.py", 0o644)
 copy_file(os.path.join(SRC, "bin", "titan_pantalla.py"), f"{PY_SITE}/titan_pantalla.py", 0o644)
 copy_file(os.path.join(SRC, "bin", "titan_cuentas.py"), f"{PY_SITE}/titan_cuentas.py", 0o644)
@@ -437,11 +438,13 @@ captura)
     d="$(xdg-user-dir PICTURES 2>/dev/null || echo "$HOME")"
     f="$d/Captura $(date '+%F %H-%M-%S').png"
     if [ "$2" = zona ]; then g="$(slurp)" || exit 0; grim -g "$g" "$f"; else grim "$f"; fi &&
-        notify-send -i camera-photo "Captura guardada" "$f"
+        notify-send -i camera-photo "$(case "$LANG" in ca*) echo "Captura desada" ;; en*) echo "Screenshot saved" ;; *) echo "Captura guardada" ;; esac)" "$f"
     exit ;;
 esac
 
 # --- Sesión labwc de respaldo (sin argumentos) ---
+# El idioma que esté puesto ahora en el Centro de control, sin esperar a reiniciar el equipo
+if [ -r /etc/locale.conf ]; then unset LC_ALL; set -a; . /etc/locale.conf; set +a; fi
 /usr/bin/titan-setup-user >/dev/null 2>&1 || true
 LOG="$STATE/session.log"
 [ -f "$LOG" ] && mv -f "$LOG" "$LOG.1"
@@ -488,7 +491,7 @@ export XCURSOR_SIZE="${XCURSOR_SIZE:-24}"
 export WAYFIRE_PLUGIN_PATH="/usr/lib64/titan/wayfire${WAYFIRE_PLUGIN_PATH:+:$WAYFIRE_PLUGIN_PATH}"
 export WAYFIRE_PLUGIN_XML_PATH="/usr/share/titan/wayfire/metadata${WAYFIRE_PLUGIN_XML_PATH:+:$WAYFIRE_PLUGIN_XML_PATH}"
 
-dbus-update-activation-environment --systemd WAYLAND_DISPLAY DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE QT_QPA_PLATFORMTHEME QT_QPA_PLATFORM XDG_RUNTIME_DIR >/dev/null 2>&1
+dbus-update-activation-environment --systemd WAYLAND_DISPLAY DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE QT_QPA_PLATFORMTHEME QT_QPA_PLATFORM XDG_RUNTIME_DIR LANG >/dev/null 2>&1
 # graphical-session.target no admite arranque manual (RefuseManualStart): se activa
 # a través de titan-session.target (BindsTo=). Sin esto los portales no arrancan.
 # El gestor de servicios de usuario sobrevive al cierre de sesión: si quedó una sesión
@@ -613,6 +616,8 @@ os.symlink("../titan-mail-check.timer", d("usr/lib/systemd/user/titan-session.ta
 
 write("usr/bin/titan-session", r'''#!/bin/sh
 # Sesión Titan: Wayfire + Quickshell
+# El idioma que esté puesto ahora en el Centro de control, sin esperar a reiniciar el equipo
+if [ -r /etc/locale.conf ]; then unset LC_ALL; set -a; . /etc/locale.conf; set +a; fi
 export PATH="/usr/bin:/usr/local/bin:$PATH"
 # "Titan" a secas: con "Wayfire" el portal de ajustes también carga wayfire-portals.conf
 # (wlr;*) y arranca xdg-desktop-portal-gnome, que aquí solo gasta RAM.
@@ -654,6 +659,8 @@ import json
 import os
 import re
 
+from titan_idioma import carpeta
+
 HOME = os.path.expanduser("~")
 SKEL = "/usr/share/titan/skel"
 CFG = os.path.join(HOME, ".config")
@@ -682,12 +689,14 @@ for name in ("theme.json", "menu.json", "pinned.json",
             data = fh.read().replace("@HOME@", HOME)
         write_if_missing(os.path.join(QT, name), data)
 
-# Carpetas personales con nombres en español (Titan las usa así)
+# Carpetas personales con el nombre en el idioma del sistema al crear la cuenta; si después se cambia de idioma, se
+# quedan como están
 DIRS = {"DESKTOP": "Escritorio", "DOCUMENTS": "Documentos", "DOWNLOAD": "Descargas",
         "MUSIC": "Música", "PICTURES": "Imágenes", "VIDEOS": "Vídeos",
         "TEMPLATES": "Plantillas", "PUBLICSHARE": "Público"}
-for name in DIRS.values():
-    ensure(os.path.join(HOME, name))
+for k, v in DIRS.items():
+    ensure(carpeta(k, v))
+IMAGENES = carpeta("PICTURES", DIRS["PICTURES"])
 ud = os.path.join(CFG, "user-dirs.dirs")
 if not os.path.exists(ud):
     ensure(CFG)
@@ -699,14 +708,14 @@ if not os.path.exists(ud):
 # carpeta «fondos» de versiones anteriores si queda vacía. Nunca se borran archivos del usuario.
 _nasa_sys = "/usr/share/titan/backgrounds/nasa"
 for _sub in ("fondos", "Fondos"):
-    _link = os.path.join(HOME, "Imágenes", _sub, "nasa")
+    _link = os.path.join(IMAGENES, _sub, "nasa")
     if os.path.islink(_link) and os.path.realpath(_link) == os.path.realpath(_nasa_sys):
         try:
             os.unlink(_link)
         except OSError:
             pass
 try:
-    os.rmdir(os.path.join(HOME, "Imágenes", "fondos"))   # solo si está vacía
+    os.rmdir(os.path.join(IMAGENES, "fondos"))   # solo si está vacía
 except OSError:
     pass
 
@@ -822,4 +831,7 @@ write("usr/lib/systemd/logind.conf.d/10-titan.conf", "[Login]\nWallMessages=no\n
 write("usr/lib/issue.d/90-titan-cursor.issue", "\033[?25h")
 
 print("scripts de sesión escritos")
+
+# Los textos en catalán e inglés: el último paso, con todo el árbol ya puesto
+subprocess.run([sys.executable, os.path.join(REPO, "packaging/idiomas/idiomas.py"), "aplicar", P], check=True)
 print("PAYLOAD LISTO en", P)

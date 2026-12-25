@@ -7,6 +7,7 @@ from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from typing import Iterable, Optional
 
+from titan_idioma import coma
 from . import motor
 
 # ---------------------------------------------------------------------------
@@ -359,7 +360,7 @@ def format_size(num_bytes: int | float | None) -> str:
     if idx == 0:
         return f"{int(value)} B"
     if value < 10:
-        text = f"{value:.1f}".replace(".", ",")
+        text = coma(f"{value:.1f}")
     elif value < 1000:
         text = f"{value:.0f}"
     else:

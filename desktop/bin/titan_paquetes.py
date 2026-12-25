@@ -17,6 +17,8 @@ import tempfile
 import termios
 import urllib.request
 
+import titan_idioma
+
 ENTORNO = {"PATH": "/usr/sbin:/usr/bin", "HOME": "/root", "LC_ALL": "C.UTF-8", "TERM": "xterm"}
 FUSION = "https://mirrors.rpmfusion.org/{0}/fedora/rpmfusion-{0}-release-{1}.noarch.rpm"
 CLAVE = "/usr/share/distribution-gpg-keys/rpmfusion/RPM-GPG-KEY-rpmfusion-{0}-fedora-{1}"
@@ -254,10 +256,11 @@ class InstaladorApt(Instalador):
                 else:
                     self.avisar("Instalando…", pct / 100, False)
 
-        self.esperar([AYUDANTE_APT, accion, "C.UTF-8", *paquetes], evento, cancelable=not texto)
+        idioma = {"ca": "ca_ES.UTF-8", "en": "en_US.UTF-8"}.get(titan_idioma.actual(), "es_ES.UTF-8")
+        self.esperar([AYUDANTE_APT, accion, idioma, *paquetes], evento, cancelable=not texto)
         if final.get("ok"):
             return ""
-        if self.entrada.cancelado and not texto and "cancelada" in final.get("message", "cancelada"):
+        if self.entrada.cancelado and not texto and final.get("cancelado", not final):
             raise Cancelado
         return final.get("message") or self.motivo("")
 

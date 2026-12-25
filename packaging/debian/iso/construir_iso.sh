@@ -25,14 +25,14 @@ paquetes=(
     grub-efi-amd64 grub-efi-amd64-signed shim-signed grub-pc-bin efibootmgr os-prober
     # escritorio
     sddm network-manager firewalld rtkit pipewire pipewire-pulse wireplumber libspa-0.2-bluetooth xwayland adb wtype
-    libgl1-mesa-dri mesa-vulkan-drivers mesa-va-drivers va-driver-all fonts-dejavu-core firefox-esr firefox-esr-l10n-es-es
+    libgl1-mesa-dri mesa-vulkan-drivers mesa-va-drivers va-driver-all fonts-dejavu-core firefox-esr firefox-esr-l10n-es-es firefox-esr-l10n-ca
     iputils-ping wget nano less
     # lo que solo se echa en falta en un equipo real: Wi-Fi, sonido de los portátiles, hora por internet y energía
     # (son «recomendados» de otros paquetes, y mmdebstrap no los pone)
     wpasupplicant alsa-ucm-conf alsa-topology-conf pipewire-alsa systemd-timesyncd power-profiles-daemon usb-modeswitch
     fonts-noto-color-emoji unzip
     # las aplicaciones aprobadas que no van dentro de titan-desktop. Chrome lo pone «Primeros pasos»
-    libreoffice-writer libreoffice-calc libreoffice-impress libreoffice-gtk3 libreoffice-l10n-es
+    libreoffice-writer libreoffice-calc libreoffice-impress libreoffice-gtk3 libreoffice-l10n-es libreoffice-l10n-ca
     hunspell-es hyphen-es mythes-es fonts-liberation fonts-crosextra-carlito fonts-crosextra-caladea
     musickey radiokey podcastkey agendakey taskora torrentkey gitkey pythonkey visorstl pdfparade connorai kcd scrcpy titan-release
     # firmware de Wi-Fi, Bluetooth, sonido y gráficas, y arreglos de los procesadores: sin él, en un equipo real no habría red
@@ -47,7 +47,7 @@ cat >"$W/respuestas" <<'R'
 grub-efi-amd64 grub2/force_efi_extra_removable boolean true
 grub-efi-amd64 grub2/update_nvram boolean false
 locales locales/default_environment_locale select es_ES.UTF-8
-locales locales/locales_to_be_generated multiselect es_ES.UTF-8 UTF-8, en_US.UTF-8 UTF-8
+locales locales/locales_to_be_generated multiselect ca_ES.UTF-8 UTF-8, en_GB.UTF-8 UTF-8, en_US.UTF-8 UTF-8, es_ES.UTF-8 UTF-8
 keyboard-configuration keyboard-configuration/layoutcode string es
 keyboard-configuration keyboard-configuration/xkb-keymap select es
 tzdata tzdata/Areas select Europe

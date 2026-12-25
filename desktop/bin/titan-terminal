@@ -26,8 +26,11 @@ from PySide6.QtWidgets import (
 
 from titan_common import _colores_dialogos as colores
 from titan_common import HOME, init_app, theme_icon, instancia_unica, seguir_modo, BarraPestanas, Pestanas
+import titan_idioma
 
-SCHEMES = {
+traducir = titan_idioma.para("titan-terminal")
+
+SCHEMES = {      # traducir al mostrar
     "Oscuro": {"bg": "#1b1c22", "fg": "#e6e8ef", "cursor": "#4da3ff",
                "base16": ["#1e1e24", "#e06c75", "#98c379", "#e5c07b", "#61afef", "#c678dd", "#56b6c2", "#d7dae0",
                           "#5c6370", "#ff7b86", "#b5e890", "#ffd68a", "#82c4ff", "#e39aff", "#7be0ec", "#ffffff"]},
@@ -35,15 +38,16 @@ SCHEMES = {
               "base16": ["#1d1d1f", "#c62828", "#2e7d32", "#a66b00", "#1565c0", "#6a1b9a", "#00757d", "#5f6368",
                          "#7a7f87", "#d32f2f", "#388e3c", "#b7791f", "#1976d2", "#7b1fa2", "#00838f", "#111111"]},
 }
-DEFAULT_FG = QColor(SCHEMES["Oscuro"]["fg"])
-DEFAULT_BG = QColor(SCHEMES["Oscuro"]["bg"])
-CURSOR_COLOR = QColor(SCHEMES["Oscuro"]["cursor"])
-BASE16 = list(SCHEMES["Oscuro"]["base16"])
+OSCURO = next(iter(SCHEMES))
+DEFAULT_FG = QColor(SCHEMES[OSCURO]["fg"])
+DEFAULT_BG = QColor(SCHEMES[OSCURO]["bg"])
+CURSOR_COLOR = QColor(SCHEMES[OSCURO]["cursor"])
+BASE16 = list(SCHEMES[OSCURO]["base16"])
 
 HISTORIAL = 10000   # líneas; compactadas ocupan poco (véase compactar)
 
 TERM_CONFIG = {
-    "font_family": "Adwaita Sans Mono", "font_size": 11, "scheme": "Oscuro",
+    "font_family": "Adwaita Sans Mono", "font_size": 11, "scheme": OSCURO,
     "scrollback": HISTORIAL, "shell": os.environ.get("SHELL") or "/bin/bash",
     "start_dir": HOME,
 }
@@ -51,7 +55,7 @@ TERM_CONFIG = {
 
 def apply_scheme(name):
     global DEFAULT_FG, DEFAULT_BG, CURSOR_COLOR, BASE16
-    sc = SCHEMES.get(name, SCHEMES["Oscuro"])
+    sc = SCHEMES.get(name, SCHEMES[OSCURO])
     DEFAULT_FG = QColor(sc["fg"])
     DEFAULT_BG = QColor(sc["bg"])
     CURSOR_COLOR = QColor(sc["cursor"])
@@ -1560,9 +1564,9 @@ class TerminalWindow(QMainWindow):
             op = float(self.settings.value("opacity", 1.0))
         except Exception:
             op = 1.0
-        scheme = sval("scheme", "Oscuro")
+        scheme = sval("scheme", OSCURO)
         if scheme not in SCHEMES:
-            scheme = "Oscuro"
+            scheme = OSCURO
         return {
             "font_family": sval("font_family", "Adwaita Sans Mono"),
             "font_size": max(7, min(28, fs)),
@@ -1578,7 +1582,7 @@ class TerminalWindow(QMainWindow):
             self.settings.setValue(k, self.cfg[k])
 
     def _chrome_colors(self):
-        if self.cfg["scheme"] == "Claro":
+        if self.cfg["scheme"] == "Claro":  # traducir al mostrar
             return {"fg": "#1d1d1f", "bg": "#fbfcfe", "bar": "#eef1f6", "tab": "#eef1f6",
                     "dim": "#6a717d", "line": "#d9dee7", "hover": "#e2e7ef", "sel": "#ffffff",
                     "input": "#ffffff"}
@@ -1906,8 +1910,9 @@ class TerminalWindow(QMainWindow):
         spin_size.setSuffix(" pt")
         form.addRow("Tamaño de letra:", spin_size)
         cmb_scheme = QComboBox()
-        cmb_scheme.addItems(list(SCHEMES.keys()))
-        cmb_scheme.setCurrentText(self.cfg["scheme"])
+        for nombre in SCHEMES:
+            cmb_scheme.addItem(traducir(nombre), nombre)
+        cmb_scheme.setCurrentIndex(cmb_scheme.findData(self.cfg["scheme"]))
         form.addRow("Esquema de colores:", cmb_scheme)
         op_row = QHBoxLayout()
         slider_op = QSlider(Qt.Horizontal)
@@ -1941,7 +1946,7 @@ class TerminalWindow(QMainWindow):
             return
         self.cfg["font_family"] = cmb_font.currentFont().family()
         self.cfg["font_size"] = int(spin_size.value())
-        self.cfg["scheme"] = cmb_scheme.currentText()
+        self.cfg["scheme"] = cmb_scheme.currentData()
         self.cfg["opacity"] = max(0.6, min(1.0, slider_op.value() / 100.0))
         self.cfg["scrollback"] = int(spin_hist.value())
         shell = edit_shell.text().strip() or (os.environ.get("SHELL") or "/bin/bash")

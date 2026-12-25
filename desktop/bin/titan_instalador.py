@@ -50,6 +50,7 @@ HERRAMIENTAS = ("sfdisk", "partx", "wipefs", "mkfs.fat", "mkfs.ext4", "mkfs.btrf
 ES_DEBIAN = os.path.isfile("/etc/debian_version")
 if ES_DEBIAN:
     CARPETA_EFI, GRUB, INITRD, ADMIN = "debian", "grub", "initrd.img-{}", "sudo"
+    IDIOMAS_DEBIAN = ("ca_ES.UTF-8", "en_GB.UTF-8", "en_US.UTF-8", "es_ES.UTF-8")    # los del escritorio, para cambiar después
 else:
     CARPETA_EFI, GRUB, INITRD, ADMIN = "fedora", "grub2", "initramfs-{}.img", "wheel"
     HERRAMIENTAS += ("setfiles",)
@@ -522,7 +523,7 @@ class Instalacion(tp.Motor):
 
         self._quitar_vivo()
         if ES_DEBIAN:                         # Debian solo lleva hechos los idiomas que se piden
-            self._escribe("etc/locale.gen", "".join(f"{i} UTF-8\n" for i in sorted({c["idioma"], "en_US.UTF-8"})))
+            self._escribe("etc/locale.gen", "".join(f"{i} UTF-8\n" for i in sorted({c["idioma"], *IDIOMAS_DEBIAN})))
             self._dentro("locale-gen", error="No se ha podido preparar el idioma.")
 
         mia = []

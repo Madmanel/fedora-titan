@@ -23,7 +23,7 @@ class TitanDialogStyle(QProxyStyle):
 
 
 def aplicar_tema_dialogos_titan(app: QApplication) -> None:
-    """Paleta de Titan (claro/oscuro), traducción al español y estilo de diálogos."""
+    """Paleta de Titan (claro/oscuro), traducción de los botones de Qt y estilo de diálogos."""
     try:
         base = app.style()
         if not isinstance(base, TitanDialogStyle):
@@ -34,7 +34,7 @@ def aplicar_tema_dialogos_titan(app: QApplication) -> None:
         if not getattr(app, "_titan_traductores", None):
             directorio = QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)
             trs = []
-            for nombre in ("qtbase_es", "qt_es"):
+            for nombre in ("qtbase_" + titan_idioma.actual(), "qt_" + titan_idioma.actual()):
                 ruta = os.path.join(directorio, nombre + ".qm")
                 if os.path.isfile(ruta):
                     tr = QTranslator(app)
@@ -76,6 +76,7 @@ def aplicar_tema_dialogos_titan(app: QApplication) -> None:
     except Exception:
         pass
 
+import titan_idioma
 from titan_common import seguir_modo
 
 from . import APP_DESKTOP_ID, APP_ID, APP_NAME, APP_VERSION, icons

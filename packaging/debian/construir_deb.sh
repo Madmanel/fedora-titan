@@ -26,12 +26,20 @@ if [ "$(. /etc/os-release; echo "${VERSION_CODENAME:-}")" = trixie ]; then
 fi
 
 # «Primeros pasos» en Debian solo instala Chrome: los códecs ya vienen con el sistema
-sed -i 's/Instalar los códecs de vídeo y sonido y Google Chrome/Instalar Google Chrome/;s/Instalar los códecs y Google Chrome/Instalar Google Chrome/' \
+sed -i -E "s/(Instalar|Instal·la|Install) (los|els|the) [^<]*decs[^<]*Google Chrome/\1 Google Chrome/" \
     "$B/payload/usr/share/applications/titan-welcome.desktop" "$B/payload/usr/share/polkit-1/actions/org.titan.welcome.policy"
 
 # Motor apt de la Tienda: la parte que se ejecuta como administrador y sus permisos
 install -Dm755 "$aqui/tienda/titan-apt-helper" "$B/payload/usr/libexec/titan-apt-helper"
 install -Dm644 "$aqui/tienda/org.titan.apt.policy" "$B/payload/usr/share/polkit-1/actions/org.titan.apt.policy"
+python3 - "$repo/packaging/idiomas" "$B/payload/usr/share/polkit-1/actions/org.titan.apt.policy" <<'P'
+import sys
+sys.dont_write_bytecode = True
+sys.path.insert(0, sys.argv[1])
+import idiomas
+s = idiomas.traducir_permiso(idiomas.leer(sys.argv[2]), idiomas.cargar("textos.json"))
+open(sys.argv[2], "w", encoding="utf-8").write(s)
+P
 install -Dm644 "$aqui/sddm-titan.conf" "$B/payload/etc/sddm.conf.d/titan.conf"
 install -Dm644 "$aqui/grub-titan.cfg" "$B/payload/etc/default/grub.d/titan.cfg"
 install -Dm755 "$aqui/06_titan" "$B/payload/etc/grub.d/06_titan"

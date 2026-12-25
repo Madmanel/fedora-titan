@@ -609,9 +609,10 @@ def main_admin(argv: list[str]) -> int:
             _aplicar(argv[1], argv[3:])
         return 0
     except Fallo as exc:
-        emit("done", ok=False, message=str(exc))
+        emit("done", ok=False, message=str(exc), cancelado=str(exc) == CANCELADO)
     except Exception as exc:  # noqa: BLE001 - python-apt lanza de todo
-        emit("done", ok=False, message=CANCELADO if _cancelar.is_set() else friendly_error(str(exc)))
+        emit("done", ok=False, message=CANCELADO if _cancelar.is_set() else friendly_error(str(exc)),
+             cancelado=_cancelar.is_set())
     return 1
 
 

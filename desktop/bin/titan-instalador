@@ -12,13 +12,14 @@ import sys
 import time
 import unicodedata
 
-from PySide6.QtCore import QEvent, QLocale, QPointF, QProcess, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QPointF, QProcess, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QAction, QColor, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QCompleter, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMainWindow,
     QProgressBar, QPushButton, QScrollArea, QSizePolicy, QSlider, QStackedWidget, QVBoxLayout, QWidget,
 )
 
+import titan_idioma
 from titan_common import HOME, accent, init_app, instancia_unica, is_dark, seguir_modo, theme_icon
 
 AYUDANTE = ["pkexec", "/usr/libexec/titan-instalador-helper"]
@@ -39,7 +40,7 @@ def tam(b):
     """Tamaño en unidades decimales, como lo anuncian los fabricantes de discos."""
     v, u = (b / 1e6, "MB") if b < 1e9 else (b / 1e9, "GB") if b < 1e12 else (b / 1e12, "TB")
     dec = 0 if u == "MB" or v >= 100 or abs(v - round(v)) < 0.05 else 1
-    return QLocale(QLocale.Spanish).toString(float(v), "f", dec) + " " + u
+    return titan_idioma.qlocale().toString(float(v), "f", dec) + " " + u
 
 
 def nombre_parte(p):
@@ -79,16 +80,6 @@ def leer_zonas():
     except OSError:
         out = [(z, "ES") for z in ESPANA]
     return out
-
-
-def leer_idiomas():
-    """Variantes del español instaladas. El escritorio solo está en español: ofrecer otros idiomas engañaría."""
-    out = []
-    for r in glob.glob("/usr/lib/locale/es_??.utf8"):
-        cod = os.path.basename(r)[:5]
-        out.append((f"Español ({QLocale(cod).nativeTerritoryName()})", cod))
-    out = out or [("Español (España)", "es_ES")]
-    return sorted(out, key=lambda x: (x[1] != "es_ES", limpio(x[0])))
 
 
 def limpio(t):
@@ -390,8 +381,9 @@ class Ventana(QMainWindow):
         w, lay = self._hoja()
         g = self._rejilla(lay)
         self.c_idioma, self.c_teclado, self.c_zona = QComboBox(), QComboBox(), QComboBox()
-        for n, cod in leer_idiomas():
+        for n, cod in titan_idioma.disponibles():
             self.c_idioma.addItem(n, cod)
+        self.c_idioma.setCurrentIndex(max(0, self.c_idioma.findData(os.environ.get("LANG", "")[:5])))
         for n, cod in TECLADOS:
             self.c_teclado.addItem(n, cod)
         self.zonas = leer_zonas()
@@ -682,8 +674,18 @@ class Ventana(QMainWindow):
     # ---- idioma y teclado
 
     def cambiar_idioma(self):
-        """Al cambiar de país se proponen su teclado y su hora; se pueden cambiar después."""
-        pais = self.c_idioma.currentData()[3:]
+        """Al cambiar de país se proponen su teclado y su hora; se pueden cambiar después. El inglés no dice en qué
+        país se está: ahí se queda lo que hubiera."""
+        cod = self.c_idioma.currentData()
+        if cod[:2] != "en":
+            self.proponer_pais(cod[3:])
+        if cod[:2] != titan_idioma.actual():
+            # La ventana se abre otra vez en el idioma elegido, con lo que ya se ha escogido aquí
+            os.environ.update(LANG=cod + ".UTF-8", LC_ALL=cod + ".UTF-8")
+            os.execv(sys.executable, [sys.executable, os.path.abspath(__file__), "--idioma",
+                                      self.c_teclado.currentData(), self.c_zona.currentData()])
+
+    def proponer_pais(self, pais):
         self.c_teclado.setCurrentIndex(self.c_teclado.findData({"ES": "es", "US": "us"}.get(pais, "latam")))
         z = "Europe/Madrid" if pais == "ES" else next((z for z, p in self.zonas if p == pais), None)
         if z:
@@ -1046,6 +1048,9 @@ def main():
     if not instancia_unica("titan-instalador", sys.argv[1:], lambda *_: ventana and ventana[0].showNormal()):
         return 0
     ventana.append(Ventana())
+    if sys.argv[1:2] == ["--idioma"]:            # viene de cambiar_idioma
+        ventana[0].c_teclado.setCurrentIndex(ventana[0].c_teclado.findData(sys.argv[2]))
+        ventana[0].c_zona.setCurrentIndex(ventana[0].c_zona.findData(sys.argv[3]))
     ventana[0].show()
     return app.exec()
 
