@@ -177,30 +177,11 @@ def subject_sesion():
     return ["unix-session", {"session-id": Variant("s", str(sid))}]
 
 
-def _del_paquete(msg: str, action_id: str) -> str:
-    """El mensaje en el idioma del sistema. Polkit lo manda en inglés, pero el paquete que lo pide trae su traducción."""
-    import gettext
-    import glob
-    from xml.etree import ElementTree
-    for ruta in glob.glob("/usr/share/polkit-1/actions/*.policy"):
-        try:
-            with open(ruta, encoding="utf-8") as fh:
-                texto = fh.read()
-            if f'"{action_id}"' not in texto:
-                continue
-            for m in ElementTree.fromstring(texto.encode()).findall(f"action[@id='{action_id}']/message"):
-                if m.get("gettext-domain") and (m.text or "").strip() == msg:
-                    return gettext.translation(m.get("gettext-domain"), "/usr/share/locale", [titan_idioma.actual()]).gettext(msg)
-        except (OSError, ValueError, SyntaxError):
-            continue
-    return msg
-
-
 def traducir_mensaje(message: str, action_id: str, details: dict) -> str:
     msg = (message or "").strip()
     if not msg:
         return "Se necesita autenticación para continuar."
-    traducido = _del_paquete(msg, action_id)
+    traducido = titan_idioma.permiso(msg, action_id)
     if traducido != msg:
         return traducido
     m = re.match(r"Authentication (?:is needed|is required) to run [`'](.+?)['`] as the super ?user", msg, re.I)

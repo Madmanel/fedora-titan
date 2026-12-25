@@ -1,5 +1,6 @@
 import QtQuick
 import Quickshell
+import Quickshell.Io
 import Quickshell.Wayland
 import Quickshell.Services.Polkit
 
@@ -15,6 +16,11 @@ PanelWindow {
     property string password: ""
     property string error: ""
     property bool busy: false
+    property string motivo: ""      // por qué se pide, con la traducción que trae el paquete que lo pide
+    Process {
+        id: buscar
+        stdout: StdioCollector { onStreamFinished: win.motivo = text.trim() }
+    }
 
     visible: open || card.opacity > 0
     color: "transparent"
@@ -29,8 +35,8 @@ PanelWindow {
         if (!msg) return "Se necesita autenticación para continuar."
         var m = msg.match(/Authentication (?:is needed|is required) to run [`'](.+?)['`] as the super ?user/i)
         if (m) return "Se necesita autenticación para ejecutar «" + m[1] + "» como administrador."
-        m = msg.match(/Authentication (?:is needed|is required) to (.+)/i)
-        if (m) return "Se necesita autenticación para " + m[1]
+        m = msg.match(/Authentication (?:is needed|is required) to (.+?)\.?$/i)
+        if (m) return "Se necesita autenticación para " + m[1] + "."
         return msg
     }
     function aceptar() {
@@ -45,7 +51,13 @@ PanelWindow {
         password = ""; error = ""; busy = false
     }
 
-    onFlowChanged: { password = ""; error = ""; busy = false }
+    onFlowChanged: {
+        password = ""; error = ""; busy = false; motivo = ""
+        buscar.running = false
+        if (!flow) return
+        buscar.command = ["python3", "-s", "-m", "titan_idioma", "permiso", flow.message, flow.actionId]
+        buscar.running = true
+    }
     Connections {
         target: win.flow
         ignoreUnknownSignals: true
@@ -102,7 +114,8 @@ PanelWindow {
             }
             Txt {
                 width: parent.width
-                text: win.flow ? win.traducir(win.flow.message) : ""
+                text: win.flow ? win.traducir(win.motivo || win.flow.message) : ""
+                opacity: win.motivo || !buscar.running ? 1 : 0     // un momento, para que no se vea cambiar
                 wrapMode: Text.Wrap
                 elide: Text.ElideNone
                 color: Theme.dim
