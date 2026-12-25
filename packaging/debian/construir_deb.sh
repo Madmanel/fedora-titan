@@ -43,6 +43,7 @@ P
 install -Dm644 "$aqui/sddm-titan.conf" "$B/payload/etc/sddm.conf.d/titan.conf"
 install -Dm644 "$aqui/grub-titan.cfg" "$B/payload/etc/default/grub.d/titan.cfg"
 install -Dm755 "$aqui/06_titan" "$B/payload/etc/grub.d/06_titan"
+install -Dm644 "$aqui/dbus-idioma.conf" "$B/payload/etc/dbus-1/system.d/titan-idioma.conf"
 
 arbol="$B/titan-desktop"
 [ ! -e "$arbol" ] || { echo "Ya existe $arbol: quítalo o usa otra carpeta" >&2; exit 1; }
@@ -52,5 +53,6 @@ kib=$(du -sk --exclude=DEBIAN "$arbol" | cut -f1)
 sed -e "s/@VERSION@/$version/" -e "s/@KIB@/$kib/" "$aqui/control" >"$arbol/DEBIAN/control"
 install -m755 "$aqui/postinst" "$arbol/DEBIAN/postinst"
 install -m755 "$aqui/postrm" "$arbol/DEBIAN/postrm"
-printf '%s\n' /etc/sddm.conf.d/titan.conf /etc/default/grub.d/titan.cfg /etc/grub.d/06_titan >"$arbol/DEBIAN/conffiles"
+printf '%s\n' /etc/sddm.conf.d/titan.conf /etc/default/grub.d/titan.cfg /etc/grub.d/06_titan \
+    /etc/dbus-1/system.d/titan-idioma.conf >"$arbol/DEBIAN/conffiles"
 dpkg-deb --root-owner-group -Zxz -z1 --build "$arbol" "$B/titan-desktop_${version}_amd64.deb"
