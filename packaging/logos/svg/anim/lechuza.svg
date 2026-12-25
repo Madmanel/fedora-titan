@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="600" height="600">
+<title>Oliba</title>
+<circle cx="100" cy="96" r="90" fill="#4a69a6"/>
+<path d="M24 74C27 54 42 36 58 32C66 36 60 46 63 55C66 66 55 70 53 82C50 95 36 100 28 94C22 89 23 81 24 74Z" fill="#3f5d99"/>
+<path d="M136 24C152 30 167 45 173 62C176 74 166 78 158 72C150 66 152 56 143 50C133 44 127 32 136 24Z" fill="#3f5d99"/>
+<path d="M146 118C156 110 172 112 176 119C172 132 163 144 154 148C144 146 140 126 146 118Z" fill="#3f5d99"/>
+<path d="M155.41 25.08A90 90 0 1 1 29.08 151.41A101.7 101.7 0 0 0 155.41 25.08Z" fill="#3a5690"/>
+<circle cx="36" cy="112" r="11" fill="#7390c6"/>
+<circle cx="34.9" cy="110.46" r="9.46" fill="#34508a"/>
+<circle cx="44" cy="56" r="7.5" fill="#7390c6"/>
+<circle cx="43.25" cy="54.95" r="6.45" fill="#34508a"/>
+<circle cx="27" cy="84" r="4.5" fill="#7390c6"/>
+<circle cx="26.55" cy="83.37" r="3.87" fill="#34508a"/>
+<circle cx="58" cy="146" r="6" fill="#7390c6"/>
+<circle cx="57.4" cy="145.16" r="5.16" fill="#34508a"/>
+<circle cx="158" cy="92" r="10" fill="#7390c6"/>
+<circle cx="157" cy="90.6" r="8.6" fill="#34508a"/>
+<circle cx="150" cy="46" r="8" fill="#7390c6"/>
+<circle cx="149.2" cy="44.88" r="6.88" fill="#34508a"/>
+<circle cx="166" cy="122" r="5.5" fill="#7390c6"/>
+<circle cx="165.45" cy="121.23" r="4.73" fill="#34508a"/>
+<circle cx="72" cy="22" r="5" fill="#7390c6"/>
+<circle cx="71.5" cy="21.3" r="4.3" fill="#34508a"/>
+<circle cx="122" cy="17" r="3.6" fill="#7390c6"/>
+<circle cx="121.64" cy="16.5" r="3.1" fill="#34508a"/>
+<circle cx="52" cy="130" r="3.2" fill="#7390c6"/>
+<circle cx="51.68" cy="129.55" r="2.75" fill="#34508a"/>
+<circle cx="174" cy="72" r="3.4" fill="#7390c6"/>
+<circle cx="173.66" cy="71.52" r="2.92" fill="#34508a"/>
+<circle cx="146" cy="142" r="4" fill="#7390c6"/>
+<circle cx="145.6" cy="141.44" r="3.44" fill="#34508a"/>
+<path d="M89 184L103 184L112 150L84 150Z" fill="#80502f"/>
+<path d="M98 27C126 27 141 46 141 72C146 104 142 140 108 168C76 160 57 132 60 96C52 56 70 27 98 27Z" fill="#d69d5b"/>
+<path d="M98 92C76 92 60 98 60 98C60 134 80 160 108 168C113 140 110 108 98 92Z" fill="#fff9ef"/>
+<path d="M140 90C114 90 98 114 108 168C142 142 147 112 140 90Z" fill="#80502f"/>
+<circle cx="124" cy="116" r="2.6" fill="#fff7ea"/>
+<circle cx="132" cy="129" r="2.6" fill="#fff7ea"/>
+<circle cx="121" cy="133" r="2.6" fill="#fff7ea"/>
+<circle cx="128" cy="145" r="2.6" fill="#fff7ea"/>
+<circle cx="118" cy="151" r="2.6" fill="#fff7ea"/>
+<path d="M26 164Q100 172 178 156" stroke="#b07c4e" stroke-width="9" stroke-linecap="round" fill="none"/>
+<g transform="translate(98 68)">
+<ellipse cy="1" rx="32" ry="28.5" fill="#fbeedb"/>
+<path d="M-19 -30C-8 -24 -3 -12 0 2C3 -12 8 -24 19 -30Z" fill="#d69d5b"/>
+<path d="M0 2C3.99 6.75 3.8 13.4 0 20.05C-3.8 13.4 -3.99 6.75 0 2Z" fill="#a8652b"/>
+</g>
+</svg>
