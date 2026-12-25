@@ -17,7 +17,7 @@ terminal-height: "100%"
     left = 50%-240
     top = 50%+50
     width = 480
-    height = 130
+    height = 160
     item_color = "#8c8a86"
     selected_item_color = "#fbeedb"
     item_height = 28
@@ -28,7 +28,7 @@ terminal-height: "100%"
 + label {
     id = "__timeout__"
     left = 50%-240
-    top = 50%+190
+    top = 50%+220
     width = 480
     align = "center"
     color = "#8c8a86"

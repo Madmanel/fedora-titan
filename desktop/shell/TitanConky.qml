@@ -323,7 +323,7 @@ PanelWindow {
             Txt {
                 anchors { right: parent.right; top: parent.top; topMargin: 10 }
                 visible: win.val("show_title", true) !== false
-                text: "TITAN"
+                text: "OLIBA"
                 font.pixelSize: 11
                 font.weight: Font.DemiBold
                 font.letterSpacing: 3.5
