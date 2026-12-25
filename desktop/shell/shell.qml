@@ -7,9 +7,8 @@ import Quickshell.Wayland
 
 ShellRoot {
     id: root
-    // El escritorio aparece entero cuando el fondo está cargado. El archivo avisa a titan-wayfire-session
+    // El escritorio aparece entero cuando el fondo está cargado
     property bool listo: false
-    onListoChanged: Quickshell.execDetached(["touch", Quickshell.env("XDG_RUNTIME_DIR") + "/titan-escritorio"])
     Timer { interval: 30000; running: !root.listo; onTriggered: root.listo = true }   // por si acaso
     Variants {   // fondo de escritorio
         model: Quickshell.screens
@@ -27,6 +26,8 @@ ShellRoot {
                 onListoChanged: if (listo) root.listo = true
                 onStatusChanged: if (status === Image.Error) root.listo = true   // sin fondo, pero con escritorio
                 opacity: root.listo ? 1 : 0
+                // ya se ve del todo: el archivo avisa a titan-wayfire-session, que abre entonces las ventanas de inicio
+                onOpacityChanged: if (opacity === 1) Quickshell.execDetached(["touch", Quickshell.env("XDG_RUNTIME_DIR") + "/titan-escritorio"])
                 Behavior on opacity { NumberAnimation { duration: 350; easing.type: Easing.OutCubic } }
             }
         }
