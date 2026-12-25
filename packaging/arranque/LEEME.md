@@ -38,6 +38,12 @@ Ya está en `packaging/kiwi/descripcion`:
 - `config.sh`: copia `unicode.pf2` a la carpeta del tema, porque el menú necesita un tipo de letra.
 - El tema va en `plymouth-theme-linux-titan`, desde la 46.1.0-3.
 
+Fedora instalada junto a otro sistema: el menú se ve, y sale con el tema de la ISO y en español
+(`desktop/arranque/grub-menu.sh`, que `/etc/default/grub` lee; el Instalador copia el tema a `/boot/grub2/themes`). Si no
+hay otro sistema, el menú va oculto y sin tema, para no borrar el logo del equipo. En UEFI, entre el menú y la animación la
+pantalla se queda en negro lo que tarda GRUB en leer el núcleo y el initramfs: el GRUB firmado no lleva
+`gfxterm_background`, así que ahí no se puede poner ni color ni logo.
+
 El Instalador pone esas opciones del núcleo en el sistema instalado (`OPCIONES_ARRANQUE`). En un equipo ya instalado
 se añaden con `sudo grubby --update-kernel=ALL --args="…"`.
 
