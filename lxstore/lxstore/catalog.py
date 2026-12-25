@@ -26,6 +26,8 @@ from html import escape as _html_escape
 from pathlib import Path
 from typing import Callable, Iterable, Optional
 
+import titan_idioma
+
 from .models import (
     AppEntry,
     CATEGORY_BY_ID,
@@ -38,6 +40,7 @@ from .models import (
     source_priority,
 )
 
+IDIOMA = titan_idioma.actual()
 XML_LANG = "{http://www.w3.org/XML/1998/namespace}lang"
 CACHE_SCHEMA = 8
 
@@ -196,7 +199,7 @@ def compute_signature() -> dict:
         except OSError:
             continue
         items.append([f"dir:{directory}", st.st_mtime_ns, 0])
-    return {"schema": CACHE_SCHEMA, "files": sorted(items)}
+    return {"schema": CACHE_SCHEMA, "lang": IDIOMA, "files": sorted(items)}
 
 
 # ---------------------------------------------------------------------------
@@ -205,22 +208,15 @@ def compute_signature() -> dict:
 
 
 def _pick_localized(elements: Iterable[ET.Element]) -> Optional[ET.Element]:
-    default = None
-    spanish = None
-    spanish_any = None
+    """El del idioma del sistema y, si no está, el original (en catalán, antes el castellano)."""
+    hay: dict[str, ET.Element] = {}
     for el in elements:
-        lang = el.get(XML_LANG)
-        if lang is None:
-            if default is None:
-                default = el
-        elif lang == "es" and spanish is None:
-            spanish = el
-        elif lang.startswith("es") and spanish_any is None:
-            spanish_any = el
-    # «or» no vale: un Element sin hijos cuenta como falso y se perdería el texto en español
-    for el in (spanish, spanish_any, default):
-        if el is not None:
-            return el
+        lang = el.get(XML_LANG) or ""
+        hay.setdefault(lang, el)
+        hay.setdefault(re.split("[-_]", lang)[0], el)
+    for lang in (IDIOMA, "es" if IDIOMA == "ca" else "", ""):
+        if lang in hay:
+            return hay[lang]
     return None
 
 
@@ -306,19 +302,19 @@ def _parse_screenshots(comp: ET.Element) -> list[str]:
 def _parse_keywords(comp: ET.Element) -> list[str]:
     kws: list[str] = []
     seen = set()
-    # Preferimos los términos en español + los que no llevan idioma.
-    spanish: list[str] = []
+    # Preferimos los términos en el idioma del sistema + los que no llevan idioma.
+    propio: list[str] = []
     default: list[str] = []
     for kw in comp.findall("keywords/keyword"):
         lang = kw.get(XML_LANG)
         text = _clean_text(kw.text or "")
         if not text:
             continue
-        if lang == "es":
-            spanish.append(text)
+        if lang == IDIOMA:
+            propio.append(text)
         elif lang is None:
             default.append(text)
-    for text in spanish + default:
+    for text in propio + default:
         low = text.casefold()
         if low not in seen:
             seen.add(low)
@@ -654,7 +650,7 @@ def _parse_desktop_file(path: Path) -> dict[str, str]:
 
 
 def _desk_val(values: dict[str, str], key: str) -> str:
-    for candidate in (f"{key}[es]", f"{key}[es_ES]", key):
+    for candidate in (f"{key}[{IDIOMA}]", f"{key}[{IDIOMA}_ES]", key):
         val = values.get(candidate)
         if val:
             return val
@@ -739,7 +735,7 @@ def _local_desktop_entries(existing_desktop: set[str]) -> list[AppEntry]:
         cats_raw = values.get("Categories", "")
         categories = [c.strip() for c in cats_raw.split(";") if c.strip()]
         keywords: list[str] = []
-        for key in ("Keywords[es]", "Keywords[es_ES]", "Keywords"):
+        for key in (f"Keywords[{IDIOMA}]", f"Keywords[{IDIOMA}_ES]", "Keywords"):
             for kw in values.get(key, "").split(";"):
                 kw = kw.strip()
                 if kw and kw.casefold() not in {k.casefold() for k in keywords}:

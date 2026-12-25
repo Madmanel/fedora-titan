@@ -7,15 +7,16 @@ import sys
 import threading
 import time
 
-from PySide6.QtCore import QEvent, QLocale, QObject, QPointF, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QObject, QPointF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
     QApplication, QDialog, QFileDialog, QFrame, QHBoxLayout, QLabel, QMainWindow, QProgressBar,
     QPushButton, QScrollArea, QSizePolicy, QStackedWidget, QVBoxLayout, QWidget,
 )
 
+import titan_idioma
 import titan_usb as tu
-from titan_common import HOME, accent, init_app, instancia_unica, is_dark, seguir_modo, theme_icon
+from titan_common import accent, init_app, instancia_unica, is_dark, seguir_modo, theme_icon
 
 
 ANCHO = 400             # herramienta pequeña: ventana compacta
@@ -25,7 +26,7 @@ def tam(b):
     """Tamaño en unidades decimales, como lo anuncian los USB y las páginas de descarga."""
     v, u = (b / 1e6, "MB") if b < 1e9 else (b / 1e9, "GB") if b < 1e12 else (b / 1e12, "TB")
     dec = 0 if u == "MB" or v >= 100 or abs(v - round(v)) < 0.05 else 1
-    return QLocale(QLocale.Spanish).toString(float(v), "f", dec) + " " + u
+    return titan_idioma.qlocale().toString(float(v), "f", dec) + " " + u
 
 
 def rato(s):
@@ -619,8 +620,7 @@ class Ventana(QMainWindow):
     # ---- imagen
 
     def elegir_imagen(self):
-        inicio = os.path.dirname(self.imagen["ruta"]) if self.imagen else next(
-            (p for p in (os.path.join(HOME, "Descargas"), os.path.join(HOME, "Downloads")) if os.path.isdir(p)), HOME)
+        inicio = os.path.dirname(self.imagen["ruta"]) if self.imagen else titan_idioma.carpeta("DOWNLOAD", "Descargas")
         ruta, _ = QFileDialog.getOpenFileName(self, "Elegir imagen", inicio,
                                               "Imágenes de disco (*.iso *.ISO *.img *.IMG *.raw);;Todos los archivos (*)")
         if ruta:

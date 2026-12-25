@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
 )
 
 from titan_common import _colores_dialogos as colores
+from titan_idioma import carpeta
 from titan_common import HOME, human_size, init_app, theme_icon, instancia_unica, seguir_modo, estilo, vivo
 
 IMAGE_EXT = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".tif", ".tiff", ".svg", ".avif", ".jxl"}
@@ -242,7 +243,7 @@ class ImagesWindow(QMainWindow):
             self.setWindowTitle("Visor de imágenes")
 
     def open_dialog(self):
-        start = os.path.dirname(self.current_path) if self.current_path else os.path.join(HOME, "Imágenes")
+        start = os.path.dirname(self.current_path) if self.current_path else carpeta("PICTURES", "Imágenes")
         path, _ = QFileDialog.getOpenFileName(self, "Abrir imagen", start,
                                               "Imágenes (*.png *.jpg *.jpeg *.webp *.gif *.bmp *.tif *.tiff *.svg *.avif);;Todos (*)")
         if path:

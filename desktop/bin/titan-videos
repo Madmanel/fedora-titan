@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
 )
 
 from titan_common import HOME, accent, init_app, instancia_unica, is_dark, theme_icon, vivo
+from titan_idioma import carpeta, coma
 from titan_mpv import Lienzo, Mpv, SinReposo
 
 VIDEO = {".mp4", ".m4v", ".mkv", ".webm", ".avi", ".mov", ".mpg", ".mpeg", ".ts", ".m2ts", ".mts", ".wmv",
@@ -668,9 +669,9 @@ class Ventana(QMainWindow):
                 self.abrir(self.vecinos[i])
 
     def pedir_archivo(self):
-        carpeta = os.path.dirname(self.ruta) if self.ruta and not es_url(self.ruta) else os.path.join(HOME, "Vídeos")
+        inicio = os.path.dirname(self.ruta) if self.ruta and not es_url(self.ruta) else carpeta("VIDEOS", "Vídeos")
         r, _ = QFileDialog.getOpenFileName(
-            self, "Abrir vídeo", carpeta,
+            self, "Abrir vídeo", inicio,
             "Vídeos (" + " ".join(f"*{x} *{x.upper()}" for x in sorted(VIDEO)) + ");;Todos los archivos (*)")
         if r:
             self.abrir(r)
@@ -745,7 +746,7 @@ class Ventana(QMainWindow):
         v = round((self.e.get("sub-delay") or 0) + s, 2)
         self.e["sub-delay"] = v
         self.mpv.poner("sub-delay", v)
-        self.decir(f"Subtítulos {'+' if v > 0 else ''}{v:.2f} s".replace(".", ",").replace("-", "−"))
+        self.decir(f"Subtítulos {coma(f'{v:+.2f}' if v else '0.00').replace('-', '−')} s")
 
     def completa(self):
         if not self.ruta and not self.isFullScreen():
@@ -760,7 +761,7 @@ class Ventana(QMainWindow):
 
     @staticmethod
     def _x(v):
-        return f"{v:g}×".replace(".", ",")
+        return coma(f"{v:g}×")
 
     # ---- menús
 

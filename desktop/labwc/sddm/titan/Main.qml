@@ -23,7 +23,8 @@ Item {
     property bool caps: false
     property bool reveal: false
     property date now: new Date()
-    readonly property var es: Qt.locale("es_ES")
+    // El idioma del sistema, si es uno de los del escritorio
+    readonly property var idioma: ["ca", "en"].indexOf(Qt.locale().name.substring(0, 2)) < 0 ? Qt.locale("es_ES") : Qt.locale()
 
     function login() {
         if (busy || !users.count) return
@@ -87,7 +88,7 @@ Item {
             spacing: 2
             Label { anchors.horizontalCenter: parent.horizontalCenter; text: Qt.formatTime(root.now, "HH:mm")
                     font.pixelSize: 92; font.weight: Font.Normal; color: root.textColor }
-            Label { anchors.horizontalCenter: parent.horizontalCenter; text: root.es.toString(root.now, "dddd, d 'de' MMMM")
+            Label { anchors.horizontalCenter: parent.horizontalCenter; text: root.idioma.toString(root.now, "dddd, d 'de' MMMM")
                     font.pixelSize: 19; font.weight: Font.Normal; color: root.textColor }
         }
 

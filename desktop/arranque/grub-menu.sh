@@ -2,7 +2,10 @@
 # Las entradas de otros sistemas salen en inglés, y no hay opción para evitarlo: se le da una copia corregida de /etc/grub.d.
 if [ -n "${grub_mkconfig_dir:-}" ] && [ "$(id -u)" = 0 ] && rm -rf /run/titan-grub.d && cp -a "$grub_mkconfig_dir" /run/titan-grub.d; then
     if [ -f /run/titan-grub.d/30_os-prober ]; then
-        sed -i -e 's/gettext_printf "Advanced options for %s"/gettext_printf "Opciones avanzadas de %s"/' \
+        case "$(sed -n 's/^LANG="*//p' /etc/locale.conf 2>/dev/null)" in
+        ca*) avanzadas="Opcions avançades de %s" ;; en*) avanzadas="Advanced options for %s" ;; *) avanzadas="Opciones avanzadas de %s" ;;
+        esac
+        sed -i -e "s/gettext_printf \"Advanced options for %s\"/gettext_printf \"$avanzadas\"/" \
             -e "/^ *LONGNAME=.*cut -d ':' -f 2/s/\`\"\$/ | sed 's,^Windows Boot Manager\$,Windows,'\`\"/" \
             -e 's/gettext_printf "(on %s)"/gettext_printf "(%s)"/' /run/titan-grub.d/30_os-prober
     fi

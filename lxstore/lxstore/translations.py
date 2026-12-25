@@ -1,6 +1,6 @@
-"""Traducción al español de fichas de aplicaciones (con caché local).
+"""Traducción al idioma del sistema de las fichas de aplicaciones (con caché local).
 
-Algunas aplicaciones de Flathub no incluyen traducciones al español en sus
+Algunas aplicaciones de Flathub no incluyen su traducción en los
 metadatos AppStream. Para esas fichas se ofrece una traducción bajo demanda
 (y opcionalmente automática) usando el servicio público de traducción de
 Google. El resultado se guarda en caché para no repetir peticiones.
@@ -18,8 +18,11 @@ import urllib.request
 from pathlib import Path
 from typing import Optional
 
+import titan_idioma
+
 from .models import AppEntry
 
+IDIOMA = titan_idioma.actual()
 _CACHE_LOCK = threading.Lock()
 _CACHE: Optional[dict] = None
 
@@ -77,7 +80,7 @@ def _save_cache() -> None:
 
 
 def _source_hash(entry: AppEntry) -> str:
-    raw = (entry.summary or "") + "\0" + (entry.description or "")
+    raw = ("" if IDIOMA == "es" else IDIOMA + "\0") + (entry.summary or "") + "\0" + (entry.description or "")
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]
 
 
@@ -121,6 +124,8 @@ def html_to_paragraphs(value: str) -> list[str]:
 
 def looks_english(*texts: str) -> bool:
     """Heurística sencilla para detectar textos en inglés sin llamar a la red."""
+    if IDIOMA == "en":
+        return False        # ya se entiende: no hay nada que ofrecer
     plain = " ".join(t for t in texts if t).lower()
     if len(plain) < 12:
         return False
@@ -158,7 +163,7 @@ def _chunks(text: str, limit: int = 1800) -> list[str]:
     return chunks
 
 
-def _translate_text(text: str, target: str = "es") -> str:
+def _translate_text(text: str, target: str = IDIOMA) -> str:
     text = (text or "").strip()
     if not text:
         return ""
@@ -188,7 +193,7 @@ def translate_entry(entry: AppEntry) -> dict:
 
     Lanza una excepción si la red o el servicio fallan.
     """
-    summary_es = _translate_text(entry.summary) if (entry.summary or "").strip() else ""
+    summary = _translate_text(entry.summary) if (entry.summary or "").strip() else ""
     paragraphs = html_to_paragraphs(entry.description or "")
     translated_paragraphs: list[str] = []
     for paragraph in paragraphs:
@@ -200,7 +205,7 @@ def translate_entry(entry: AppEntry) -> dict:
     )
     data = {
         "hash": _source_hash(entry),
-        "summary": summary_es,
+        "summary": summary,
         "description": description_html,
     }
     global _CACHE

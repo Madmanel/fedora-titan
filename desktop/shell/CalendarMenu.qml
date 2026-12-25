@@ -71,7 +71,7 @@ Sheet {
             width: parent.width; height: 28
             Btn { label: "‹"; onClicked: root.step(-1) }
             Btn { anchors.horizontalCenter: parent.horizontalCenter
-                  label: Qt.locale().toString(new Date(root.year, root.month, 1), "MMMM yyyy")
+                  label: Qt.locale().standaloneMonthName(root.month) + " " + root.year
                   onClicked: { root.year = root.today.getFullYear(); root.month = root.today.getMonth() } }
             Btn { anchors.right: parent.right; label: "›"; onClicked: root.step(1) }
         }
@@ -81,7 +81,7 @@ Sheet {
             readonly property real cell: parent.width / 7
             readonly property int offset: (new Date(root.year, root.month, 1).getDay() + 6) % 7   // lunes primero
             Repeater {
-                model: ["L", "M", "X", "J", "V", "S", "D"]
+                model: "L M X J V S D".split(" ")
                 Txt { required property string modelData; width: grid.cell; height: 24; text: modelData; color: Theme.dim; font.pixelSize: 11
                       horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
             }

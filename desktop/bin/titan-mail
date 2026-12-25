@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (QApplication, QSizePolicy, QButtonGroup, QComboBo
 from titan_mail_motor import (CARPETAS, CATEGORIAS, POR_PAGINA, TOPE_ADJUNTOS, ErrorCorreo, ErrorPermiso, cabe_etiqueta, cuentas, enviar_programados,
                               guardar_ajustes, leer_ajustes, nombre_etiqueta, programados, programar, tomar_programado)
 import titan_corrector
+from titan_idioma import coma
 from titan_common import (_colores_dialogos, estilo, init_app, instancia_unica, is_dark, seguir_modo, theme_icon,
                           vivo)
 
@@ -128,7 +129,7 @@ def fecha_larga(f):
 
 
 def tamano(n):
-    return f"{n / 1048576:.1f} MB".replace(".", ",") if n >= 1048576 else f"{max(1, round(n / 1024))} KB"
+    return coma(f"{n / 1048576:.1f} MB") if n >= 1048576 else f"{max(1, round(n / 1024))} KB"
 
 
 class Tareas(QObject):

@@ -27,6 +27,9 @@ from PySide6.QtWidgets import (
 )
 
 from titan_common import aplicar_estilo_dialogos, setup_icon_theme, instancia_unica, seguir_modo, estilo, vivo, Pestanas
+import titan_idioma
+
+traducir = titan_idioma.para("titan-control")
 
 ES_DEBIAN = os.path.exists("/usr/libexec/titan-apt-helper")   # el motor apt de la Tienda
 BASE = "Debian" if ES_DEBIAN else "Fedora Linux"   # os-release ya dice Oliba en los dos
@@ -592,7 +595,7 @@ WIDGET_DEFAULT_COLORS = {
 WIDGET_DEFAULTS = {
     "enabled": True, "width": 252,
     "show_time": True, "show_date": True, "show_title": True,
-    "time_format": "HH:mm", "date_format": "dddd, d MMMM",
+    "time_format": "HH:mm", "date_format": "dddd, d MMMM",  # traducir al mostrar
     "time_size": 52, "date_size": 16, "metric_size": 11, "value_size": 12,
     "bar_height": 10, "spacing": 15,
     "background": False, "background_opacity": 55,
@@ -942,12 +945,14 @@ def read_timedatectl():
 
 
 def read_locale():
+    """El idioma del sistema, como «ca_ES»."""
     rc, out, _ = _run(["localectl", "status"], timeout=8)
     if rc != 0:
         return ""
     for line in out.splitlines():
-        if line.strip().startswith("System Locale:"):
-            return line.split(":", 1)[1].strip()
+        m = re.search(r"\bLANG=([A-Za-z_]+)", line)
+        if m:
+            return m[1]
     return ""
 
 
@@ -1845,7 +1850,7 @@ class AppearanceWindow(QMainWindow):
         self.update_panel_preview()
         return w
 
-    MENU_GROUPS = [
+    MENU_GROUPS = [      # traducir al mostrar
         ("Internet", {"Network"}),
         ("Oficina", {"Office"}),
         ("Gráficos", {"Graphics"}),
@@ -1862,7 +1867,7 @@ class AppearanceWindow(QMainWindow):
         for name, match in self.MENU_GROUPS:
             if cats & match:
                 return name
-        return "Otras"
+        return "Otras"  # traducir al mostrar
 
     def _initial_menu_categories(self):
         if self._loaded_menu_cats is not None:
@@ -1884,15 +1889,15 @@ class AppearanceWindow(QMainWindow):
                 target = next((c for c in cats if c["name"] == gname), None)
                 if target is None:
                     target = {"name": gname, "apps": []}
-                    idx = next((i for i, c in enumerate(cats) if c["name"] == "Otras"), len(cats))
+                    idx = next((i for i, c in enumerate(cats) if c["name"] == "Otras"), len(cats))  # traducir al mostrar
                     cats.insert(idx, target)
                 target["apps"].append(aid)
             if not cats:
-                cats = [{"name": "Otras", "apps": []}]
+                cats = [{"name": "Otras", "apps": []}]  # traducir al mostrar
             return cats
 
         # Primera vez: grupos en el mismo orden que el lanzador
-        order = [g[0] for g in self.MENU_GROUPS] + ["Otras"]
+        order = [g[0] for g in self.MENU_GROUPS] + ["Otras"]  # traducir al mostrar
         grouped = {name: [] for name in order}
         for app in self.menu_apps:
             grouped[self._menu_group(app)].append(app["id"])
@@ -1914,10 +1919,10 @@ class AppearanceWindow(QMainWindow):
 
     def _update_category_label(self, cat):
         if cat is not None:
-            cat.setText(0, f"{cat.data(0, Qt.UserRole)}  ({cat.childCount()})")
+            cat.setText(0, f"{traducir(cat.data(0, Qt.UserRole))}  ({cat.childCount()})")
 
     def _make_category_item(self, name, app_ids):
-        cat = QTreeWidgetItem([f"{name}  ({len(app_ids)})"])
+        cat = QTreeWidgetItem([f"{traducir(name)}  ({len(app_ids)})"])
         cat.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable | Qt.ItemIsUserCheckable)
         f = cat.font(0)
         cat.setFont(0, f)
@@ -1956,7 +1961,7 @@ class AppearanceWindow(QMainWindow):
         for i in range(self.menu_list.topLevelItemCount()):
             cat = self.menu_list.topLevelItem(i)
             name = cat.data(0, Qt.UserRole)
-            self.cmb_move_dest.addItem(name, name)
+            self.cmb_move_dest.addItem(traducir(name), name)
         if current is not None:
             idx = self.cmb_move_dest.findData(current)
             if idx >= 0:
@@ -2020,8 +2025,8 @@ class AppearanceWindow(QMainWindow):
         form2.addRow("Formato de hora:", self.cmb_widget_time_format)
         self.cmb_widget_date_format = QComboBox()
         self.cmb_widget_date_format.setEditable(True)
-        self.cmb_widget_date_format.addItems(["dddd, d MMMM", "d 'de' MMMM 'de' yyyy", "ddd d MMM", "dd/MM/yyyy", "d MMM yyyy"])
-        self.cmb_widget_date_format.setCurrentText(str(cfg.get("date_format", "dddd, d MMMM")))
+        self.cmb_widget_date_format.addItems(["dddd, d MMMM", "d 'de' MMMM 'de' yyyy", "ddd d MMM", "dd/MM/yyyy", "d MMM yyyy"])  # traducir al mostrar
+        self.cmb_widget_date_format.setCurrentText(str(cfg.get("date_format", "dddd, d MMMM")))  # traducir al mostrar
         form2.addRow("Formato de fecha:", self.cmb_widget_date_format)
         self.spin_widget_time_size = QSpinBox()
         self.spin_widget_time_size.setRange(14, 72)
@@ -2289,7 +2294,7 @@ class AppearanceWindow(QMainWindow):
         cat = self._make_category_item(name, [])
         cat.setCheckState(0, Qt.Checked)
         idx = next((i for i in range(self.menu_list.topLevelItemCount())
-                    if self.menu_list.topLevelItem(i).data(0, Qt.UserRole) == "Otras"), -1)
+                    if self.menu_list.topLevelItem(i).data(0, Qt.UserRole) == "Otras"), -1)  # traducir al mostrar
         if idx >= 0:
             self.menu_list.insertTopLevelItem(idx, cat)
         else:
@@ -2306,22 +2311,22 @@ class AppearanceWindow(QMainWindow):
             return
         name = item.data(0, Qt.UserRole)
         count = item.childCount()
-        if name == "Otras" and count > 0:
+        if name == "Otras" and count > 0:  # traducir al mostrar
             QMessageBox.information(self, "Quitar categoría",
                                     "La categoría «Otras» no se puede quitar mientras tenga aplicaciones.\n"
                                     "Mueve primero sus aplicaciones a otra categoría.")
             return
         if count > 0:
             ans = QMessageBox.question(self, "Quitar categoría",
-                                       f"¿Quitar la categoría «{name}»?\n"
+                                       f"¿Quitar la categoría «{traducir(name)}»?\n"
                                        f"Sus {count} aplicaciones pasarán a «Otras».")
             if ans != QMessageBox.Yes:
                 return
         self._menu_populating = True
         if count > 0:
-            target = self._find_category("Otras")
+            target = self._find_category("Otras")  # traducir al mostrar
             if target is None:
-                target = self._make_category_item("Otras", [])
+                target = self._make_category_item("Otras", [])  # traducir al mostrar
                 self.menu_list.addTopLevelItem(target)
             while item.childCount() > 0:
                 target.addChild(item.takeChild(0))
@@ -2331,7 +2336,7 @@ class AppearanceWindow(QMainWindow):
         idx = self.menu_list.indexOfTopLevelItem(item)
         self.menu_list.takeTopLevelItem(idx)
         if self.menu_list.topLevelItemCount() == 0:
-            empty = self._make_category_item("Otras", [])
+            empty = self._make_category_item("Otras", [])  # traducir al mostrar
             self.menu_list.addTopLevelItem(empty)
         self._menu_populating = False
         self._refresh_move_dest()
@@ -3003,14 +3008,16 @@ class AppearanceWindow(QMainWindow):
         sync_lbl = QLabel("Sincronizado: " + ("sí" if td.get("NTPSynchronized") == "yes" else "no"))
         sync_lbl.setObjectName("muted")
         form.addRow("", sync_lbl)
-        locale = read_locale()
-        if locale:
-            loc_lbl = QLabel(locale)
-            loc_lbl.setObjectName("muted")
-            loc_lbl.setTextInteractionFlags(Qt.TextSelectableByMouse)
-            form.addRow("Idioma del sistema:", loc_lbl)
-        note = QLabel("Cambiar la zona horaria o el NTP puede pedir autorización. "
-                      "El idioma del sistema se configura con localectl (LANG).")
+        self.cmb_lang = QComboBox()
+        for nombre, codigo in titan_idioma.disponibles():
+            self.cmb_lang.addItem(nombre, codigo)
+        self._lang_initial = read_locale() or os.environ.get("LANG", "")[:5]
+        if self.cmb_lang.findData(self._lang_initial) < 0:
+            self._lang_initial = "es_ES"         # con cualquier otro, el escritorio sale en castellano
+        self.cmb_lang.setCurrentIndex(self.cmb_lang.findData(self._lang_initial))
+        form.addRow("Idioma del sistema:", self.cmb_lang)
+        note = QLabel("El idioma nuevo se verá la próxima vez que entres en tu cuenta. Tus carpetas personales "
+                      "conservan su nombre. Estos cambios pueden pedir la contraseña.")
         note.setObjectName("muted")
         note.setWordWrap(True)
         form.addRow("", note)
@@ -3036,6 +3043,13 @@ class AppearanceWindow(QMainWindow):
                 init["ntp"] = ntp
             else:
                 self._apply_errors.append(f"NTP: {err or out or 'no se pudo cambiar'}")
+        lang = self.cmb_lang.currentData()
+        if lang != self._lang_initial:
+            rc, out, err = _run(["localectl", "set-locale", f"LANG={lang}.UTF-8"], timeout=60)
+            if rc == 0:
+                self._lang_initial = lang
+            else:
+                self._apply_errors.append(f"Idioma del sistema: {err or out or 'no se pudo cambiar'}")
 
     # ------------------------------------------------------ energía y batería
     def build_tab_power(self):
@@ -3376,7 +3390,7 @@ class AppearanceWindow(QMainWindow):
             "show_date": bool(self.chk_widget_date.isChecked()),
             "show_title": bool(self.chk_widget_title.isChecked()),
             "time_format": self.cmb_widget_time_format.currentText().strip() or "HH:mm",
-            "date_format": self.cmb_widget_date_format.currentText().strip() or "dddd, d MMMM",
+            "date_format": self.cmb_widget_date_format.currentText().strip() or "dddd, d MMMM",  # traducir al mostrar
             "time_size": int(self.spin_widget_time_size.value()),
             "date_size": int(self.spin_widget_date_size.value()),
             "metric_size": int(self.spin_widget_metric_size.value()),
