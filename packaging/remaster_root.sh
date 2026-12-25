@@ -74,19 +74,19 @@ log "etiquetas SELinux de ejemplo tras dnf:"
 getfattr -n security.selinux "$R/usr/bin/quickshell" 2>&1 | tail -2 | tee -a "$LOG"
 
 # ---------------------------------------------------------------- identidad
-log "escribiendo identidad ComiOS"
+log "escribiendo identidad Oliba"
 cat > "$R/usr/lib/os-release" <<'EOF'
-NAME="ComiOS"
+NAME="Oliba"
 VERSION="45"
 RELEASE_TYPE=stable
 ID=fedora
 VERSION_ID=45
 VERSION_CODENAME=""
-PRETTY_NAME="ComiOS 45"
+PRETTY_NAME="Oliba 45"
 ANSI_COLOR="0;38;2;60;110;180"
 LOGO=fedora-logo-icon
 CPE_NAME="cpe:/o:fedoraproject:fedora:45"
-DEFAULT_HOSTNAME="comios"
+DEFAULT_HOSTNAME="oliba"
 HOME_URL="https://fedoraproject.org/"
 DOCUMENTATION_URL="https://docs.fedoraproject.org/en-US/fedora/f45/"
 SUPPORT_URL="https://ask.fedoraproject.org/"
@@ -96,12 +96,12 @@ REDHAT_BUGZILLA_PRODUCT_VERSION=45
 REDHAT_SUPPORT_PRODUCT="Fedora"
 REDHAT_SUPPORT_PRODUCT_VERSION=45
 SUPPORT_END=2027-12-08
-VARIANT="ComiOS"
+VARIANT="Oliba"
 VARIANT_ID=titan
 EOF
 
 cat > "$R/etc/anaconda/profile.d/fedora-titan.conf" <<'EOF'
-# Anaconda configuration file for ComiOS.
+# Anaconda configuration file for Oliba.
 
 [Profile]
 profile_id = fedora-titan
@@ -117,7 +117,7 @@ webui_web_engine = slitherer
 EOF
 
 # ---------------------------------------------------------------- live setup
-log "configurando livesys para ComiOS"
+log "configurando livesys para Oliba"
 cat > "$R/usr/libexec/livesys/sessions.d/livesys-titan" <<'EOF'
 #!/usr/bin/sh
 #
@@ -200,7 +200,7 @@ rm -f "$R/etc/resolv.conf"
 log "creando new-squashfs.img (EROFS lzma)"
 OUT=$W/new-squashfs.img
 rm -f "$OUT"
-mkfs.erofs -zlzma --preserve-mtime -L "ComiOS-45" "$OUT" "$R" > "$W/mkfs-erofs.log" 2>&1
+mkfs.erofs -zlzma --preserve-mtime -L "Oliba-45" "$OUT" "$R" > "$W/mkfs-erofs.log" 2>&1
 RC=$?
 log "mkfs.erofs rc=$RC"
 if [ $RC -ne 0 ]; then

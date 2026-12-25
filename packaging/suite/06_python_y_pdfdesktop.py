@@ -36,7 +36,7 @@ s = s.replace('"Versión %s · %s" % (__version__, "portátil" if PORTABLE else 
 s = s.replace('''        text = QLabel("Tu editor de Python en una llave USB: funciona en Linux y en Windows, "
                       "con su propio Python y un asistente de IA libre que trabaja sin conexión.\\n\\n"
                       "Hecho con Qt (PySide6), jedi y llama.cpp. Modelos Qwen2.5-Coder (Apache 2.0).",''',
-              '''        text = QLabel("Tu editor de Python para ComiOS: usa el Python del sistema y un asistente "
+              '''        text = QLabel("Tu editor de Python para Oliba: usa el Python del sistema y un asistente "
                       "de IA libre que trabaja sin conexión.\\n\\n"
                       "Hecho con Qt (PySide6), jedi y llama.cpp. Modelos Qwen2.5-Coder (Apache 2.0).",''')
 open(p, "w", encoding="utf-8").write(s)

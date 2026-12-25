@@ -214,7 +214,7 @@ class PaginaCuentas(QWidget):
         dlg.setWindowTitle("Google Drive")
         dlg.setText("Inicia sesión en Google en tu navegador")
         dlg.setInformativeText(f"Elige la cuenta {correo} y acepta el acceso a Drive (lo pide rclone, el "
-                               "programa que monta Drive en ComiOS). Después vuelve aquí.")
+                               "programa que monta Drive en Oliba). Después vuelve aquí.")
         dlg.setStandardButtons(QMessageBox.Cancel)
         self._proc = QProcess(self)
         self._proc.setProgram(td.orden_inicio_sesion(correo)[0])
@@ -422,7 +422,7 @@ class DialogoAlta(QDialog):
         self.esp_texto.setText("Se ha abierto tu navegador con la página de inicio de sesión de "
                                f"{p['nombre']}. Entra con tu cuenta y acepta los permisos; "
                                "después vuelve aquí.\n\n(En la página de Google puede aparecer «GNOME»: "
-                               "ComiOS usa el servicio de cuentas del sistema.)")
+                               "Oliba usa el servicio de cuentas del sistema.)")
         self.btn_reabrir.setVisible(True)
         self.btn_esp_otra.setVisible(False)
         self.btn_esp_cerrar.setText("Cancelar")
@@ -453,7 +453,7 @@ class DialogoAlta(QDialog):
             self.btn_esp_cerrar.setText("Cerrar")
         else:
             self.esp_titulo.setText("Cuenta añadida")
-            self.esp_texto.setText(f"{identidad} ya está disponible en ComiOS.")
+            self.esp_texto.setText(f"{identidad} ya está disponible en Oliba.")
             self.btn_esp_cerrar.setText("Hecho")
             self.btn_esp_cerrar.clicked.disconnect()
             self.btn_esp_cerrar.clicked.connect(self.accept)

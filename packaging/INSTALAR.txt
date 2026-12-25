@@ -1,21 +1,21 @@
-ComiOS 45 — instalación, prueba y actualizaciones
-=================================================
+Oliba 45 — instalación, prueba y actualizaciones
+================================================
 
 CONTENIDO DE ESTA CARPETA
 -------------------------
-- ComiOS-45-x86_64.iso           Imagen Live/instalable de ComiOS 45 (BIOS y UEFI).
-- titan-desktop-*.rpm            Escritorio de ComiOS para instalar en un Fedora 45 ya existente.
+- Oliba-45-x86_64.iso            Imagen Live/instalable de Oliba 45 (BIOS y UEFI).
+- titan-desktop-*.rpm            Escritorio de Oliba para instalar en un Fedora 45 ya existente.
 - repo/                          Repositorio dnf (RPM + metadatos) para actualizaciones.
-- titan.repo                     Configuración de dnf para añadir el repositorio de ComiOS.
+- titan.repo                     Configuración de dnf para añadir el repositorio de Oliba.
 
 PROBAR EN OTRO ORDENADOR (USB)
 ------------------------------
 1. Copia la ISO al pendrive con Fedora Media Writer (Abrir archivo .iso) o con:
-      sudo dd if=ComiOS-45-x86_64.iso of=/dev/sdX bs=4M status=progress conv=fsync
+      sudo dd if=Oliba-45-x86_64.iso of=/dev/sdX bs=4M status=progress conv=fsync
    (sustituye /dev/sdX por el pendrive; ¡cuidado de no usar el disco del sistema!)
 2. Arranca el otro ordenador desde el USB (tecla F12/F9/Esc según el equipo).
-3. En el menú de GRUB elige "Iniciar ComiOS 45".
-4. Entra automáticamente como liveuser en el escritorio de ComiOS.
+3. En el menú de GRUB elige "Iniciar Oliba 45".
+4. Entra automáticamente como liveuser en el escritorio de Oliba.
 5. Para instalarlo en el disco, abre el menú de aplicaciones y ejecuta
    "Install to Hard Drive" (Instalar en el disco duro), o escribe en una terminal:
       liveinst
@@ -24,14 +24,14 @@ INSTALAR EL ESCRITORIO EN UN FEDORA 45 EXISTENTE
 ------------------------------------------------
       sudo dnf install ./titan-desktop-*.rpm
       sudo cp titan.repo /etc/yum.repos.d/titan.repo
-   Cierra sesión y elige la sesión "ComiOS" en SDDM.
+   Cierra sesión y elige la sesión "Oliba" en SDDM.
 
 ACTUALIZACIONES DESDE LOS REPOSITORIOS DE FEDORA
 ------------------------------------------------
-- ComiOS usa los repositorios oficiales de Fedora (fedora, updates) para el
+- Oliba usa los repositorios oficiales de Fedora (fedora, updates) para el
   sistema y las dependencias.
 - Las mejoras propias se publican como nuevas versiones de titan-desktop en el
-  repositorio de ComiOS (titan.repo) y en GitHub.
+  repositorio de Oliba (titan.repo) y en GitHub.
 - Para ver y aplicar actualizaciones:
       sudo dnf check-update
       sudo dnf upgrade titan-desktop
@@ -40,5 +40,5 @@ ACTUALIZACIONES DESDE LOS REPOSITORIOS DE FEDORA
 
 REPOSITORIO DE CÓDIGO
 ---------------------
-El código fuente de ComiOS (escritorio, shell, plugins, tienda, empaquetado)
+El código fuente de Oliba (escritorio, shell, plugins, tienda, empaquetado)
 está en GitHub y versionado con git; cada versión publicada lleva su etiqueta (vX.Y).

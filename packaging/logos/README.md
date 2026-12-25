@@ -1,4 +1,4 @@
-# Logo de ComiOS
+# Logo de Oliba
 
 - `generar.py`: dibuja los SVG de `svg/` (`python3 generar.py svg`). No editar los SVG a mano.
 - `construir.sh`: saca de los SVG todas las imágenes del paquete.

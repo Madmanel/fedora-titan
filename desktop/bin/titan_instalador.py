@@ -30,7 +30,7 @@ RESPIRO = 10 * GB             # lo que se deja libre como poco al sistema que ya
 EFI, BOOT = 512 * MIB, 2048 * MIB
 GPT_BIOS = "21686148-6449-6E6F-744E-656564454649"
 GPT_RESERVADA_WINDOWS = "e3c9e316-0b5c-4db8-817d-f92df00215ae"
-SISTEMA = "ComiOS"
+SISTEMA = "Oliba"
 MONTAJE = "btrfs"
 OPCIONES = "compress=zstd:1"
 # Arranque sin texto suelto: ni avisos menores del núcleo ni cursor, y la consola con el fondo de la animación
@@ -584,7 +584,7 @@ class Instalacion(tp.Motor):
     def _entrada_uefi(self, d, partes, modo):
         try:
             for l in orden(["efibootmgr"]).stdout.splitlines():
-                m = re.match(rf"Boot([0-9A-F]{{4}})[* ] (?:{re.escape(SISTEMA)}|Linux Titan)(\t|$)", l)   # y el nombre anterior
+                m = re.match(rf"Boot([0-9A-F]{{4}})[* ] (?:{re.escape(SISTEMA)}|ComiOS|Linux Titan)(\t|$)", l)   # y los nombres anteriores
                 guid = re.search(r"GPT,([0-9a-f-]{36})", l, re.I)
                 # restos de una instalación anterior en una partición que ya no existe
                 if m and guid and not os.path.exists("/dev/disk/by-partuuid/" + guid.group(1).lower()):
