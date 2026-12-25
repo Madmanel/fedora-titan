@@ -1,5 +1,6 @@
 //@ pragma Env QT_NO_XDG_DESKTOP_PORTAL=1
 import QtQuick
+import QtQuick.Effects
 import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
@@ -32,6 +33,12 @@ ShellRoot {
         if (!pam.start()) { busy = false; error = "No se pudo comprobar la contraseña" }
     }
 
+    // Mancha difusa detrás de cada grupo de textos: se leen sobre cualquier parte del fondo
+    component Mancha: RectangularShadow {
+        anchors { fill: parent; margins: -26 }
+        radius: 60; blur: 110
+        color: Theme.dark ? Qt.rgba(0, 0, 0, 0.45) : Qt.rgba(1, 1, 1, 0.58)
+    }
     component PowerButton: Rectangle {
         id: button
         property string icon
@@ -82,7 +89,9 @@ ShellRoot {
             Fondo { anchors.fill: parent; asynchronous: false; source: Theme.wallpaperUrl }
             Rectangle { anchors.fill: parent; color: Theme.dark ? "#66000000" : "#33ffffff" }
 
+            Mancha { anchors.fill: reloj; opacity: 0.7 }
             Column {
+                id: reloj
                 anchors { horizontalCenter: parent.horizontalCenter; top: parent.top; topMargin: parent.height * 0.16 }
                 spacing: 2
                 Txt { anchors.horizontalCenter: parent.horizontalCenter; text: Qt.formatTime(time.date, "HH:mm")
@@ -91,7 +100,9 @@ ShellRoot {
                       text: Qt.locale().toString(time.date, "dddd, d 'de' MMMM") }
             }
 
+            Mancha { anchors.fill: acceso }
             Column {
+                id: acceso
                 anchors { horizontalCenter: parent.horizontalCenter; top: parent.top; topMargin: parent.height * 0.50 }
                 spacing: 12
                 Rectangle {
@@ -170,12 +181,14 @@ ShellRoot {
                 }
                 Txt {
                     anchors.horizontalCenter: parent.horizontalCenter; height: 18
-                    color: root.error ? "#e5484d" : root.textColor; font.weight: Font.Normal; font.pixelSize: 14
+                    color: root.error ? (Theme.dark ? "#ff8a8e" : "#b3261e") : root.textColor; font.weight: Font.Normal; font.pixelSize: 14
                     text: root.busy ? "Comprobando…" : root.error ? root.error + (root.caps ? " · Mayúsculas activadas" : "") : root.caps ? "Mayúsculas activadas" : ""
                 }
             }
 
+            Mancha { anchors.fill: botones; anchors.margins: -6; blur: 50 }
             Row {
+                id: botones
                 anchors { right: parent.right; bottom: parent.bottom; margins: 18 }
                 spacing: 6
                 PowerButton { icon: "system-suspend-symbolic"; label: "Suspender"; onClicked: Quickshell.execDetached(["systemctl", "suspend"]) }
