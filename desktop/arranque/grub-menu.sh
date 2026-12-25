@@ -6,9 +6,7 @@ if [ -n "${grub_mkconfig_dir:-}" ] && [ "$(id -u)" = 0 ] && rm -rf /run/titan-gr
             -e "/^ *LONGNAME=.*cut -d ':' -f 2/s/\`\"\$/ | sed 's,^Windows Boot Manager\$,Windows,'\`\"/" \
             -e 's/gettext_printf "(on %s)"/gettext_printf "(%s)"/' /run/titan-grub.d/30_os-prober
     fi
-    if [ -f /run/titan-grub.d/30_uefi-firmware ]; then
-        sed -i 's/^LABEL="UEFI Firmware Settings"/LABEL="Ajustes del equipo (UEFI)"/' /run/titan-grub.d/30_uefi-firmware
-    fi
+    rm -f /run/titan-grub.d/30_uefi-firmware      # solo los sistemas: a los ajustes del equipo se entra con su tecla al encender
     grub_mkconfig_dir=/run/titan-grub.d
 fi
 
