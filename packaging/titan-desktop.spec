@@ -50,6 +50,12 @@ Requires:       dbus-tools
 # Catálogo de aplicaciones de Fedora para la Tienda
 Requires:       appstream-data
 Requires:       udisks2
+# Corrector ortográfico de Correo y ConnorAi (titan_corrector.py): castellano, catalán e inglés
+Requires:       hunspell
+Requires:       hunspell-es-ES
+Requires:       hunspell-ca
+Requires:       hunspell-en-US
+Requires:       hunspell-en-GB
 # Particiones
 Requires:       polkit
 Requires:       util-linux

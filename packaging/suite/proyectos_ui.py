@@ -157,6 +157,7 @@ class ProyectosPanel(QWidget):
             e.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Ignored)
             e.setTabChangesFocus(True)
             e.textChanged.connect(self._escrito)
+            app.poner_corrector(e)
             cv.addWidget(e, 1)
             self.textos[clave] = e
             f.setMinimumHeight(150)

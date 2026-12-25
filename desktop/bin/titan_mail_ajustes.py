@@ -9,6 +9,7 @@ from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QMessageBox,
                                QPushButton, QScrollArea, QStackedWidget, QTextEdit, QToolButton, QVBoxLayout, QWidget)
 
+import titan_corrector
 import titan_cuentas as tc
 from titan_mail_motor import CAMPOS, CARPETAS, guardar_ajustes, leer_ajustes
 
@@ -131,6 +132,7 @@ class EditarPlantilla(Formulario):
         self.nombre = self.campo("Nombre", QLineEdit(nombre, objectName="firma", maxLength=60))
         self.texto = self.campo("Texto", QTextEdit(objectName="firma", acceptRichText=False, tabChangesFocus=True))
         self.texto.setPlainText(texto)
+        titan_corrector.poner(self.texto, lambda: leer_ajustes()["general"]["corrector"])
         self.texto.setMinimumHeight(150)
         self.nombre.textChanged.connect(self.mirar)
         self.texto.textChanged.connect(self.mirar)
@@ -331,6 +333,8 @@ class Ajustes(QDialog):
         if len(self.v.cuentas) > 1:
             self.fila(t, "Escribir desde", "", lista("defecto", [("", "La primera cuenta")] + [
                 (c.correo, c.correo) for c in self.v.cuentas]))
+        self.fila(t, "Corrector ortográfico", "Subraya las faltas en castellano, catalán e inglés. Botón derecho para corregirlas",
+                  si("corrector"))
         self.fila(t, "Tiempo para deshacer un envío", "", lista("deshacer", [(0, "No esperar"), (8, "8 segundos"),
                                                                       (15, "15 segundos"), (30, "30 segundos")]))
         actual = programa_de_correo()
@@ -399,6 +403,7 @@ class Ajustes(QDialog):
             f.setPlainText(a["firmas"].get(correo, ""))
             f.setPlaceholderText("Sin firma")
             f.setFixedSize(260, 70)
+            titan_corrector.poner(f, lambda: leer_ajustes()["general"]["corrector"])
             f.textChanged.connect(lambda f=f, e=correo: self.luego("firmas", e, lambda: f.toPlainText().strip()))
             self.fila(t, "Firma", "Al final de cada mensaje", f)
         if not cuentas:
