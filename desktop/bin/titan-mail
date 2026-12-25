@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (QApplication, QSizePolicy, QButtonGroup, QComboBo
 
 from titan_mail_motor import (CARPETAS, CATEGORIAS, POR_PAGINA, TOPE_ADJUNTOS, ErrorCorreo, ErrorPermiso, cabe_etiqueta, cuentas, enviar_programados,
                               guardar_ajustes, leer_ajustes, nombre_etiqueta, programados, programar, tomar_programado)
+import titan_corrector
 from titan_common import (_colores_dialogos, estilo, init_app, instancia_unica, is_dark, seguir_modo, theme_icon,
                           vivo)
 
@@ -632,6 +633,7 @@ class Redactar(QFrame):
             Direcciones(w, self.sugerencias)
         self.texto = Texto(self)
         self.texto.setFrameShape(QFrame.NoFrame)
+        titan_corrector.poner(self.texto, lambda: v.general("corrector"))
         lay.addWidget(self.texto, 1)
         self.l_adj = QVBoxLayout()
         self.l_adj.setContentsMargins(16, 0, 16, 0)
@@ -789,6 +791,7 @@ class Redactar(QFrame):
         self.ver_copias(False)
         self.asunto.setText(asunto)
         self.texto.setCurrentCharFormat(QTextCharFormat())
+        self.texto.corrector.elegido = None     # cada mensaje, en su idioma
         if formato:
             self.texto.setHtml(re.sub(r"(?is)<img[^>]*>", "", formato))
         else:
@@ -1509,6 +1512,8 @@ QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::su
             self.vistas.clear()
             self.poner_propias()
             self.cargar(callado=self.conv is None)
+        if clave == "corrector":
+            self.panel.texto.corrector.rehighlight()
         if seccion == "cuentas" and "color" in valor:
             self.poner_cuentas()
 

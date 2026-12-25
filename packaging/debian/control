@@ -17,8 +17,9 @@ Depends: quickshell, wayfire (>= 0.10), qml6-module-qtquick-effects, qml6-module
  pkexec, util-linux, fdisk, e2fsprogs, btrfs-progs, xfsprogs, dosfstools, exfatprogs, ntfs-3g, libmpv2, sshfs,
  libfreerdp3-3 (>= 3.34), libfreerdp-client3-3 (>= 3.34), libvncclient1, openssh-client, libsecret-tools, wimtools, smartmontools,
  gnome-keyring, upower, python3-apt, apt-config-icons, apt-config-icons-large, kimageformat6-plugins,
- qt6-translations-l10n, ca-certificates, hwdata, fwupd, mokutil
+ qt6-translations-l10n, ca-certificates, hwdata, fwupd, mokutil,
+ libhunspell-1.7-0, hunspell-es, hunspell-ca, hunspell-en-us, hunspell-en-gb
 Recommends: fwupd-signed, efibootmgr, sddm, network-manager, firewalld, pipewire-pulse, wireplumber, xwayland, adb,
  mesa-va-drivers, va-driver-all, kcd, scrcpy (>= 5.2)
-Description: Escritorio Titan (Wayfire + Quickshell)
+Description: Escritorio de Oliba (Wayfire + Quickshell)
  La app Móvil necesita kcd y scrcpy, de packaging/debian/movil.
