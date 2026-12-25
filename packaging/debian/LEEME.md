@@ -14,7 +14,7 @@ Dentro de un Debian 14, con `TRABAJO` como carpeta de trabajo:
 2. `TITAN_BUILD_DIR=TRABAJO packaging/build_wayfire_plugins.sh`. Es el mismo guion que en Fedora: elige el código
    según la versión de Wayfire instalada.
 3. `desktop/src/remoto/compilar.sh TRABAJO/motores`
-4. `packaging/debian/construir_deb.sh 1.3-43+deb2 TRABAJO`
+4. `packaging/debian/construir_deb.sh 1.3-48+deb2 TRABAJO`
 5. `sudo apt install ./libwf-config1_*.deb ./libwf-utils0t64_*.deb ./wayfire_*.deb ./titan-desktop_*.deb`
 
 Todo lo demás sale de Debian 14: Quickshell 0.3.2, PySide6 6.11, FreeRDP 3.34, wlroots 0.20 y Adwaita Sans.
@@ -112,6 +112,13 @@ Comprobado con la 1.3-39, solo en máquina virtual: instalar en un disco vacío 
 Secure Boot y en BIOS. Entrada automática, idioma, teclado, usuario y discos correctos; ningún servicio con fallos.
 `tests/probar_instalador.py`, 6 de 6 en Debian. **Sin probar**: eligiendo la partición con el arranque de
 Debian, y el motor en una ISO de Fedora después de separarlo.
+
+### Arranque sin saltos
+
+El diseño está en `packaging/arranque/LEEME.md`. Lo propio de Debian: `grub-titan.cfg` pone las opciones del núcleo, quita
+«Loading Linux…», pasa a español las entradas y pone el tema con el logo, que en un sistema instalado solo se ve si hay otro
+además de este. `grub-mkconfig` no tiene opciones para eso: se le da una copia corregida de `/etc/grub.d` en
+`/run/titan-grub.d`. Los archivos de Debian no se tocan. No ejecutar dos `update-grub` a la vez: se pierde la entrada de Windows.
 
 ### Las demás aplicaciones
 
