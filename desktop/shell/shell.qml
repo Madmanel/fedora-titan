@@ -21,13 +21,24 @@ ShellRoot {
             WlrLayershell.namespace: "qt-shell-wallpaper"
             WlrLayershell.layer: WlrLayer.Background
             Fondo {
+                id: fondo
                 anchors.fill: parent
                 source: Theme.loaded ? Theme.wallpaperUrl : ""
                 onListoChanged: if (listo) root.listo = true
                 onStatusChanged: if (status === Image.Error) root.listo = true   // sin fondo, pero con escritorio
                 opacity: root.listo ? 1 : 0
-                // ya se ve del todo: el archivo avisa a titan-wayfire-session, que abre entonces las ventanas de inicio
-                onOpacityChanged: if (opacity === 1) Quickshell.execDetached(["touch", Quickshell.env("XDG_RUNTIME_DIR") + "/titan-escritorio"])
+                // Cuando ya se ha pintado del todo, el archivo avisa a titan-wayfire-session, que abre las ventanas de inicio.
+                // No basta con que acabe el fundido: con gráficos por software, el primer fotograma puede tardar mucho más
+                property int pintados: 0
+                onOpacityChanged: if (opacity === 1 && Window.window) Window.window.update()
+                Connections {
+                    target: fondo.Window.window
+                    enabled: root.listo && fondo.opacity === 1 && fondo.pintados < 2
+                    function onFrameSwapped() {
+                        if (++fondo.pintados === 2) Quickshell.execDetached(["touch", Quickshell.env("XDG_RUNTIME_DIR") + "/titan-escritorio"])
+                        else fondo.Window.window.update()
+                    }
+                }
                 Behavior on opacity { NumberAnimation { duration: 350; easing.type: Easing.OutCubic } }
             }
         }
