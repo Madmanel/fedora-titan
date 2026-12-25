@@ -44,9 +44,6 @@ echo 'livesys_session="titan"' > /etc/sysconfig/livesys
 # ---- Solo la sesión Titan
 find /usr/share/wayland-sessions /usr/share/xsessions -name '*.desktop' ! -name titan.desktop -delete 2>/dev/null || :
 
-# ---- Dos capturas de pantalla personales que se colaron en el RPM de titan-desktop
-rm -rf /usr/share/titan/backgrounds/imagenes/Capturas
-
 # ---- RAM en reposo: el resto de recortes van en titan-desktop (desde la 1.3-28)
 # Carpetas personales cifradas de systemd: Titan no las usa (4 MB). Solo en la ISO: en un Fedora
 # ya instalado alguien puede estar usándolas.
