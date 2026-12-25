@@ -14,7 +14,7 @@ Dentro de un Debian 14, con `TRABAJO` como carpeta de trabajo:
 2. `TITAN_BUILD_DIR=TRABAJO packaging/build_wayfire_plugins.sh`. Es el mismo guion que en Fedora: elige el código
    según la versión de Wayfire instalada.
 3. `desktop/src/remoto/compilar.sh TRABAJO/motores`
-4. `packaging/debian/construir_deb.sh 1.3-48+deb2 TRABAJO`
+4. `packaging/debian/construir_deb.sh 1.3-48+deb3 TRABAJO`
 5. `sudo apt install ./libwf-config1_*.deb ./libwf-utils0t64_*.deb ./wayfire_*.deb ./titan-desktop_*.deb`
 
 Todo lo demás sale de Debian 14: Quickshell 0.3.2, PySide6 6.11, FreeRDP 3.34, wlroots 0.20 y Adwaita Sans.
@@ -119,6 +119,12 @@ El diseño está en `packaging/arranque/LEEME.md`. Lo propio de Debian: `grub-ti
 «Loading Linux…», pasa a español las entradas y pone el tema con el logo, que en un sistema instalado solo se ve si hay otro
 además de este. `grub-mkconfig` no tiene opciones para eso: se le da una copia corregida de `/etc/grub.d` en
 `/run/titan-grub.d`. Los archivos de Debian no se tocan. No ejecutar dos `update-grub` a la vez: se pierde la entrada de Windows.
+
+### La pantalla de entrada
+
+SDDM va sobre Weston (`sddm-titan.conf` y `titan-entrada`), como en Fedora. Con Xorg, lo de serie en Debian, el servidor se queda
+abierto toda la sesión al entrar con contraseña: 50 MB. Weston no lee el teclado del sistema: `titan-entrada` se lo pasa.
+Con la 1.3-48+deb3, entrando con contraseña, 415 MB en reposo a 1920x1080.
 
 ### Las demás aplicaciones
 
