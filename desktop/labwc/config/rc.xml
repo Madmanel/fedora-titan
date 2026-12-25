@@ -35,6 +35,10 @@
   <snapping>
     <topMaximize>yes</topMaximize>
   </snapping>
+  <!-- Nautilus dibuja su propia barra: se le pone la del escritorio -->
+  <windowRules>
+    <windowRule identifier="org.gnome.Nautilus" serverDecoration="yes" />
+  </windowRules>
   <keyboard>
     <repeatRate>30</repeatRate>
     <repeatDelay>400</repeatDelay>

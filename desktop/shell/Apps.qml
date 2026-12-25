@@ -82,7 +82,8 @@ Singleton {
         return i < 0
     }
     // Dependen de lxqt-session o de X11; aquí los sustituyen los ajustes rápidos y rc.xml
-    readonly property var hidden: ["lxqt-logout", "lxqt-leave", "lxqt-lockscreen", "lxqt-config-globalkeyshortcuts", "lxqt-config-session", "lxqt-panel", "qt-shell-test", "lxqt-config-appearance", "firewall-config", "nm-connection-editor", "org.mageia.dnfdragora", "org.mageia.dnfdragora-localinstall", "org.mageia.dnfdragora-updater", "xfce4-mail-reader"]
+    readonly property var hidden: ["lxqt-logout", "lxqt-leave", "lxqt-lockscreen", "lxqt-config-globalkeyshortcuts", "lxqt-config-session", "lxqt-panel", "qt-shell-test", "lxqt-config-appearance", "firewall-config", "nm-connection-editor", "org.mageia.dnfdragora", "org.mageia.dnfdragora-localinstall", "org.mageia.dnfdragora-updater", "xfce4-mail-reader",
+        "org.gnome.Nautilus"]   // sale como titan-files, que es quien lo abre
     readonly property var groups: [
         ["Internet", ["Network"]], ["Oficina", ["Office"]], ["Gráficos", ["Graphics"]],  // traducir al mostrar
         ["Sonido y vídeo", ["AudioVideo", "Audio", "Video"]], ["Juegos", ["Game"]],  // traducir al mostrar
@@ -167,6 +168,7 @@ Singleton {
     function windowOf(appId) {
         if (!appId) return null
         var id = String(appId).toLowerCase().replace(/\.desktop$/, "")
+        if (id === "titan-files") id = "org.gnome.nautilus"
         var tops = root.windows
         for (var i = 0; i < tops.length; i++) {
             var t = tops[i]
