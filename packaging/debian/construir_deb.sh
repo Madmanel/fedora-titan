@@ -14,7 +14,7 @@ repo=$(cd "$aqui/../.." && pwd)
 gen="$repo/packaging/.build_payload_debian.py"
 trap 'rm -f "$gen"' EXIT
 sed -e 's#^PY_SITE = .*#PY_SITE = "/usr/lib/python3/dist-packages"#' \
-    -e 's#usr/lib64/firefox/browser#usr/lib/firefox-esr/browser#' \
+    -e 's#usr/lib64/firefox/browser/defaults/preferences/#etc/firefox-esr/#' \
     "$repo/packaging/build_payload.py" >"$gen"
 TITAN_BUILD_DIR="$B" TITAN_WAYFIRE_LIBS="$B/wayfire" TITAN_MOTORES_HECHOS="$B/motores" python3 "$gen"
 
@@ -54,5 +54,6 @@ sed -e "s/@VERSION@/$version/" -e "s/@KIB@/$kib/" "$aqui/control" >"$arbol/DEBIA
 install -m755 "$aqui/postinst" "$arbol/DEBIAN/postinst"
 install -m755 "$aqui/postrm" "$arbol/DEBIAN/postrm"
 printf '%s\n' /etc/sddm.conf.d/titan.conf /etc/default/grub.d/titan.cfg /etc/grub.d/06_titan \
+    /etc/firefox-esr/titan-desktop.js \
     /etc/dbus-1/system.d/titan-idioma.conf >"$arbol/DEBIAN/conffiles"
 dpkg-deb --root-owner-group -Zxz -z1 --build "$arbol" "$B/titan-desktop_${version}_amd64.deb"
