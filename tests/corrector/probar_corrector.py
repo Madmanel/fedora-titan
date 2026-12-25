@@ -1,6 +1,6 @@
 """Corrector común: idiomas, subrayado mientras se escribe, menú, palabras añadidas y memoria."""
 import os, sys, tempfile
-os.environ["XDG_DATA_HOME"] = tempfile.mkdtemp(); os.environ["LANG"] = "es_ES.UTF-8"; os.environ.pop("LC_ALL", None)
+os.environ["XDG_DATA_HOME"] = tempfile.mkdtemp(); os.environ["XDG_CONFIG_HOME"] = os.environ["XDG_DATA_HOME"]; os.environ["LANG"] = "es_ES.UTF-8"; os.environ.pop("LC_ALL", None)
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../desktop/bin"))
 from PySide6.QtCore import QEvent, Qt
 from PySide6.QtGui import QColor, QKeyEvent, QPalette, QTextCharFormat
@@ -128,9 +128,55 @@ for K in (QTextEdit, QPlainTextEdit):
     e.setPlainText("Hola, Lucía:\n\nTe mando lo que me has pedido.\n\nEns veiem demà a la tarda amb tots, si us plau.\n\nThanks for all your help.")
     QTest.qWait(900)
     igual("el saludo, en el idioma de lo que sigue", marcadas(e), [])
+    # --- autocorrección ---
+    def escrito(t, final):
+        e.clear()
+        r._parado()
+        for c in t:
+            if c == "\n":
+                QTest.keyClick(e, Qt.Key_Return)
+            else:
+                escribe(e, c)
+            app.processEvents()
+        igual("al escribir " + t, e.toPlainText(), final)
+    escrito("mi cancion ", "mi cancion ")       # de serie, apagada
+    C.autocorregir(True)
+    escrito("Aora te mando la cancion, y mañana hayer. ", "Ahora te mando la canción, y mañana ayer. ")
+    escrito("la reunion de aqeul dia\ny la version nueva ", "la reunión de aquel día\ny la versión nueva ")
+    escrito("Bon dia, aixo es per dema a la tarda, perque avui no puc ", "Bon dia, això es per demà a la tarda, perquè avui no puc ")
+    escrito("I dont recieve the files, teh link is broken ", "I don't receive the files, the link is broken ")
+    # lo que no se toca: nombres, direcciones, archivos, código, siglas, otros idiomas y lo dudoso
+    for t in ("ceno con Garcia y maria en casa de Rosello ", "mira exelente.com y foto-cancion.png, o cancion@casa.es ",
+              "usa `cancion ` en ~/cancion y /home/cancion ", "el service del meeting, un commit y el album ", "dice que aber si es posible ",
+              "la oliba de ConnorAi ", "> la cancion ", "esta publico el practico libro de mi mama ", "el SEÑOR DE LA CANCION "):
+        escrito(t, t)
+    escrito("te mando la cancion ", "te mando la canción ")
+    QTest.keyClick(e, Qt.Key_Z, Qt.ControlModifier)
+    igual("Ctrl+Z", e.toPlainText(), "te mando la cancion ")
+    escribe(e, "otra cancion ")
+    app.processEvents()
+    igual("lo deshecho no se vuelve a tocar", e.toPlainText(), "te mando la cancion otra cancion ")
+    escrito("un camion ", "un camión ")
+    QTest.keyClick(e, Qt.Key_Backspace)
+    igual("la tecla de borrar deshace", e.toPlainText(), "un camion ")
+    QTest.keyClick(e, Qt.Key_Backspace)
+    igual("y luego borra", e.toPlainText(), "un camion")
+    escrito("un balcon ", "un balcón ")
+    escribe(e, "g")
+    QTest.keyClick(e, Qt.Key_Backspace)
+    igual("si se sigue escribiendo, solo borra", e.toPlainText(), "un balcón ")
+    e.clear()
+    e.insertPlainText("una habitacion ")
+    app.processEvents()
+    igual("lo pegado no se cambia", e.toPlainText(), "una habitacion ")
+    a = [x for x in r.menu.crear(en(e, 1)).actions() if x.text() == "Autocorregir al escribir"][0]
+    igual("encendida en el menú", a.isChecked(), True)
+    a.trigger()
+    igual("apagada desde el menú", C.autocorrige(), False)
+    C._no_tocar.clear()
     e.deleteLater()
     del r
     QTest.qWait(50)
-    C.anadir("oliba")       # con un editor ya cerrado
+    C.anadir("omplert")       # con un editor ya cerrado
     C.soltar()
 print("TODO BIEN")
