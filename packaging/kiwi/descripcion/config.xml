@@ -14,9 +14,10 @@
 		<timezone>Europe/Madrid</timezone>
 		<release-version>45</release-version>
 		<rpm-excludedocs>true</rpm-excludedocs>
+		<bootloader-theme>linux-titan</bootloader-theme>
 		<type image="iso" publisher="Oliba" volid="Oliba-45" application_id="Oliba"
 			primary="true" flags="dmsquash" filesystem="erofs" erofscompression="zstd,level=12" mediacheck="true"
-			firmware="uefi" efiparttable="gpt" efifatimagesize="30" kernelcmdline="rhgb quiet"
+			firmware="uefi" efiparttable="gpt" efifatimagesize="30" kernelcmdline="rhgb quiet loglevel=3 vt.global_cursor_default=0 vt.default_red=15 vt.default_grn=15 vt.default_blu=19"
 			fscreateoptions="-Efragments -C 1048576">
 			<bootloader name="grub2" grub_template="grub-x86.cfg.iso-template" console="console" timeout="5"/>
 		</type>

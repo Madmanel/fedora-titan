@@ -88,6 +88,8 @@ EOF
 
 # ---- Animación de arranque (kiwi genera el initramfs después de este guion)
 plymouth-set-default-theme linux-titan
+# El menú de la ISO necesita un tipo de letra, y kiwi copia la carpeta del tema entera
+cp /usr/share/grub/unicode.pf2 /usr/share/grub/themes/linux-titan/
 
 passwd -d root
 passwd -l root

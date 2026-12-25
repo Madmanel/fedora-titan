@@ -27,13 +27,13 @@ Xorg, que pide cambiar a otra, se quedaba esperando para siempre. Las ventanas q
 
 ## ISO de Fedora (receta de kiwi)
 
-1. `grub-x86.cfg.iso-template`, de esta carpeta, en lugar de la que hay en `kiwi/`. La anterior definía una función dentro
-   de un `if`, que GRUB no admite: en BIOS salían unas veinte líneas de error antes del menú.
-2. En `config.xml`: `<bootloader-theme>linux-titan</bootloader-theme>` dentro de `<preferences>`, y en `<type>`
-   `kernelcmdline="rhgb quiet loglevel=3 vt.global_cursor_default=0 vt.default_red=15 vt.default_grn=15 vt.default_blu=19"`.
-3. En `config.sh`, porque el menú necesita un tipo de letra y kiwi copia la carpeta del tema entera:
-   `cp /usr/share/grub/unicode.pf2 /usr/share/grub/themes/linux-titan/`
-4. El tema va en `plymouth-theme-linux-titan` 46.1.0-3.
+Ya está en `packaging/kiwi/descripcion`:
+
+- `grub-x86.cfg.iso-template`: el menú. No se pueden definir funciones dentro de un `if`: GRUB no lo admite y en BIOS
+  salían unas veinte líneas de error.
+- `config.xml`: `bootloader-theme` y las opciones del núcleo (`kernelcmdline`).
+- `config.sh`: copia `unicode.pf2` a la carpeta del tema, porque el menú necesita un tipo de letra.
+- El tema va en `plymouth-theme-linux-titan`, desde la 46.1.0-3.
 
 El Instalador pone esas opciones del núcleo en el sistema instalado (`OPCIONES_ARRANQUE`). En un equipo ya instalado
 se añaden con `sudo grubby --update-kernel=ALL --args="…"`.
