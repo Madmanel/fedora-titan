@@ -1,0 +1,13 @@
+shader cielo(color cenit = 0, color medio = 0, color horiz = 0, color halo = 0, vector sol = vector(0,1,0), float foco = 40, float estrellas = 0, float disco = 0, float fuerza = 1, output color C = 0)
+{
+  vector D = normalize(P); float e = max(D[2],0.);
+  color c = mix(medio, horiz, exp(-e*11)); c = mix(cenit, c, exp(-e*e*9));
+  float d = max(0.,dot(D,normalize(sol)));
+  c += halo*(.55*pow(d,foco) + .30*pow(d,foco*.18));
+  if (raytype("camera") || raytype("glossy")) {
+    c += disco*halo*smoothstep(.99988,.99992,d);
+    if (estrellas > 0) { for (int i = 0; i < 2; i++) { float n = 90+110*i; point g = floor(D*n); float h = cellnoise(g+7.7);
+      if (h > .955) { vector o = cellnoise(g+1.1); vector E = normalize(vector(g)+vector(.2)+o*.6); float r = length(D-E)*n; float m = cellnoise(g+3.3); float R = (.05+.07*m*m)*(1+i*.6);
+        c += estrellas*color(1,.96,.9)*(.15+1.6*m*m*m)*(1-smoothstep(0,R,r))*smoothstep(.02,.3,e); } } } }
+  C = c*fuerza;
+}

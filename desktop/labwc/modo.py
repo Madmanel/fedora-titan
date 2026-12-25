@@ -55,7 +55,7 @@ def mix(a, b, t=0.5):
 def pareja_fondo(ruta):
     """Los fondos de serie van por parejas, uno de día y otro de noche: se elija el que se elija,
     cada modo usa el suyo. Devuelve (día, noche), o (ruta, None) si la imagen no tiene pareja."""
-    for dia, noche in (("-claro.png", "-oscuro.png"), ("Cupertino-Light.png", "Cupertino-Dark.png")):
+    for dia, noche in (("-claro.jpg", "-oscuro.jpg"), ("-claro.png", "-oscuro.png"), ("Cupertino-Light.png", "Cupertino-Dark.png")):
         for fin in (dia, noche):
             if ruta.endswith(fin):
                 base = ruta[:-len(fin)]

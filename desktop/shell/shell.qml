@@ -1,6 +1,7 @@
 //@ pragma Env QT_NO_XDG_DESKTOP_PORTAL=1
 //@ pragma UseQApplication
 import QtQuick
+import QtQuick.Effects
 import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
@@ -53,6 +54,13 @@ ShellRoot {
                     }
                 }
                 Behavior on opacity { NumberAnimation { duration: 350; easing.type: Easing.OutCubic } }
+            }
+            RectangularShadow {   // mancha difusa bajo el widget, solo si el fondo tiene ahí mucho contraste
+                visible: opacity > 0 && titanConky.visible && !titanConky.hasBg && claridad.laDelWidget
+                x: claridad.zona.x - 20; y: claridad.zona.y - 20; width: claridad.zona.width + 40; height: claridad.zona.height + 40
+                radius: 40; blur: 70
+                color: claridad.clara ? "white" : "black"
+                opacity: fondo.opacity * claridad.velo
             }
         }
     }

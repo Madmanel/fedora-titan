@@ -16,7 +16,7 @@ except Exception: t = {}
 a = str(t.get("accent", ""))
 if not re.fullmatch(r"#[0-9a-fA-F]{6}", a): a = "#007aff"
 modo = "oscuro" if t.get("mode") == "dark" else "claro"
-claro = t.get("wallpaper") or os.path.expanduser("~/.local/share/backgrounds/oliba-bosque-claro.png")
+claro = t.get("wallpaper") or os.path.expanduser("~/.local/share/backgrounds/oliba-valle-claro.jpg")
 oscuro = t.get("wallpaper_dark") or claro
 print("\t".join((modo, a, claro, oscuro)))
 PY

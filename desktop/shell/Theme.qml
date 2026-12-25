@@ -15,7 +15,7 @@ Singleton {
     readonly property color card: dark ? "#26262a" : pick("window_bg", "#ffffff")
     readonly property color panel: dark ? "#f01c1c1f" : pick("panel_color", "#e6fafafc")
     readonly property color text: dark ? "#f5f5f7" : pick("panel_text", "#1d1d1f")
-    readonly property string wallpaper: pick("wallpaper", Quickshell.env("HOME") + "/.local/share/backgrounds/oliba-bosque-claro.png")
+    readonly property string wallpaper: pick("wallpaper", Quickshell.env("HOME") + "/.local/share/backgrounds/oliba-valle-claro.jpg")
     // "mode": lo cambia «qt-shell-labwc modo»
     readonly property bool dark: data.mode === "dark"
     readonly property string wallpaperPath: dark ? pick("wallpaper_dark", wallpaper) : wallpaper
