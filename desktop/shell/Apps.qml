@@ -162,6 +162,24 @@ Singleton {
         f.forEach(t => { if (t.minimized) t.minimized = false })
         f[f.length - 1].activate()
     }
+    // Identifica a la aplicación de una ventana, para agrupar las que son de la misma
+    function appKey(win) {
+        var e = DesktopEntries.heuristicLookup(win.appId)
+        return e ? e.id : String(win.appId || "")
+    }
+    function iconOf(win) {
+        var e = DesktopEntries.heuristicLookup(win.appId)
+        return Quickshell.iconPath(e ? e.icon : win.appId, "application-x-executable")
+    }
+    function nameOf(win) {
+        var e = DesktopEntries.heuristicLookup(win.appId)
+        return e ? e.name : win.appId
+    }
+    function titleOf(win) { return win.title || nameOf(win) }
+    function isActive(win) { return family(win).some(t => t.activated) }
+    // Clic en una ventana de la lista: la muestra o, si ya es la activa, la minimiza
+    function toggle(win) { if (isActive(win)) minimize(win); else show(win) }
+    function closeWindow(win) { var f = family(win); f[f.length - 1].close() }
     function minimize(win) { family(win).reverse().forEach(t => t.minimized = true) }
 
     // En Titan cada aplicación se abre una sola vez: si ya tiene ventana, se activa esa.
