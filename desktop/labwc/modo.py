@@ -52,6 +52,18 @@ def mix(a, b, t=0.5):
     return "#" + "".join(f"{round(p + (q - p) * t):02x}" for p, q in zip(x, y))
 
 
+def pareja_fondo(ruta):
+    """Los fondos de serie van por parejas, uno de día y otro de noche: se elija el que se elija,
+    cada modo usa el suyo. Devuelve (día, noche), o (ruta, None) si la imagen no tiene pareja."""
+    for dia, noche in (("-claro.png", "-oscuro.png"), ("Cupertino-Light.png", "Cupertino-Dark.png")):
+        for fin in (dia, noche):
+            if ruta.endswith(fin):
+                base = ruta[:-len(fin)]
+                if os.path.exists(base + dia) and os.path.exists(base + noche):
+                    return base + dia, base + noche
+    return ruta, None
+
+
 def light_windows(theme):
     """Barras de título con los colores elegidos en «Apariencia»."""
     def get(key, default):
@@ -193,9 +205,9 @@ def main():
 
     theme = load(THEME)
     theme["mode"] = "dark" if dark else "light"
-    night = os.path.join(HOME, ".local/share/backgrounds/Cupertino-Dark.png")
-    if theme.get("wallpaper", "").endswith("Cupertino-Light.png") and os.path.exists(night):
-        theme["wallpaper_dark"] = night
+    dia, noche = pareja_fondo(theme.get("wallpaper") or "")
+    if noche:
+        theme["wallpaper"], theme["wallpaper_dark"] = dia, noche
     else:
         theme.pop("wallpaper_dark", None)
     write(THEME, json.dumps(theme, indent=2, ensure_ascii=False))

@@ -2,7 +2,7 @@
 
 Name:           titan-logos
 Version:        46.1.0
-Release:        3%{?dist}
+Release:        4%{?dist}
 Summary:        Logos e imágenes de Oliba
 License:        MIT
 URL:            https://github.com/Madmanel/fedora-titan
@@ -27,7 +27,7 @@ Requires:       plymouth-plugin-label
 Requires:       plymouth-scripts
 
 %description -n plymouth-theme-linux-titan
-Titan gira alrededor de Saturno mientras carga el sistema. Para activarla:
+Una lechuza abre los ojos mientras carga el sistema. Para activarla:
 plymouth-set-default-theme linux-titan -R
 
 %install
@@ -51,6 +51,9 @@ plymouth-set-default-theme linux-titan -R
 %{_datadir}/grub/themes/linux-titan/
 
 %changelog
+* Fri Dec 25 2026 Oliba <titan@localhost> - 46.1.0-4
+- Logo nuevo, la lechuza con la luna, y animación de arranque en la que abre los ojos.
+
 * Fri Dec 25 2026 Linux Titan <titan@localhost> - 46.1.0-3
 - Menú de arranque con el logo y el mismo fondo que la animación.
 

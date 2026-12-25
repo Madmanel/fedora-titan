@@ -19,7 +19,7 @@ terminal-height: "100%"
     width = 480
     height = 130
     item_color = "#8c8a86"
-    selected_item_color = "#feecc4"
+    selected_item_color = "#fbeedb"
     item_height = 28
     item_padding = 4
     item_spacing = 6
