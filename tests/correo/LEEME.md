@@ -12,7 +12,7 @@ gnome-online-accounts, y ejecutarlo como root en un contenedor: `montar.sh` arra
     ./sesion.sh python3 probar_google.py         # permiso OAuth2, como el de Google
     ./sesion.sh python3 probar_lectura.py       # correos con diseño, imágenes, citas, deshacer y rapidez
     ./sesion.sh python3 probar_panel.py         # panel de lectura a la derecha o abajo
-    ./sesion.sh python3 probar_corrector.py /tmp # corrector ortográfico, con capturas (necesita hunspell y sus diccionarios)
+    ./sesion.sh python3 probar_corrector.py /tmp # corrector ortográfico, con capturas (necesita hunspell y sus diccionarios; servidor recién montado)
     ./sesion.sh python3 probar_llavero.py       # cerrar sesión y volver: el servicio de cuentas se recupera solo
     ./sesion.sh python3 capturas.py light /tmp   # capturas (light o dark)
 
