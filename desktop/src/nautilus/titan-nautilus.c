@@ -103,7 +103,9 @@ static gboolean aspecto(gpointer datos)
     g_autoptr(GFile) archivo = g_file_new_for_path(ruta);
     (void) datos;
     if (!pantalla) return G_SOURCE_REMOVE;
-    g_object_set(gtk_settings_get_for_display(pantalla), "gtk-decoration-layout", ":", NULL);
+    /* Sin cabecera de GTK, los diálogos (la contraseña de una carpeta de red) llevan sus botones abajo */
+    g_object_set(gtk_settings_get_for_display(pantalla), "gtk-decoration-layout", ":",
+                 "gtk-dialogs-use-header", FALSE, NULL);
     g_signal_connect(gtk_window_get_toplevels(), "items-changed", G_CALLBACK(ventanas), NULL);
     ventanas(gtk_window_get_toplevels(), 0, 0, g_list_model_get_n_items(gtk_window_get_toplevels()), NULL);
     /* Por encima del gtk.css que GTK lee una sola vez, al abrir */
