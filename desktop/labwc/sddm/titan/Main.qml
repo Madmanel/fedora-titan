@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Effects
 
 // Pantalla de inicio de Titan (SDDM). Mismo diseño que la pantalla de bloqueo.
 // SDDM aporta: sddm, userModel, sessionModel, keyboard, config
@@ -58,6 +59,12 @@ Item {
         width: 20; height: 20; sourceSize: Qt.size(40, 40)
         source: "iconos/" + name + "-" + root.mode + ".svg"
     }
+    // Mancha difusa detrás de cada grupo de textos: se leen sobre cualquier parte del fondo
+    component Mancha: RectangularShadow {
+        anchors { fill: parent; margins: -26 }
+        radius: 60; blur: 110
+        color: root.dark ? Qt.rgba(0, 0, 0, 0.45) : Qt.rgba(1, 1, 1, 0.58)
+    }
     component PowerButton: Rectangle {
         id: button
         property string icon
@@ -82,7 +89,9 @@ Item {
         anchors.fill: parent
         NumberAnimation { id: fade; target: content; property: "opacity"; to: 0; duration: 180 }
 
+        Mancha { anchors.fill: reloj; opacity: 0.7 }
         Column {
+            id: reloj
             anchors { horizontalCenter: parent.horizontalCenter; top: parent.top; topMargin: parent.height * 0.16 }
             spacing: 2
             Label { anchors.horizontalCenter: parent.horizontalCenter; text: Qt.formatTime(root.now, "HH:mm")
@@ -91,7 +100,9 @@ Item {
                     font.pixelSize: 19; font.weight: Font.Normal; color: root.textColor }
         }
 
+        Mancha { anchors.fill: acceso }
         Column {
+            id: acceso
             anchors { horizontalCenter: parent.horizontalCenter; top: parent.top; topMargin: parent.height * 0.50 }
             spacing: 12
             Rectangle {
@@ -167,7 +178,7 @@ Item {
             }
             Label {
                 anchors.horizontalCenter: parent.horizontalCenter; height: 18; font.pixelSize: 14; font.weight: Font.Normal
-                color: root.error ? "#e5484d" : root.textColor
+                color: root.error ? (root.dark ? "#ff8a8e" : "#b3261e") : root.textColor
                 text: root.busy ? "Comprobando…" : root.error ? root.error + (root.caps ? " · Mayúsculas activadas" : "") : root.caps ? "Mayúsculas activadas" : ""
             }
         }
@@ -177,12 +188,15 @@ Item {
             width: sessionLabel.implicitWidth + 28; height: 36; radius: 18
             visible: sessions.count > 1
             color: sessionArea.containsMouse ? root.hover : "transparent"
+            Mancha { anchors.margins: -6; blur: 50 }
             Label { id: sessionLabel; anchors.centerIn: parent; font.pixelSize: 13; font.weight: Font.Normal
                     text: sessions.count > root.session ? "Sesión: " + sessions.itemAt(root.session).shown : "" }
             MouseArea { id: sessionArea; anchors.fill: parent; hoverEnabled: true
                         onClicked: { root.session = (root.session + 1) % sessions.count; input.forceActiveFocus() } }
         }
+        Mancha { anchors.fill: botones; anchors.margins: -6; blur: 50 }
         Row {
+            id: botones
             anchors { right: parent.right; bottom: parent.bottom; margins: 18 }
             spacing: 6
             PowerButton { icon: "suspender"; label: "Suspender"; visible: sddm.canSuspend; onClicked: sddm.suspend() }
