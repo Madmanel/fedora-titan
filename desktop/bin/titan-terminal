@@ -1419,7 +1419,7 @@ class TabBar(BarraPestanas):
 
 
 class TerminalWindow(QMainWindow):
-    def __init__(self, command=None):
+    def __init__(self, command=None, cwd=None):
         super().__init__()
         self.settings = QSettings("Titan", "Terminal")
         self.setWindowTitle("Terminal")
@@ -1541,7 +1541,7 @@ class TerminalWindow(QMainWindow):
                 self.restoreGeometry(geo)
             except Exception:
                 pass
-        self.add_tab(command=command)
+        self.add_tab(cwd=cwd, command=command)
 
     # ------------------------------------------------------------ configuración
     def _load_cfg(self):
@@ -1997,7 +1997,17 @@ class TerminalWindow(QMainWindow):
         event.accept()
 
 
+def carpeta_pedida(args):
+    """La primera carpeta (ruta o file://) de los argumentos, o None si no hay ninguna."""
+    for a in args:
+        ruta = QUrl(a).toLocalFile() if a.startswith("file://") else a
+        if os.path.isdir(ruta):
+            return os.path.abspath(ruta)
+    return None
+
+
 def main():
+    # titan-terminal [CARPETA] [-e ORDEN…]: Archivos pasa aquí la carpeta en la que está
     # titan-terminal -e ORDEN [ARGUMENTOS…]: ejecuta la orden en vez de la shell
     command = None
     if "-e" in sys.argv[1:]:
@@ -2007,6 +2017,12 @@ def main():
         if command and not shutil.which(command[0]):
             print(f"titan-terminal: no se encuentra la orden: {command[0]}", file=sys.stderr)
             return 127
+    carpeta = carpeta_pedida(sys.argv[1:])
+    if carpeta:
+        try:
+            os.chdir(carpeta)       # si ya hay una copia abierta, instancia_unica le envía esta carpeta
+        except OSError:
+            carpeta = None
     app = QApplication(sys.argv)
     init_app(app, "titan-terminal", "titan-terminal")
     ventana = []
@@ -2016,7 +2032,11 @@ def main():
 
     if not instancia_unica("titan-terminal", command or [], recibir):
         return 0
-    w = TerminalWindow(command=command)
+    try:
+        os.chdir(HOME)              # la app no se queda en la carpeta: impediría expulsar un USB
+    except OSError:
+        pass
+    w = TerminalWindow(command=command, cwd=carpeta)
     ventana.append(w)
     w.show()
     w.current_view().setFocus()
