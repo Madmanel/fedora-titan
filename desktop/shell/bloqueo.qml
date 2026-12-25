@@ -179,8 +179,8 @@ ShellRoot {
                 anchors { right: parent.right; bottom: parent.bottom; margins: 18 }
                 spacing: 6
                 PowerButton { icon: "system-suspend-symbolic"; label: "Suspender"; onClicked: Quickshell.execDetached(["systemctl", "suspend"]) }
-                PowerButton { icon: "system-reboot-symbolic"; label: "Reiniciar"; onClicked: Quickshell.execDetached(["systemctl", "reboot", "--no-wall"]) }
-                PowerButton { icon: "system-shutdown-symbolic"; label: "Apagar"; onClicked: Quickshell.execDetached(["systemctl", "poweroff", "--no-wall"]) }
+                PowerButton { icon: "system-reboot-symbolic"; label: "Reiniciar"; onClicked: Quickshell.execDetached(["systemctl", "reboot"]) }
+                PowerButton { icon: "system-shutdown-symbolic"; label: "Apagar"; onClicked: Quickshell.execDetached(["systemctl", "poweroff"]) }
             }
         }
     }
