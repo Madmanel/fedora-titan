@@ -23,6 +23,15 @@ if [ -f /etc/locale.gen ]; then
     done
     [ -z "$faltan" ] || locale-gen >/dev/null || :
 fi
+# Equipos y carpetas de red en Archivos: las respuestas llegan por mDNS. Fedora lo trae abierto; Debian, cerrado
+if dpkg --compare-versions "$2" lt 1.3-52+deb1; then
+    if firewall-cmd --state >/dev/null 2>&1; then
+        firewall-cmd -q --permanent --zone=public --add-service=mdns || :
+        firewall-cmd -q --zone=public --add-service=mdns || :
+    elif command -v firewall-offline-cmd >/dev/null; then
+        firewall-offline-cmd -q --zone=public --add-service=mdns || :
+    fi
+fi
 # En la pantalla de entrada solo sale nuestro escritorio: Wayfire y Weston traen el suyo, sin nada dentro
 for s in wayfire weston; do
     dpkg-divert --quiet --package titan-desktop --add --rename \

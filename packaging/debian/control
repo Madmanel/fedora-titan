@@ -18,6 +18,7 @@ Depends: quickshell, locales, wayfire (>= 0.10), qml6-module-qtquick-effects, qm
  libfreerdp3-3 (>= 3.34), libfreerdp-client3-3 (>= 3.34), libvncclient1, openssh-client, libsecret-tools, wimtools, smartmontools,
  gnome-keyring, upower, python3-apt, apt-config-icons, apt-config-icons-large, kimageformat6-plugins,
  qt6-translations-l10n, ca-certificates, hwdata, fwupd, mokutil,
+ nautilus, gvfs-backends, gvfs-fuse, libmtp-runtime, librsvg2-common, avahi-daemon, libnss-mdns,
  libhunspell-1.7-0, hunspell-es, hunspell-ca, hunspell-en-us, hunspell-en-gb
 Recommends: fwupd-signed, efibootmgr, sddm, network-manager, firewalld, pipewire-pulse, wireplumber, xwayland, adb,
  mesa-va-drivers, va-driver-all, kcd, scrcpy (>= 5.2)

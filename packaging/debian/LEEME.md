@@ -14,7 +14,8 @@ Dentro de un Debian 14, con `TRABAJO` como carpeta de trabajo:
 2. `TITAN_BUILD_DIR=TRABAJO packaging/build_wayfire_plugins.sh`. Es el mismo guion que en Fedora: elige el código
    según la versión de Wayfire instalada.
 3. `desktop/src/remoto/compilar.sh TRABAJO/motores`
-4. `packaging/debian/construir_deb.sh 1.3-51+deb1 TRABAJO`
+4. `packaging/debian/construir_deb.sh 1.3-52+deb1 TRABAJO`. Compila la extensión de Nautilus: `apt install gcc pkg-config
+   libnautilus-extension-dev libgtk-4-dev`
 5. `sudo apt install ./libwf-config1_*.deb ./libwf-utils0t64_*.deb ./wayfire_*.deb ./titan-desktop_*.deb`
 
 Todo lo demás sale de Debian 14: Quickshell 0.3.2, PySide6 6.11, FreeRDP 3.34, wlroots 0.20 y Adwaita Sans.
@@ -42,6 +43,16 @@ La 0.11 usa coordenadas con decimales y otra API, y no compila el código de la 
 - Abren las 20 apps. Van el menú, maximizar, mover, estirar por la esquina, las flechas de los bordes (también al
   volver desde la app), el modo oscuro con la app abierta, el bloqueo a los 10 minutos y el desbloqueo.
 - Sin probar: equipo real, Wi-Fi, Bluetooth, sonido, impresión, suspensión, Captura, táctil.
+
+### Archivos (Nautilus)
+
+Es el Nautilus de Debian, sin modificar; el aspecto y «Abrir en el terminal» son los mismos que en Fedora. Suma unos
+92 MB en disco. Aquí hay que pedir aparte lo que Debian da como «recomendado» o no trae:
+
+- `gvfs-fuse`: sin él, nuestras apps no pueden abrir un archivo de una carpeta de red (se abría con LibreOffice).
+- `libmtp-runtime`, con el que udev reconoce los móviles por cable.
+- `avahi-daemon` y `libnss-mdns`, para ver los equipos de la red y abrir direcciones `.local`. El cortafuegos de Debian
+  no deja pasar mDNS y el de Fedora sí: lo permiten `postinst` y `construir_iso.sh`.
 
 ### Tienda, desinstalar y Primeros pasos
 

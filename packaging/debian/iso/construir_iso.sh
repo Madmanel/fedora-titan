@@ -81,6 +81,7 @@ printf 'oliba\n' >"$R/etc/hostname"
 printf '127.0.0.1 localhost\n::1 localhost ip6-localhost ip6-loopback\n' >"$R/etc/hosts"
 install -Dm755 "$aqui/titan-vivo" "$R/usr/libexec/titan-vivo"
 install -Dm644 "$aqui/titan-vivo.service" "$R/etc/systemd/system/titan-vivo.service"
+chroot "$R" firewall-offline-cmd -q --zone=public --add-service=mdns    # firewalld se instala después de titan-desktop
 chroot "$R" systemctl enable -q titan-vivo.service sddm.service NetworkManager.service firewalld.service
 chroot "$R" systemctl set-default -q graphical.target
 chroot "$R" passwd -l root >/dev/null
