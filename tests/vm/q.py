@@ -19,7 +19,7 @@ for a in sys.argv[1:]:
     elif k=="espera": time.sleep(float(v))
     elif k=="tecla": tecla(*v.split("+"))
     elif k=="texto":
-        for ch in v: tecla(ch); time.sleep(.06)
+        for ch in v: tecla({"ñ":"semicolon"," ":"spc"}.get(ch,ch)); time.sleep(.06)
     elif k=="pulsa": pulsa(*map(float,v.split(",")))
     elif k=="ve":        # mover poco a poco, en píxeles de 1280x800
         x,y=map(float,v.split(","))
