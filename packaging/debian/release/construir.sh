@@ -20,7 +20,7 @@ Maintainer: Titan <titan@localhost>
 Section: misc
 Priority: optional
 Pre-Depends: base-files
-Description: Nombre de la distribución ComiOS
+Description: Nombre de la distribución Oliba
 C
 cat >"$T/DEBIAN/preinst" <<'C'
 #!/bin/sh

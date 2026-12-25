@@ -1,7 +1,7 @@
 #!/bin/sh
 # Sesión en vivo de la ISO: crea el usuario «liveuser», sin contraseña, y entra solo. El instalador quita este archivo.
 set -e
-id liveuser >/dev/null 2>&1 || useradd -m -s /bin/bash -c "ComiOS" -G sudo liveuser
+id liveuser >/dev/null 2>&1 || useradd -m -s /bin/bash -c "Oliba" -G sudo liveuser
 passwd -d liveuser >/dev/null
 echo 'liveuser ALL=(ALL) NOPASSWD: ALL' >/etc/sudoers.d/liveuser
 chmod 440 /etc/sudoers.d/liveuser

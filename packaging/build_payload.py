@@ -372,8 +372,8 @@ print("skel y wayfire.ini copiados")
 
 # 10. Sesión de escritorio
 write("usr/share/wayland-sessions/titan.desktop", """[Desktop Entry]
-Name=ComiOS
-Comment=Escritorio de ComiOS (Wayfire + Quickshell)
+Name=Oliba
+Comment=Escritorio de Oliba (Wayfire + Quickshell)
 Exec=/usr/bin/titan-session
 Type=Application
 DesktopNames=Titan;
@@ -576,7 +576,7 @@ org.freedesktop.impl.portal.Wallpaper=none
 """)
 
 write("usr/lib/systemd/user/titan-session.target", """[Unit]
-Description=Sesión gráfica de ComiOS (Wayfire)
+Description=Sesión gráfica de Oliba (Wayfire)
 Documentation=man:systemd.special(7)
 BindsTo=graphical-session.target
 Wants=graphical-session-pre.target
@@ -585,7 +585,7 @@ After=graphical-session-pre.target
 
 # Google Drive (Centro de control → Cuentas): una instancia por correo, montada con rclone
 write("usr/lib/systemd/user/titan-drive@.service", """[Unit]
-Description=Google Drive de %I (ComiOS)
+Description=Google Drive de %I (Oliba)
 Documentation=man:rclone(1)
 PartOf=titan-session.target
 After=titan-session.target
@@ -605,7 +605,7 @@ WantedBy=titan-session.target
 # Correo: avisos, reglas y envíos programados. Es un temporizador y no un servicio residente:
 # el programa mira y termina, así que entre una vez y otra no ocupa memoria.
 write("usr/lib/systemd/user/titan-mail-check.service", """[Unit]
-Description=Mira si hay correo nuevo (ComiOS)
+Description=Mira si hay correo nuevo (Oliba)
 
 [Service]
 Type=oneshot
@@ -614,7 +614,7 @@ TimeoutStartSec=5min
 Nice=10
 """)
 write("usr/lib/systemd/user/titan-mail-check.timer", """[Unit]
-Description=Mira el correo cada 5 minutos (ComiOS)
+Description=Mira el correo cada 5 minutos (Oliba)
 PartOf=titan-session.target
 
 [Timer]
@@ -831,7 +831,7 @@ vm.swappiness = 10
 # equipos mayores no se toca: no compensa y ahí esa reserva es proporcionada.
 # Va antes de systemd-sysctl para que mande cualquier valor puesto en /etc/sysctl.d.
 write("usr/lib/systemd/system/titan-reserva.service", """[Unit]
-Description=ComiOS: reserva de memoria del núcleo en equipos de hasta 8 GB
+Description=Oliba: reserva de memoria del núcleo en equipos de hasta 8 GB
 ConditionMemory=<=8G
 DefaultDependencies=no
 Before=systemd-sysctl.service sysinit.target shutdown.target

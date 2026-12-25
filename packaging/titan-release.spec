@@ -2,7 +2,7 @@
 Name:           titan-release
 Version:        45
 Release:        1%{?dist}
-Summary:        Identidad de la distribución ComiOS
+Summary:        Identidad de la distribución Oliba
 License:        MIT
 BuildArch:      noarch
 URL:            https://github.com/Madmanel/fedora-titan
@@ -18,7 +18,7 @@ Obsoletes:      fedora-release-identity-lxqt < 45-15
 Obsoletes:      fedora-release-lxqt < 45-15
 
 %description
-Release e identidad de ComiOS, escritorio propio sobre Wayfire y Quickshell.
+Release e identidad de Oliba, escritorio propio sobre Wayfire y Quickshell.
 
 %install
 mkdir -p %{buildroot}%{_prefix}/lib

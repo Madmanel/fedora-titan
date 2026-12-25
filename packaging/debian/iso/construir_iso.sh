@@ -1,5 +1,5 @@
 #!/bin/bash
-# Construye la ISO de ComiOS sobre Debian 14: arranca en vivo, desde BIOS o UEFI (con Secure Boot), e instala.
+# Construye la ISO de Oliba sobre Debian 14: arranca en vivo, desde BIOS o UEFI (con Secure Boot), e instala.
 #   Uso: construir_iso.sh CARPETA_DE_DEBS CARPETA_DE_TRABAJO SALIDA.iso     (como administrador, en un Debian 14)
 #   CARPETA_DE_DEBS: titan-desktop, wayfire, libwf-config1, libwf-utils0t64, titan-release (../release),
 #   kcd, scrcpy (../movil) y las apps (../apps).
@@ -12,7 +12,7 @@ W=$(realpath -m "${2:?falta la carpeta de trabajo}")
 salida=$(realpath -m "${3:?falta el nombre de la ISO}")
 aqui=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$aqui/../../.." && pwd)
-ETIQUETA=COMIOS
+ETIQUETA=OLIBA
 R="$W/raiz"
 [ ! -e "$W" ] || { echo "Ya existe $W: usa otra carpeta" >&2; exit 1; }
 mkdir -p "$W/iso/LiveOS" "$W/iso/boot/grub" "$W/iso/EFI/BOOT"
@@ -73,10 +73,10 @@ printf '[zram0]\nzram-size = min(ram, 8192)\n' >"$R/etc/systemd/zram-generator.c
 # gzip, lo de serie, tarda varios minutos en equipos lentos cada vez que se actualiza el núcleo
 # Los drivers de gráficas se cargan ya desde el disco: con su firmware, el arranque pesaría 220 MB en vez de 70
 printf 'compress="zstd"\nomit_drivers+=" amdgpu radeon nouveau i915 xe "\n' >"$R/etc/dracut.conf.d/10-titan.conf"
-printf 'ComiOS 14 \\n \\l\n\n' >"$R/etc/issue"
+printf 'Oliba 14 \\n \\l\n\n' >"$R/etc/issue"
 printf 'LANG=es_ES.UTF-8\n' >"$R/etc/locale.conf"
 printf 'XKBMODEL="pc105"\nXKBLAYOUT="es"\nXKBVARIANT=""\nXKBOPTIONS=""\n' >"$R/etc/default/keyboard"
-printf 'comios\n' >"$R/etc/hostname"
+printf 'oliba\n' >"$R/etc/hostname"
 printf '127.0.0.1 localhost\n::1 localhost ip6-localhost ip6-loopback\n' >"$R/etc/hosts"
 install -Dm755 "$aqui/titan-vivo" "$R/usr/libexec/titan-vivo"
 install -Dm644 "$aqui/titan-vivo.service" "$R/etc/systemd/system/titan-vivo.service"
@@ -128,12 +128,12 @@ if loadfont unicode; then
 fi
 set timeout=5
 set default=0
-menuentry "Probar o instalar ComiOS" {
+menuentry "Probar o instalar Oliba" {
     set color_normal=light-gray/black
     linux /boot/vivo/vmlinuz $opciones
     initrd /boot/vivo/initrd.img
 }
-menuentry "Probar o instalar ComiOS (gráficos básicos)" {
+menuentry "Probar o instalar Oliba (gráficos básicos)" {
     set color_normal=light-gray/black
     linux /boot/vivo/vmlinuz $opciones nomodeset
     initrd /boot/vivo/initrd.img

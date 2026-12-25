@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- ComiOS: imagen en vivo, desde cero (sin partir de otro escritorio). -->
-<image schemaversion="7.4" name="ComiOS">
+<!-- Oliba: imagen en vivo, desde cero (sin partir de otro escritorio). -->
+<image schemaversion="7.4" name="Oliba">
 	<description type="system">
-		<author>ComiOS</author>
+		<author>Oliba</author>
 		<contact>https://github.com/Madmanel/fedora-titan</contact>
-		<specification>ComiOS, a Fedora Remix</specification>
+		<specification>Oliba, a Fedora Remix</specification>
 	</description>
 	<preferences>
 		<version>45</version>
@@ -14,7 +14,7 @@
 		<timezone>Europe/Madrid</timezone>
 		<release-version>45</release-version>
 		<rpm-excludedocs>true</rpm-excludedocs>
-		<type image="iso" publisher="ComiOS" volid="ComiOS-45" application_id="ComiOS"
+		<type image="iso" publisher="Oliba" volid="Oliba-45" application_id="Oliba"
 			primary="true" flags="dmsquash" filesystem="erofs" erofscompression="zstd,level=12" mediacheck="true"
 			firmware="uefi" efiparttable="gpt" efifatimagesize="30" kernelcmdline="rhgb quiet"
 			fscreateoptions="-Efragments -C 1048576">

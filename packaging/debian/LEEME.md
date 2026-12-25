@@ -1,4 +1,4 @@
-# ComiOS sobre Debian
+# Oliba sobre Debian
 
 La versión de Debian va sobre **Debian 14 (forky)**, en paralelo con la de Fedora y sin cambiarla.
 Más abajo está la primera prueba, sobre Debian 13.
@@ -125,7 +125,7 @@ Debian, y el motor en una ISO de Fedora después de separarlo.
 
 ### El nombre
 
-La distribución se llama ComiOS; los nombres internos (`titan-*`, tema `linux-titan`) no cambian. `release/construir.sh 14-1
+La distribución se llama Oliba; los nombres internos (`titan-*`, tema `linux-titan`) no cambian. `release/construir.sh 14-1
 DESTINO` hace `titan-release`, que pone nuestro `/usr/lib/os-release` con `dpkg-divert`: el de Debian queda en
 `os-release.debian` y sus actualizaciones no lo pisan. `ID=debian` y `VERSION_CODENAME` no se tocan: los usan apt y la Tienda.
 

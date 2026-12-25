@@ -1,6 +1,6 @@
 [SddmGreeterTheme]
-Name=ComiOS
-Description=Pantalla de inicio de la sesión de ComiOS
+Name=Oliba
+Description=Pantalla de inicio de la sesión de Oliba
 Type=sddm-theme
 Version=1.0
 MainScript=Main.qml
