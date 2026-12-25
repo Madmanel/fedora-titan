@@ -11,6 +11,8 @@ License:        MIT
 URL:            https://titan.local/
 BuildArch:      x86_64
 Requires:       quickshell
+# QtQuick.Effects, que usan la pantalla de entrada, la de bloqueo y el widget
+Requires:       qt6-qtdeclarative >= 6.9
 Requires:       wayfire
 Requires:       bluez
 Requires:       python3-pyside6
