@@ -13,7 +13,12 @@ Singleton {
     }
     readonly property var textos: {
         if (idioma === "es") return ({})
-        try { return JSON.parse(archivo.text()) } catch (e) { return ({}) }
+        try {
+            var d = JSON.parse(archivo.text())
+            if (Qt.locale().name === "en_GB")   // en el Reino Unido, el día va antes que el mes
+                for (var k in d) d[k] = d[k].replace("MMMM d, yyyy", "d MMMM yyyy").replace("MMMM d", "d MMMM")
+            return d
+        } catch (e) { return ({}) }
     }
     function t(texto) { return textos[texto] || texto }
 

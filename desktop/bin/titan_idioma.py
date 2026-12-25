@@ -62,7 +62,7 @@ def disponibles():
 def qlocale():
     """Para escribir números y fechas como en el idioma del sistema."""
     from PySide6.QtCore import QLocale
-    codigo = next((os.environ[v] for v in ("LC_ALL", "LANG") if os.environ.get(v)), "")
+    codigo = next((os.environ[v] for v in ("TITAN_IDIOMA", "LC_ALL", "LANG") if os.environ.get(v)), "")
     return QLocale(codigo.split(".")[0]) if codigo[:2] in IDIOMAS else QLocale(QLocale.Spanish)
 
 
