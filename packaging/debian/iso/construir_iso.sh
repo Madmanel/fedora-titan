@@ -34,7 +34,7 @@ paquetes=(
     # las aplicaciones aprobadas que no van dentro de titan-desktop. Chrome lo pone «Primeros pasos»
     libreoffice-writer libreoffice-calc libreoffice-impress libreoffice-gtk3 libreoffice-l10n-es libreoffice-l10n-ca
     hunspell-es hyphen-es mythes-es fonts-liberation fonts-crosextra-carlito fonts-crosextra-caladea
-    musickey radiokey podcastkey agendakey taskora torrentkey gitkey pythonkey visorstl pdfparade connorai kcd scrcpy titan-release
+    musickey radiokey podcastkey agendakey taskora torrentkey gitkey pythonkey visorstl pdfparade connorai chat-ligero kcd scrcpy titan-release
     # firmware de Wi-Fi, Bluetooth, sonido y gráficas, y arreglos de los procesadores: sin él, en un equipo real no habría red
     firmware-iwlwifi firmware-atheros firmware-ath9k-htc firmware-brcm80211 firmware-realtek firmware-mediatek firmware-libertas
     firmware-amd-graphics firmware-intel-graphics firmware-nvidia-graphics firmware-sof-signed firmware-intel-sound firmware-cirrus

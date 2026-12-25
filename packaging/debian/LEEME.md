@@ -153,7 +153,7 @@ lista. Debian solo lleva hechos los idiomas que se piden: el `postinst`, la ISO 
 - `movil/construir.sh DESTINO` hace los .deb de kcd y scrcpy, con las mismas versiones que en Fedora. Debian trae scrcpy
   5.0.1, que no vale: Móvil usa `--vd-name`, y ese paquete descarga la parte del teléfono al instalarse.
 - `apps/rpm_a_deb.sh DESTINO *.rpm` pasa a .deb los RPM de `packaging/suite` (Música, Radio, Podcast, Agenda, Taskora,
-  Torrent, Git, Python, Visor STL, PdfParade) y el de ConnorAi. Su código sale del disco SuiteKey, así que hacen falta los
+  Torrent, Git, Python, Visor STL, PdfParade) y los de ConnorAi y Chat (su motor web, 210 MB, es el mismo que ya lleva ConnorAi). Su código sale del disco SuiteKey, así que hacen falta los
   RPM ya construidos. Debian reparte Qt en muchos paquetes: lo que use una app nueva va en la tabla del guion.
 - Writer, Calc e Impress son los de Debian, con `libreoffice-gtk3` para que sigan el tema del escritorio.
 - La ISO los lleva todos: sus .deb van en la misma carpeta que `titan-desktop`.

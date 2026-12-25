@@ -1,5 +1,5 @@
 #!/bin/bash
-# Pasa a .deb los RPM de las apps que se construyen con el disco SuiteKey (../../suite) y el de ConnorAi.
+# Pasa a .deb los RPM de las apps que se construyen con el disco SuiteKey (../../suite) y los de ConnorAi y Chat.
 # Son Python o programas ya compilados: los archivos son los mismos y solo cambian las dependencias.
 #   Uso: rpm_a_deb.sh CARPETA_DE_DESTINO ARCHIVO.rpm…      (dentro de un Debian 14; necesita rpm, rpm2cpio y cpio)
 set -euo pipefail
@@ -24,6 +24,7 @@ declare -A DEPENDE=(
     [pythonkey]="python3-jedi, python3-autopep8, python3-pyflakes"
     [pdfparade]="libnotify-bin, zlib1g"
     [taskora]="$Q, python3-olefile, libnotify-bin, xdg-utils, titan-desktop"
+    [chat-ligero]="$Q, python3-pyside6.qtwebenginewidgets, python3-pyside6.qtwebenginecore, hicolor-icon-theme, titan-desktop"
     [connorai]="$Q, python3-pyside6.qtwebenginewidgets, python3-pyside6.qtwebenginecore, python3-pyside6.qtwebchannel, python3-tk, xdg-utils, titan-desktop (>= 1.3-27)"
 )
 
