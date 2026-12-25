@@ -9,7 +9,7 @@ CAMBIOS = {
         ('import segno  # noqa: E402\n', '''import segno  # noqa: E402
 try:
     import titan_corrector  # noqa: E402
-    if not titan_corrector.disponible():
+    if not titan_corrector.disponible() or not hasattr(titan_corrector, "autocorrige"):
         titan_corrector = None
 except ImportError:
     titan_corrector = None
