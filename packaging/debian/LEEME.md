@@ -120,6 +120,10 @@ El diseño está en `packaging/arranque/LEEME.md`. Lo propio de Debian: `grub-ti
 además de este. `grub-mkconfig` no tiene opciones para eso: se le da una copia corregida de `/etc/grub.d` en
 `/run/titan-grub.d`. Los archivos de Debian no se tocan. No ejecutar dos `update-grub` a la vez: se pierde la entrada de Windows.
 
+Junto a otro sistema, el menú enseña solo los sistemas. «Opciones avanzadas» (los núcleos anteriores) aparece cuando el último
+arranque no terminó, y el menú espera entonces 10 segundos, aunque no haya otro sistema. Es el `recordfail` de GRUB, que Debian
+trae apagado. Para probarlo: apagar de golpe la máquina virtual durante la animación.
+
 ### La pantalla de entrada
 
 SDDM va sobre Weston (`sddm-titan.conf` y `desktop/arranque/titan-entrada`, el mismo que en Fedora). Con Xorg, lo de serie en Debian, el servidor se queda
