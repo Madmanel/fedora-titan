@@ -206,7 +206,7 @@ def traducir_mensaje(message: str, action_id: str, details: dict) -> str:
     m = re.match(r"Authentication (?:is needed|is required) to run [`'](.+?)['`] as the super ?user", msg, re.I)
     if m:
         return f"Se necesita autenticación para ejecutar «{m.group(1)}» como administrador."
-    m = re.match(r"Authentication (?:is needed|is required) to (.+)", msg, re.I)
+    m = re.match(r"Authentication (?:is needed|is required) to (.+?)\.?$", msg, re.I)
     if m:
         return f"Se necesita autenticación para {m.group(1)}."
     return msg
