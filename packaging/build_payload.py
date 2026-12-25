@@ -778,8 +778,10 @@ elif os.path.exists(wf):
         if "[shortcuts-inhibit]" not in content:
             nuevo = nuevo.rstrip("\n") + ("\n\n[shortcuts-inhibit]\n"
                                           "break_grab = <ctrl> <alt> KEY_DELETE\n")
-    if "org.gnome.Nautilus" not in content and "forced_views" not in content:    # la barra del escritorio
-        nuevo = nuevo.replace("[decoration]\n", '[decoration]\nforced_views = app_id is "org.gnome.Nautilus"\n', 1)
+    if "org.gnome.Nautilus" not in content:    # la barra del escritorio; el valor de serie era «none», escrito o no
+        sin = re.sub(r"(?m)^forced_views *= *none *\n", "", nuevo)
+        if not re.search(r"(?m)^forced_views *=", sin):
+            nuevo = sin.replace("[decoration]\n", '[decoration]\nforced_views = app_id is "org.gnome.Nautilus"\n', 1)
     if nuevo != content:
         wf = os.path.realpath(wf)       # puede ser un enlace
         tmp = wf + ".tmp"
