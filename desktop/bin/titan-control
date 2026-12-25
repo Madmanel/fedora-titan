@@ -139,7 +139,7 @@ WF_LABELS = {
 }
 WIDGET_JSON = os.path.join(HOME, ".config/qt-shell/widget.json")
 MENU_JSON = os.path.join(HOME, ".config/qt-shell/menu.json")
-WALLPAPER_DEFAULT = os.path.join(HOME, ".local/share/backgrounds/Cupertino-Light.png")
+WALLPAPER_DEFAULT = os.path.join(HOME, ".local/share/backgrounds/oliba-bosque-claro.png")
 
 # Entradas del sistema sustituidas por apps propias o no útiles en labwc
 BUILTIN_HIDDEN = {

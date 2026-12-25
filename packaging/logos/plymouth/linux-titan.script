@@ -1,14 +1,13 @@
-# Arranque de Oliba: Titan gira alrededor de Saturno.
-# Solo se mueve una imagen pequeña; el resto se pinta una vez.
-# Capas (Z): anillo 1, Titan por detrás 2, Saturno 3, Titan por delante 4.
+# Arranque de Oliba: la lechuza duerme en la rama, abre un ojo, luego el otro, y parpadea.
+# Solo cambian los dos ojos, que son imágenes pequeñas; el resto se pinta una vez.
 
 Window.SetBackgroundTopColor(0.059, 0.059, 0.075);
 Window.SetBackgroundBottomColor(0.059, 0.059, 0.075);
 
-anillo = Sprite();
-saturno = Sprite();
+lechuza = Sprite();
 letras = Sprite();
-titan = Sprite();
+ojo_izq = Sprite();
+ojo_der = Sprite();
 aviso = Sprite();
 campo = Sprite();
 campo_img = Image("campo.png");
@@ -18,7 +17,8 @@ ancho = 0;
 alto = 0;
 juego = "";
 paso = 0;
-VUELTA = 240;
+izq = -1;       # qué imagen enseña cada ojo: de 0 (cerrado) a 3 (abierto)
+der = -1;
 texto_visible = "";
 puntos_visibles = -1;   # -1: no se está pidiendo la contraseña
 
@@ -37,53 +37,78 @@ fun colocar()
     if (j != juego)
       {
         global.juego = j;
-        anillo.SetImage(Image("anillo-" + j + ".png"));
-        saturno.SetImage(Image("saturno-" + j + ".png"));
+        lechuza.SetImage(Image("lechuza-" + j + ".png"));
         global.letras_img = Image("letras-" + j + ".png");
         letras.SetImage(letras_img);
-        titan_img = Image("titan-" + j + ".png");
-        titan.SetImage(titan_img);
-        global.medio = titan_img.GetWidth() / 2;
+        for (i = 0; i < 4; i++) global.ojos[i] = Image("ojo-" + i + "-" + j + ".png");
+        global.izq = -1;
+        global.der = -1;
       }
 
-    # Origen del dibujo: dibujo de 1024x760 centrado en la pantalla.
+    # Dibujo de 600x861, centrado en la pantalla: la lechuza (600x600) y debajo las letras.
+    # Los ojos son de 60x60 y van centrados en 252,201 y 336,201.
     global.centro = Window.GetX() + ancho / 2;
-    ox = Math.Int(centro - 512 * k);
-    oy = Math.Int(Window.GetY() + alto / 2 - 400 * k);
-    anillo.SetPosition(ox, oy, 1);
-    saturno.SetPosition(ox, oy, 3);
-    letras.SetPosition(Math.Int(centro - letras_img.GetWidth() / 2), Math.Int(oy + 634 * k), 1);
+    ox = Math.Int(centro - 300 * k);
+    oy = Math.Int(Window.GetY() + alto / 2 - 430 * k);
+    lechuza.SetPosition(ox, oy, 1);
+    letras.SetPosition(Math.Int(centro - letras_img.GetWidth() / 2), Math.Int(oy + 687 * k), 1);
+    ojo_izq.SetPosition(Math.Int(ox + 222 * k + 0.5), Math.Int(oy + 171 * k + 0.5), 2);
+    ojo_der.SetPosition(Math.Int(ox + 306 * k + 0.5), Math.Int(oy + 171 * k + 0.5), 2);
 
-    # Órbita: la elipse del anillo, inclinada 20,8 grados.
-    global.cx = ox + 517 * k;
-    global.cy = oy + 308.9 * k;
-    global.ux = 0.9348 * 520.5 * k;  global.uy = -0.3551 * 520.5 * k;
-    global.vx = 0.3551 * 91.2 * k;   global.vy = 0.9348 * 91.2 * k;
-
-    global.base = Math.Int(oy + 760 * k + alto * 0.05);
+    global.base = Math.Int(oy + 861 * k + alto * 0.05);
     if (puntos_visibles >= 0) contrasena(texto_visible, puntos_visibles);
     else if (texto_visible != "") escribir(texto_visible);
   }
 
-# Una vuelta, 240 pasos (4,8 s).
+# Cuánto está abierto un ojo que empieza a abrirse en el paso t: dos pasos por imagen.
+fun abrir(t)
+  {
+    n = Math.Int((paso - t) / 2);
+    if (n < 0) return 0;
+    if (n > 3) return 3;
+    return n;
+  }
+
+# Un parpadeo que empieza en el paso t: se cierra, espera un instante y se abre.
+fun parpadeo(t)
+  {
+    n = paso - t;
+    if (n < 0 || n > 13) return 3;
+    if (n < 4) return 2 - Math.Int(n / 2);
+    if (n < 9) return 0;
+    return Math.Int((n - 7) / 2);
+  }
+
+# 50 pasos por segundo. A los 0,8 s abre un ojo y a los 1,5 s el otro. Después, cada 6 s
+# parpadea dos veces y guiña un ojo.
 fun mover()
   {
     # 0 un instante, mientras se cambia de controlador gráfico
     if (Window.GetWidth() == 0) return;
     if (Window.GetWidth() != ancho || Window.GetHeight() != alto) colocar();
-    a = -0.735 - 6.2831853 * paso / VUELTA;
-    c = Math.Cos(a);
-    s = Math.Sin(a);
-    if (s > 0) z = 4; else z = 2;
-    titan.SetPosition(Math.Int(cx + ux * c + vx * s - medio + 0.5), Math.Int(cy + uy * c + vy * s - medio + 0.5), z);
-    global.paso = (paso + 1) % VUELTA;
+    if (paso < 100)
+      {
+        i = abrir(40);
+        d = abrir(75);
+      }
+    else
+      {
+        i = parpadeo(170);
+        if (i == 3) i = parpadeo(290);
+        d = i;
+        if (i == 3) d = parpadeo(380);
+      }
+    if (i != izq) { ojo_izq.SetImage(ojos[i]); global.izq = i; }
+    if (d != der) { ojo_der.SetImage(ojos[d]); global.der = d; }
+    global.paso = paso + 1;
+    if (paso == 400) global.paso = 100;
   }
 
 # ---- Textos: contraseña del disco, avisos y actualizaciones ----
 fun escribir(texto)
   {
     global.texto_visible = texto;
-    img = Image.Text(texto, 0.996, 0.925, 0.769);
+    img = Image.Text(texto, 0.984, 0.933, 0.859);
     aviso.SetImage(img);
     aviso.SetPosition(Math.Int(centro - img.GetWidth() / 2), base, 10);
     aviso.SetOpacity(1);

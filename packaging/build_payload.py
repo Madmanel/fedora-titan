@@ -170,8 +170,8 @@ print("apps copiadas")
 # 2. Parches de titan-control
 tc = d("usr/bin/titan-control")
 replace(tc, [
-    ('WALLPAPER_DEFAULT = os.path.join(HOME, ".local/share/backgrounds/Cupertino-Light.png")',
-     'WALLPAPER_DEFAULT = "/usr/share/backgrounds/titan/Cupertino-Light.png"'),
+    ('WALLPAPER_DEFAULT = os.path.join(HOME, ".local/share/backgrounds/oliba-bosque-claro.png")',
+     'WALLPAPER_DEFAULT = "/usr/share/backgrounds/titan/oliba-bosque-claro.png"'),
     # (las rutas de las apps ya vienen corregidas en el código: se lanzan por su nombre)
 ])
 
@@ -204,10 +204,6 @@ copy_tree(os.path.join(SRC, "shell"), SHELL_REL, ignore=shutil.ignore_patterns("
 copy_tree(os.path.join(SRC, "labwc/config"), "usr/lib/titan/labwc/config",
           ignore=shutil.ignore_patterns("*.log"))
 copy_file(os.path.join(SRC, "labwc/modo.py"), "usr/lib/titan/labwc/modo.py", 0o755)
-replace(d("usr/lib/titan/labwc/modo.py"), [
-    ('night = os.path.join(HOME, ".local/share/backgrounds/Cupertino-Dark.png")',
-     'night = "/usr/share/backgrounds/titan/Cupertino-Dark.png"'),
-])
 
 # Parches QML (rutas de usuario -> comandos del sistema)
 replace(d(f"{SHELL_REL}/Apps.qml"), [
@@ -225,8 +221,8 @@ replace(d(f"{SHELL_REL}/QuickSettings.qml"), [
      'root.run(["titan-control"])'),
 ])
 replace(d(f"{SHELL_REL}/Theme.qml"), [
-    ('pick("wallpaper", Quickshell.env("HOME") + "/.local/share/backgrounds/Cupertino-Light.png")',
-     'pick("wallpaper", "/usr/share/backgrounds/titan/Cupertino-Light.png")'),
+    ('pick("wallpaper", Quickshell.env("HOME") + "/.local/share/backgrounds/oliba-bosque-claro.png")',
+     'pick("wallpaper", "/usr/share/backgrounds/titan/oliba-bosque-claro.png")'),
 ])
 
 # labwc: rc.xml, menu.xml, autostart
@@ -318,31 +314,28 @@ except Exception:
 
 
 def _fondo_repo(ruta):
-    """Devuelve el fichero del repo para una imagen @HOME@/Imágenes/..., o None."""
-    try:
-        ruta = str(ruta)
-        if ruta.startswith("@HOME@/Imágenes/"):
-            rel = ruta[len("@HOME@/Imágenes/"):]
-            cand = os.path.join(REPO, "desktop/backgrounds/imagenes", rel)
+    """Devuelve el fichero del repo para un fondo del sistema o de @HOME@/Imágenes, o None."""
+    for prefijo, carpeta in (("/usr/share/backgrounds/titan/", "desktop/backgrounds"),
+                             ("@HOME@/Imágenes/", "desktop/backgrounds/imagenes")):
+        if str(ruta).startswith(prefijo):
+            cand = os.path.join(REPO, carpeta, ruta[len(prefijo):])
             if os.path.isfile(cand):
                 return cand
-    except Exception:
-        pass
     return None
 
 
-_bg_claro = _fondo_repo(_th.get("wallpaper")) or os.path.join(REPO, "desktop/backgrounds/Cupertino-Light.png")
-_bg_oscuro = _fondo_repo(_th.get("wallpaper_dark")) or os.path.join(REPO, "desktop/backgrounds/Cupertino-Dark.png")
+_bg_claro = _fondo_repo(_th.get("wallpaper")) or os.path.join(REPO, "desktop/backgrounds/oliba-bosque-claro.png")
+_bg_oscuro = _fondo_repo(_th.get("wallpaper_dark")) or os.path.join(REPO, "desktop/backgrounds/oliba-bosque-oscuro.png")
 copy_file(_bg_claro, f"{SDDM}/fondo-claro.png", 0o644)
 copy_file(_bg_oscuro, f"{SDDM}/fondo-oscuro.png", 0o644)
 write("etc/sddm.conf.d/titan.conf", "[Theme]\nCurrent=titan\n\n[X11]\nDisplayCommand=/usr/libexec/titan-fondo-entrada\n"
       "\n[Wayland]\nCompositorCommand=weston --shell=kiosk --config=/usr/lib/titan/weston-entrada.ini\n")
 
 # 8. Fondos de pantalla
-copy_file(os.path.join(SRC, "backgrounds/Cupertino-Light.png"),
-          "usr/share/backgrounds/titan/Cupertino-Light.png")
-copy_file(os.path.join(SRC, "backgrounds/Cupertino-Dark.png"),
-          "usr/share/backgrounds/titan/Cupertino-Dark.png")
+# Los de serie son los oliba-*, por parejas de día y de noche. Los Cupertino siguen por si alguien los tiene puestos.
+for _f in sorted(os.listdir(os.path.join(SRC, "backgrounds"))):
+    if _f.endswith(".png"):
+        copy_file(os.path.join(SRC, "backgrounds", _f), "usr/share/backgrounds/titan/" + _f, 0o644)
 copy_tree(os.path.join(REPO, "desktop/backgrounds/nasa"), "usr/share/titan/backgrounds/nasa",
           ignore=shutil.ignore_patterns("*.tmp"))
 # Imágenes de ejemplo (se copian al home en el primer inicio si faltan). Las capturas de
@@ -801,9 +794,7 @@ try:
         data = json.load(fh)
     wp = data.get("wallpaper", "")
     if wp and not os.path.exists(wp):
-        _def = "Fondos/76fb13ee-d584-4984-8219-82da4b4fbeb4.png"
-        for cand in (os.path.join(HOME, "Imágenes", _def),
-                     os.path.join("/usr/share/titan/backgrounds/imagenes", _def),
+        for cand in ("/usr/share/backgrounds/titan/oliba-bosque-claro.png",
                      "/usr/share/titan/backgrounds/nasa/nasa_GSFC_20171208_Archive_e000357.jpg"):
             if os.path.exists(cand):
                 data["wallpaper"] = cand
