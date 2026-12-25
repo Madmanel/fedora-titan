@@ -23,7 +23,7 @@ systemctl --user start titan-session.target >/dev/null 2>&1 || true
 # Lo que se abre solo espera a que se vea el escritorio: así no sale antes una ventana sobre un fondo vacío
 LISTO="$XDG_RUNTIME_DIR/titan-escritorio"
 rm -f "$LISTO"
-al_verse() { i=0; while [ ! -e "$LISTO" ] && [ "$i" -lt 200 ]; do sleep 0.2; i=$((i + 1)); done; sleep "$1"; }
+al_verse() { i=0; while [ ! -e "$LISTO" ] && [ "$i" -lt 600 ]; do sleep 0.2; i=$((i + 1)); done; sleep "$1"; }
 
 # Shell de Titan (fondo, widget, lanzador, hot corner, notificaciones...)
 "$HOME/.local/bin/qt-shell-labwc" panel >/dev/null 2>&1 &

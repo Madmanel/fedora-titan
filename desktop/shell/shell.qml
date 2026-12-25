@@ -7,9 +7,8 @@ import Quickshell.Wayland
 
 ShellRoot {
     id: root
-    // El escritorio aparece entero cuando el fondo está cargado. El archivo avisa a titan-wayfire-session
+    // El escritorio aparece entero cuando el fondo está cargado
     property bool listo: false
-    onListoChanged: Quickshell.execDetached(["touch", Quickshell.env("XDG_RUNTIME_DIR") + "/titan-escritorio"])
     Timer { interval: 30000; running: !root.listo; onTriggered: root.listo = true }   // por si acaso
     Variants {   // fondo de escritorio
         model: Quickshell.screens
@@ -22,11 +21,24 @@ ShellRoot {
             WlrLayershell.namespace: "qt-shell-wallpaper"
             WlrLayershell.layer: WlrLayer.Background
             Fondo {
+                id: fondo
                 anchors.fill: parent
                 source: Theme.loaded ? Theme.wallpaperUrl : ""
                 onListoChanged: if (listo) root.listo = true
                 onStatusChanged: if (status === Image.Error) root.listo = true   // sin fondo, pero con escritorio
                 opacity: root.listo ? 1 : 0
+                // Cuando ya se ha pintado del todo, el archivo avisa a titan-wayfire-session, que abre las ventanas de inicio.
+                // No basta con que acabe el fundido: con gráficos por software, el primer fotograma puede tardar mucho más
+                property int pintados: 0
+                onOpacityChanged: if (opacity === 1 && Window.window) Window.window.update()
+                Connections {
+                    target: fondo.Window.window
+                    enabled: root.listo && fondo.opacity === 1 && fondo.pintados < 2
+                    function onFrameSwapped() {
+                        if (++fondo.pintados === 2) Quickshell.execDetached(["touch", Quickshell.env("XDG_RUNTIME_DIR") + "/titan-escritorio"])
+                        else fondo.Window.window.update()
+                    }
+                }
                 Behavior on opacity { NumberAnimation { duration: 350; easing.type: Easing.OutCubic } }
             }
         }

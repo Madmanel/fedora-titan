@@ -524,7 +524,7 @@ fi
 # Lo que se abre solo espera a que se vea el escritorio: así no sale antes una ventana sobre un fondo vacío
 LISTO="$XDG_RUNTIME_DIR/titan-escritorio"
 rm -f "$LISTO"
-al_verse() { i=0; while [ ! -e "$LISTO" ] && [ "$i" -lt 200 ]; do sleep 0.2; i=$((i + 1)); done; sleep "$1"; }
+al_verse() { i=0; while [ ! -e "$LISTO" ] && [ "$i" -lt 600 ]; do sleep 0.2; i=$((i + 1)); done; sleep "$1"; }
 
 # Shell de Titan (fondo, widget, lanzador, hot corner, notificaciones...)
 /usr/bin/qt-shell-labwc panel >/dev/null 2>&1 &
@@ -845,6 +845,8 @@ copy_file(os.path.join(ARRANQUE, "weston-entrada.ini"), "usr/lib/titan/weston-en
 copy_file(os.path.join(ARRANQUE, "titan-animacion.service"), "usr/lib/systemd/system/titan-animacion.service", 0o644)
 copy_file(os.path.join(ARRANQUE, "plymouth-quit.conf"), "usr/lib/systemd/system/plymouth-quit.service.d/10-titan.conf", 0o644)
 copy_file(os.path.join(ARRANQUE, "display-manager.conf"), "usr/lib/systemd/system/sddm.service.d/10-titan.conf", 0o644)
+# Al apagar o reiniciar, sin el aviso de texto («Broadcast message…»), que se veía un momento al cerrarse el escritorio
+write("usr/lib/systemd/logind.conf.d/10-titan.conf", "[Login]\nWallMessages=no\n")
 # El arranque lleva el cursor de texto apagado (vt.global_cursor_default=0): se enciende en las consolas de texto
 write("usr/lib/issue.d/90-titan-cursor.issue", "\033[?25h")
 

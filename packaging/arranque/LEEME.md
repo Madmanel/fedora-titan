@@ -15,7 +15,10 @@ pantalla antes de que dibuje el siguiente.
 `titan-animacion.service` cierra Plymouth cuando la gráfica ya enseña la imagen de otro programa, y ahí termina: no
 queda nada en memoria. Al soltar la gráfica hay que dejar libre también la consola: Plymouth la deja en modo gráfico, y
 Xorg, que pide cambiar a otra, se quedaba esperando para siempre. Las ventanas que se abren solas (Instalador, Primeros pasos) esperan al archivo
-`$XDG_RUNTIME_DIR/titan-escritorio`, que crea el escritorio al verse.
+`$XDG_RUNTIME_DIR/titan-escritorio`, que crea el escritorio cuando el fondo ya está pintado.
+
+Al apagar o reiniciar, `logind.conf.d/10-titan.conf` quita el aviso de texto («Broadcast message…»), que se veía un momento
+al cerrarse el escritorio. Vale para el menú de sesión, SDDM y cualquier app.
 
 ## Ver los mensajes si algo falla
 
