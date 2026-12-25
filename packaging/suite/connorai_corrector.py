@@ -35,6 +35,30 @@ except ImportError:
         ('''        ch = QCheckBox("Corrector ortográfico al escribir")
 ''', '''        ch = QCheckBox("Corrector ortográfico al escribir" + (" (castellano, catalán e inglés)" if titan_corrector else ""))
 '''),
+        # la autocorrección, también la común: un solo ajuste para todas las apps
+        ('''        if not self.app.corrector_auto():
+''', '''        if titan_corrector or not self.app.corrector_auto():
+'''),
+        ('''        ch_auto = QCheckBox("Corrector automático (cambia la palabra al pulsar espacio o puntuación)")
+        ch_auto.setChecked(bool(self.app.settings.get("qt_corrector_auto", False)))
+''', '''        ch_auto = QCheckBox("Autocorregir al escribir: corrige las faltas claras sin preguntar (la tecla de borrar lo deshace)"
+                            if titan_corrector else
+                            "Corrector automático (cambia la palabra al pulsar espacio o puntuación)")
+        ch_auto.setChecked(titan_corrector.autocorrige() if titan_corrector else
+                           bool(self.app.settings.get("qt_corrector_auto", False)))
+'''),
+        ('''        ch_auto.toggled.connect(lambda on: self.guardar("qt_corrector_auto", on))
+''', '''        ch_auto.toggled.connect(titan_corrector.autocorregir if titan_corrector else
+                                lambda on: self.guardar("qt_corrector_auto", on))
+'''),
+        ('''                                   (self.ch_auto, "qt_corrector_auto", False),
+''', '''                                   *([] if titan_corrector else [(self.ch_auto, "qt_corrector_auto", False)]),
+'''),
+        ('''        self.ch_auto.setEnabled(self.ch_corrector.isChecked())
+''', '''        if titan_corrector:
+            self.ch_auto.setChecked(titan_corrector.autocorrige())
+        self.ch_auto.setEnabled(self.ch_corrector.isChecked())
+'''),
         # el menú del botón derecho (Copiar, Pegar…), también en castellano
         ('''    w = Ventana()
     app.styleHints()''', '''    from PySide6.QtCore import QLibraryInfo, QTranslator
