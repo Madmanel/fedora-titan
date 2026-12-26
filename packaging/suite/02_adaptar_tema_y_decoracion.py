@@ -4,20 +4,20 @@ from rutas import SISTEMA as ROOT
 COMUN = os.path.join(ROOT, "Python/comun")
 APPS = os.path.join(ROOT, "Apps")
 
-# ---------------- tema_suite.py: adaptar a Titan ----------------
+# ---------------- tema_suite.py: adaptar a Oliba ----------------
 p = os.path.join(COMUN, "tema_suite.py")
 s = open(p, encoding="utf-8").read()
 
-titan_pal = '''
-TITAN_THEME = Path.home() / ".config" / "qt-shell" / "theme.json"
+oliba_pal = '''
+OLIBA_THEME = Path.home() / ".config" / "qt-shell" / "theme.json"
 
 
-def _titan_colores():
-    """Paleta de las apps SuiteKey adaptada al tema claro/oscuro y acento de Titan."""
+def _oliba_colores():
+    """Paleta de las apps SuiteKey adaptada al tema claro/oscuro y acento de Oliba."""
     modo = "light"
     acento = "#007aff"
     try:
-        d = json.loads(TITAN_THEME.read_text(encoding="utf-8"))
+        d = json.loads(OLIBA_THEME.read_text(encoding="utf-8"))
         modo = str(d.get("mode") or "light").lower()
         acento = str(d.get("accent") or acento)
     except Exception:
@@ -36,7 +36,7 @@ def _titan_colores():
 
 
 def _barra_oculta(ventana):
-    """Sustituye a la barra de título propia de SuiteKey: Titan usa la decoración nativa de Wayfire."""
+    """Sustituye a la barra de título propia de SuiteKey: Oliba usa la decoración nativa de Wayfire."""
     try:
         from PySide6.QtWidgets import QWidget
         w = QWidget(ventana)
@@ -49,7 +49,7 @@ def _barra_oculta(ventana):
 
 '''
 assert "def _copiar(" in s
-s = s.replace("def _bool_env(", titan_pal + "\ndef _bool_env(", 1)
+s = s.replace("def _bool_env(", oliba_pal + "\ndef _bool_env(", 1)
 
 # reemplazar apariencia_actual
 start = s.index("def apariencia_actual() -> dict:")
@@ -62,27 +62,27 @@ new_ap = '''def apariencia_actual() -> dict:
 '''
 s = s[:start] + new_ap + s[end:]
 
-# _oscuro_sistema lee Titan
+# _oscuro_sistema lee Oliba
 start = s.index("def _oscuro_sistema() -> bool:")
 end = s.index("\ndef normalizar_clave", start)
 new_osc = '''def _oscuro_sistema() -> bool:
     try:
-        d = json.loads(TITAN_THEME.read_text(encoding="utf-8"))
+        d = json.loads(OLIBA_THEME.read_text(encoding="utf-8"))
         return str(d.get("mode") or "light").lower() == "dark"
     except Exception:
         return False
 '''
 s = s[:start] + new_osc + s[end:]
 
-# paleta_activa -> Titan
+# paleta_activa -> Oliba
 start = s.index("def paleta_activa() -> dict:")
 end = s.index("\ndef colores(clave) -> dict:", start)
 new_pal = '''def paleta_activa() -> dict:
-    return _titan_colores()
+    return _oliba_colores()
 '''
 s = s[:start] + new_pal + s[end:]
 
-# colores: suite y sistema -> Titan
+# colores: suite y sistema -> Oliba
 old = '''    k = ALIAS_APP.get(k, k)
     if k == "suite":
         return paleta_activa()
@@ -97,13 +97,13 @@ old = '''    k = ALIAS_APP.get(k, k)
 '''
 new = '''    k = ALIAS_APP.get(k, k)
     if k in ("suite", "sistema", "auto", "system", ""):
-        return _titan_colores()
+        return _oliba_colores()
     k = TEMAS_ANTIGUOS.get(k, k)
     if k not in TEMAS:
-        return _titan_colores()
+        return _oliba_colores()
     nombre, p = TEMAS[k]
     if p is None:
-        return _titan_colores()
+        return _oliba_colores()
     return _con_apariencia(_copiar(p, nombre))
 '''
 assert old in s; s = s.replace(old, new, 1)
@@ -118,7 +118,7 @@ s = s.replace('mono = next((x for x in ("JetBrains Mono", "Cascadia Mono", "Deja
 start = s.index("def qss_ventana(colores_dict=None) -> str:")
 end = s.index("\ndef instalar_esquinas(", start)
 new_qss = '''def qss_ventana(colores_dict=None) -> str:
-    c = colores_dict or _titan_colores()
+    c = colores_dict or _oliba_colores()
     return f"""
     QFrame#marcoVentana {{ background: {c['bg']}; border: none; border-radius: 0; }}
     QFrame#barraTitulo {{ max-height: 0px; min-height: 0px; height: 0px; border: none; }}
@@ -148,7 +148,7 @@ new_tail = '''def barra_titulo(ventana, titulo: str, icono=None, con_min_max: bo
 
 def preparar_ventana(ventana, titulo: str | None = None, icono=None, con_min_max: bool = True,
                      sin_marco: bool | None = None, radio=None):
-    """En Titan las ventanas usan la decoración nativa de Wayfire y el tema del escritorio."""
+    """En Oliba las ventanas usan la decoración nativa de Wayfire y el tema del escritorio."""
     if titulo is not None:
         return _barra_oculta(ventana)
     return None
@@ -195,11 +195,11 @@ nombres = [("MusicKey", "Music"), ("RadioKey", "Radio"), ("PodcastKey", "Podcast
            ("AgendaKey", "Agenda"), ("CalendarioKey", "Calendario"), ("ContactosKey", "Contactos"),
            ("FotosKey", "Fotos"), ("MailKey", "Mail"), ("ChatKey", "Chat"), ("GitKey", "Git"),
            ("TorrentKey", "Torrent"), ("PythonKey", "Python")]
-desktop_ids = {"Music": "titan-music", "Radio": "titan-radio", "Podcast": "titan-podcast",
-               "Tube": "titan-tube", "Agenda": "titan-agenda", "Fotos": "titan-fotos",
-               "Mail": "titan-mail", "Chat": "titan-chat", "Git": "titan-git",
-               "Torrent": "titan-torrent", "VisorSTL": "titan-visorstl",
-               "ConnorAi": "titan-connorai", "Python": "titan-python"}
+desktop_ids = {"Music": "oliba-music", "Radio": "oliba-radio", "Podcast": "oliba-podcast",
+               "Tube": "oliba-tube", "Agenda": "oliba-agenda", "Fotos": "oliba-fotos",
+               "Mail": "oliba-mail", "Chat": "oliba-chat", "Git": "oliba-git",
+               "Torrent": "oliba-torrent", "VisorSTL": "oliba-visorstl",
+               "ConnorAi": "oliba-connorai", "Python": "oliba-python"}
 
 def patch_text(path, fn):
     try:
@@ -223,7 +223,7 @@ for appdir in os.listdir(APPS):
                 # reemplazar el valor concreto de setDesktopFileName
                 pass
             t = re.sub(r'setDesktopFileName\("(?:musickey|radiokey|podcastkey|tubekey|agendakey|fotoskey|mailkey|chatkey(?:-pc)?|gitkey|torrentkey|visorstl|connorai[^"]*|pythonkey)"\)',
-                       lambda m: f'setDesktopFileName("{desktop_ids.get(appdir, "titan-" + appdir.lower())}")', t)
+                       lambda m: f'setDesktopFileName("{desktop_ids.get(appdir, "oliba-" + appdir.lower())}")', t)
             # flags frameless
             t = t.replace('self.setWindowFlag(Qt.FramelessWindowHint, True)', 'self.setWindowFlag(Qt.FramelessWindowHint, False)')
             t = t.replace('self.setWindowFlag(Qt.WindowType.FramelessWindowHint, True)', 'self.setWindowFlag(Qt.WindowType.FramelessWindowHint, False)')
@@ -245,24 +245,24 @@ def patch(path, old, new, count=1):
     open(p, "w", encoding="utf-8").write(s)
 
 patch("Radio/app/main.py", 'DATOS = os.path.join(os.path.dirname(APP), "datos")',
-      'DATOS = os.environ.get("RADIO_DATOS") or os.path.join(os.path.expanduser("~/.local/share/titan"), "radio")')
+      'DATOS = os.environ.get("RADIO_DATOS") or os.path.join(os.path.expanduser("~/.local/share/oliba"), "radio")')
 patch("Tube/app/main.py", 'DATOS = os.path.join(os.path.dirname(APP), "datos")',
-      'DATOS = os.environ.get("TUBE_DATOS") or os.path.join(os.path.expanduser("~/.local/share/titan"), "tube")')
+      'DATOS = os.environ.get("TUBE_DATOS") or os.path.join(os.path.expanduser("~/.local/share/oliba"), "tube")')
 patch("Mail/app/main.py", 'DATOS = os.path.join(RAIZ, "datos")',
-      'DATOS = os.environ.get("MAIL_DATOS") or os.path.join(os.path.expanduser("~/.local/share/titan"), "mail")')
+      'DATOS = os.environ.get("MAIL_DATOS") or os.path.join(os.path.expanduser("~/.local/share/oliba"), "mail")')
 patch("Mail/app/main.py", 'AVISOS = os.path.join(os.path.dirname(os.path.dirname(RAIZ)), "Datos", "avisos")',
       'AVISOS = os.path.join(DATOS, "avisos")')
 patch("Chat/app/main.py", 'INSTALADA = os.path.isfile(os.path.join(RAIZ, "instalada"))', 'INSTALADA = True')
 patch("Chat/app/main.py",
       '''DATOS = (os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"), "chatkey")
          if INSTALADA else os.path.join(RAIZ, "datos", "qt"))''',
-      '''DATOS = os.environ.get("CHAT_DATOS") or os.path.join(os.path.expanduser("~/.local/share/titan"), "chat")''')
+      '''DATOS = os.environ.get("CHAT_DATOS") or os.path.join(os.path.expanduser("~/.local/share/oliba"), "chat")''')
 # Mail/Git: añadir setDesktopFileName si no existe
 for path, line in [("Mail/app/main.py", '    application.setApplicationName("Mail")\n'),
                    ("Git/app/main.py", '    app.setApplicationName("Git")\n')]:
     p = os.path.join(APPS, path); s = open(p, encoding="utf-8").read()
     if line in s and 'setDesktopFileName' not in s.split(line,1)[1][:300]:
-        did = "titan-mail" if "Mail" in path else "titan-git"
+        did = "oliba-mail" if "Mail" in path else "oliba-git"
         var = "application" if "Mail" in path else "app"
         s = s.replace(line, line + f'    {var}.setDesktopFileName("{did}")\n', 1)
         open(p, "w", encoding="utf-8").write(s)
@@ -273,7 +273,7 @@ if "TORRENTKEY_DATOS" in s:
     print("Torrent ya soporta TORRENTKEY_DATOS")
 # ConnorAi desktop id
 p = os.path.join(APPS, "ConnorAi/connorai.py"); s = open(p).read()
-s = s.replace('app.setDesktopFileName(APP_ID)', 'app.setDesktopFileName("titan-connorai")')
+s = s.replace('app.setDesktopFileName(APP_ID)', 'app.setDesktopFileName("oliba-connorai")')
 open(p, "w").write(s)
 
 print("stage parcheado")

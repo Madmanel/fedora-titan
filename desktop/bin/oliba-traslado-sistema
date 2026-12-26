@@ -1,0 +1,119 @@
+#!/bin/sh
+# Parte del sistema del cambio de nombres «titan» a «oliba». Lo llaman los paquetes (como administrador) al instalarse.
+#   oliba-traslado-sistema escritorio [nuevo]   pantalla de entrada, menú de arranque y enlaces hasta el próximo encendido
+#                                       nuevo   acaba de sustituir a la versión antigua: cada usuario trae sus ajustes al entrar
+#   oliba-traslado-sistema animacion            animación de arranque
+#   oliba-traslado-sistema volver               lo deja como lo espera la versión anterior (volver-atras.sh)
+# Se puede repetir. De cada archivo que cambia queda el original en /var/lib/oliba/antes.
+# R: carpeta raíz, solo para las pruebas.
+R="${R:-}"
+ANTES="$R/var/lib/oliba/antes"
+
+copia() {                      # guarda el original, solo la primera vez
+    [ -e "$ANTES/${1#"$R"/}" ] && return 0
+    mkdir -p "$(dirname "$ANTES/${1#"$R"/}")" && cp -a "$1" "$ANTES/${1#"$R"/}"
+}
+corrige() {                    # corrige ARCHIVO EXPRESIÓN: solo escribe si cambia algo
+    [ -f "$1" ] || return 0
+    [ "$(sed -E "$2" "$1")" = "$(cat "$1")" ] && return 0
+    copia "$1" && sed -i -E "$2" "$1"
+}
+menu_arranque() {              # menu_arranque DE A: el tema copiado en /boot. Lo antiguo se quita cuando ya no lo usa el menú
+    for g in "$R/boot/grub2" "$R/boot/grub"; do
+        [ -f "$g/themes/$1/theme.txt" ] || continue
+        [ -d "$g/themes/$2" ] || cp -r "$g/themes/$1" "$g/themes/$2" || continue
+        corrige "$g/grub.cfg" "s,/themes/$1/,/themes/$2/,g"
+        grep -q "/themes/$1/" "$g/grub.cfg" 2>/dev/null || rm -rf "${g:?}/themes/$1"
+    done
+}
+
+escritorio() {
+    mkdir -p "$ANTES"
+    if [ "${1:-}" = nuevo ]; then date +%s%N >"$R/var/lib/oliba/traslado"; fi
+
+    # Pantalla de entrada. SDDM lee todos los archivos de la carpeta, se llamen como se llamen
+    D="$R/etc/sddm.conf.d"
+    for f in "$D/titan.conf.rpmsave" "$D/titan.conf"; do
+        [ -f "$f" ] || continue
+        copia "$f"
+        # si la persona lo había cambiado, sus cambios pasan al nuevo
+        case "$f" in *.rpmsave) sed -E 's,(Current=)titan$,\1oliba,; s,/usr/libexec/titan-,/usr/libexec/oliba-,g' "$f" >"$D/oliba.conf" ;; esac
+        rm -f "$f"
+    done
+    for f in "$R/etc/sddm.conf" "$D"/*; do
+        corrige "$f" 's,^(Session=)titan(\.desktop)?$,\1oliba.desktop,; s,^(Current=)titan$,\1oliba,; s,/usr/libexec/titan-,/usr/libexec/oliba-,g'
+    done
+    corrige "$R/var/lib/sddm/state.conf" 's,/titan\.desktop$,/oliba.desktop,'
+
+    # Menú de arranque
+    corrige "$R/etc/default/grub" 's,/usr/lib/titan/,/usr/lib/oliba/,g; s,/themes/linux-titan/,/themes/oliba/,g'
+    menu_arranque linux-titan oliba
+
+    # Repositorio de actualizaciones añadido a mano
+    if [ -f "$R/etc/yum.repos.d/titan.repo" ] && [ ! -e "$R/etc/yum.repos.d/oliba.repo" ]; then
+        copia "$R/etc/yum.repos.d/titan.repo"
+        sed 's/^\[titan\]/[oliba]/' "$R/etc/yum.repos.d/titan.repo" >"$R/etc/yum.repos.d/oliba.repo" &&
+            rm -f "$R/etc/yum.repos.d/titan.repo"
+    fi
+
+    # La sesión y la pantalla de entrada que ya estaban en marcha siguen llamando a los nombres antiguos (cerrar sesión,
+    # bloquear…): enlaces que desaparecen en el siguiente encendido
+    [ "${1:-}" = nuevo ] || return 0
+    # Los paquetes antiguos dejan sus carpetas vacías. Las que aún usa otra app (la suite) no se tocan
+    for d in lib/titan lib64/titan src/titan share/titan share/backgrounds/titan share/sddm/themes/titan share/icons/Titan \
+            share/icons/Titan-Dark lib/systemd/user/titan-session.target.wants share/plymouth/themes/linux-titan share/grub/themes/linux-titan; do
+        [ ! -d "$R/usr/$d" ] || [ -L "$R/usr/$d" ] || find "$R/usr/$d" -depth -type d -empty -delete
+    done
+    T="$R/etc/tmpfiles.d/oliba-traslado.conf"
+    mkdir -p "$R/etc/tmpfiles.d"
+    echo "# Se borra solo en el próximo encendido" >"$T"
+    enlace() {                 # enlace NUEVO ANTIGUO
+        [ -e "$R$1" ] || return 0
+        if [ ! -e "$R$2" ]; then rm -f "$R$2"; ln -s "$1" "$R$2" && echo "r! $2" >>"$T"; fi
+    }
+    for f in "$R"/usr/bin/oliba-* "$R"/usr/libexec/oliba-*; do
+        [ -f "$f" ] || continue
+        n="${f#"$R"}"; enlace "$n" "${n%/*}/titan-${n##*/oliba-}"
+    done
+    enlace /usr/lib/oliba /usr/lib/titan
+    enlace /usr/lib64/oliba /usr/lib64/titan
+    enlace /usr/share/oliba /usr/share/titan
+    enlace /usr/share/backgrounds/oliba /usr/share/backgrounds/titan
+    enlace /usr/share/sddm/themes/oliba /usr/share/sddm/themes/titan
+    enlace /usr/share/icons/Oliba /usr/share/icons/Titan
+    enlace /usr/share/icons/Oliba-Dark /usr/share/icons/Titan-Dark
+    echo "r! /etc/tmpfiles.d/oliba-traslado.conf" >>"$T"
+    [ -n "$R" ] || systemctl daemon-reload 2>/dev/null || :
+}
+
+animacion() {
+    P="$R/etc/plymouth/plymouthd.conf"
+    [ -f "$R/usr/share/plymouth/themes/oliba/oliba.plymouth" ] && grep -q '^Theme=linux-titan$' "$P" 2>/dev/null || return 0
+    corrige "$P" 's,^(Theme=)linux-titan$,\1oliba,'
+    [ -z "$R" ] || return 0
+    # La animación va dentro de la imagen de arranque. Si no se puede rehacer, sigue valiendo la que hay
+    if command -v dracut >/dev/null; then dracut -f --kver "$(uname -r)" >/dev/null 2>&1 || :
+    elif command -v update-initramfs >/dev/null; then update-initramfs -u >/dev/null 2>&1 || :; fi
+}
+
+volver() {
+    if [ -f "$R/etc/tmpfiles.d/oliba-traslado.conf" ]; then
+        sed -n 's/^r! //p' "$R/etc/tmpfiles.d/oliba-traslado.conf" | while read -r f; do
+            if [ -L "$R$f" ] || [ "$f" = /etc/tmpfiles.d/oliba-traslado.conf ]; then rm -f "$R$f"; fi
+        done
+    fi
+    for f in "$R/etc/sddm.conf" "$R/etc/sddm.conf.d"/*; do
+        [ "$f" = "$R/etc/sddm.conf.d/oliba.conf" ] || corrige "$f" 's,^(Session=)oliba(\.desktop)?$,\1titan.desktop,; s,^(Current=)oliba$,\1titan,; s,/usr/libexec/oliba-,/usr/libexec/titan-,g'
+    done
+    corrige "$R/var/lib/sddm/state.conf" 's,/oliba\.desktop$,/titan.desktop,'
+    corrige "$R/etc/default/grub" 's,/usr/lib/oliba/,/usr/lib/titan/,g; s,/themes/oliba/,/themes/linux-titan/,g'
+    menu_arranque oliba linux-titan
+    corrige "$R/etc/plymouth/plymouthd.conf" 's,^(Theme=)oliba$,\1linux-titan,'
+}
+
+case "${1:-}" in
+escritorio) escritorio "${2:-}" ;;
+animacion) animacion ;;
+volver) volver ;;
+*) sed -n '2,8s/^# \{0,1\}//p' "$0"; exit 1 ;;
+esac

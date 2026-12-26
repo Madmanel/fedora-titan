@@ -16,7 +16,7 @@ import traceback
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "desktop", "bin"))
-import titan_particiones as tp  # noqa: E402
+import oliba_particiones as tp  # noqa: E402
 
 T = tempfile.mkdtemp(prefix="prueba-particiones-")
 tp.ESTADO = os.path.join(T, "estado")

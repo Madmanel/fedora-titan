@@ -8,16 +8,16 @@
 
 Construir los dos paquetes, desde la raíz del repositorio:
 
-    rpmbuild -bb --define "titan_logos_dir $PWD/packaging/logos" packaging/titan-logos.spec
+    rpmbuild -bb --define "oliba_logos_dir $PWD/packaging/logos" packaging/oliba-logos.spec
 
 En la imagen de la distro:
 
-    dnf swap fedora-logos titan-logos
-    dnf install plymouth-theme-linux-titan
-    plymouth-set-default-theme linux-titan -R
+    dnf swap fedora-logos oliba-logos
+    dnf install plymouth-theme-oliba
+    plymouth-set-default-theme oliba -R
 
 El logo es de la distro. Las apps no llevan su nombre.
-`linux-titan` es solo el nombre interno del tema y de los iconos: no se cambia.
+`oliba` es solo el nombre interno del tema y de los iconos: no se cambia.
 
 ## Qué sale de cada SVG
 
@@ -34,4 +34,4 @@ El logo es de la distro. Las apps no llevan su nombre.
 
 En el menú de arranque la lechuza tiene los ojos cerrados, y así empieza la animación: primero abre uno, luego el
 otro, y después parpadea. En la animación, los ojos son imágenes aparte: si cambia el dibujo, ajustar su sitio en
-`plymouth/linux-titan.script`.
+`plymouth/oliba.script`.

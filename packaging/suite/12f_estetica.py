@@ -28,7 +28,7 @@ def cambiar(rel, pares):
 cambiar("Python/comun/tema_suite.py", [
     ("    QLabel#tituloVentana {{ color: {c['text']}; background: transparent; }}\n    \"\"\"\n",
      "    QLabel#tituloVentana {{ color: {c['text']}; background: transparent; }}\n    \"\"\" + qss_comun()\n"),
-    ("def qss_ventana(", "def qss_comun() -> str:\n    import estilo_comun\n    return estilo_comun.qss(_titan_colores())\n\n\n"
+    ("def qss_ventana(", "def qss_comun() -> str:\n    import estilo_comun\n    return estilo_comun.qss(_oliba_colores())\n\n\n"
                          "def qss_ventana("),
 ])
 

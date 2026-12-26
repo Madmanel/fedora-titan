@@ -1,7 +1,7 @@
 #!/usr/bin/python3
 """Carpetas del usuario en vez de «Mis carpetas» del disco SuiteKey.
 
-Instaladas por RPM, el «disco» de las apps sería /usr/share/titan/suite, donde no se puede escribir:
+Instaladas por RPM, el «disco» de las apps sería /usr/share/oliba/suite, donde no se puede escribir:
 Torrent y Git no podrían guardar nada con sus ajustes de fábrica."""
 import os
 from rutas import SISTEMA

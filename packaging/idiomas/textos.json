@@ -10447,9 +10447,9 @@
   "Ús: pty_run <programa> [arguments…]\n",
   "Usage: pty_run <program> [arguments…]\n"
  ],
- "Uso: titan-app-remove <id-aplicación>": [
-  "Ús: titan-app-remove <id-aplicació>",
-  "Usage: titan-app-remove <application-id>"
+ "Uso: oliba-app-remove <id-aplicación>": [
+  "Ús: oliba-app-remove <id-aplicació>",
+  "Usage: oliba-app-remove <application-id>"
  ],
  "Usuario": [
   "Usuari",
@@ -11351,9 +11351,9 @@
   "terminal;consola;shell;ordres;",
   "terminal;console;shell;commands;"
  ],
- "titan-terminal: no se encuentra la orden: {0}": [
-  "titan-terminal: no es troba l'ordre: {0}",
-  "titan-terminal: command not found: {0}"
+ "oliba-terminal: no se encuentra la orden: {0}": [
+  "oliba-terminal: no es troba l'ordre: {0}",
+  "oliba-terminal: command not found: {0}"
  ],
  "tu Bluetooth": [
   "el vostre Bluetooth",

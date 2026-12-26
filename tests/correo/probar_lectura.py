@@ -2,7 +2,7 @@
 import datetime as D, http.server, imaplib, os, socket, sys, threading, time, importlib.util, importlib.machinery
 AQUI = os.path.dirname(os.path.abspath(__file__)); sys.path[:0] = [os.path.join(AQUI, "../../desktop/bin"), AQUI]
 from email.message import EmailMessage; from email.utils import format_datetime
-import correos as C, titan_mail_html as H, titan_mail_motor as M
+import correos as C, oliba_mail_html as H, oliba_mail_motor as M
 SAL = os.environ.get("CAPTURAS")
 pedidas = []
 class Imagenes(http.server.BaseHTTPRequestHandler):
@@ -37,10 +37,10 @@ pon("Teo Blanco <teo@correo.example>", "Con cita", "Vale, nos vemos allí.\n\nEl
 pon("Boletín <hola@boletin.example>", "Tres ideas para el invierno", "Tres ideas", 4, C.columnas)
 pon("Cuentas <no-responder@cuenta.example>", "Nuevo inicio de sesión", "Nuevo inicio", 5, C.aviso)
 
-L = importlib.machinery.SourceFileLoader("a", os.path.join(sys.path[0], "titan-mail")); s = importlib.util.spec_from_loader("a", L); A = importlib.util.module_from_spec(s); L.exec_module(A)
+L = importlib.machinery.SourceFileLoader("a", os.path.join(sys.path[0], "oliba-mail")); s = importlib.util.spec_from_loader("a", L); A = importlib.util.module_from_spec(s); L.exec_module(A)
 from PySide6.QtWidgets import QApplication, QPushButton, QMessageBox; from PySide6.QtCore import QUrl
 os.makedirs(os.path.expanduser("~/.config/qt-shell"), exist_ok=True)
-app = QApplication([]); A.init_app(app, "titan-mail", "titan-mail"); v = A.Ventana(); v.show()
+app = QApplication([]); A.init_app(app, "oliba-mail", "oliba-mail"); v = A.Ventana(); v.show()
 def espera(c, q, t=15):
     f = time.time() + t
     while time.time() < f and not c(): app.processEvents(); time.sleep(.005)

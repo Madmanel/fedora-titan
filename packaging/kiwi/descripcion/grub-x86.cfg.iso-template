@@ -21,7 +21,7 @@ else
 fi
 set gfxpayload=keep
 
-set tema=$$prefix/themes/linux-titan
+set tema=$$prefix/themes/oliba
 # En UEFI el tipo de letra va dentro del GRUB firmado: con Secure Boot no admite otro
 if [ "$$grub_platform" = pc ]; then set letra=$$tema/unicode.pf2; else set letra=unicode; fi
 terminal_input console

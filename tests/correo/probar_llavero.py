@@ -1,7 +1,7 @@
 """El servicio de cuentas sobrevive a un cierre de sesión y el depósito de claves no: hay que darse cuenta y reiniciarlo."""
 import os, subprocess, sys, time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../desktop/bin"))
-import titan_cuentas as T, titan_mail_motor as M
+import oliba_cuentas as T, oliba_mail_motor as M
 
 
 def alta(correo, clave):

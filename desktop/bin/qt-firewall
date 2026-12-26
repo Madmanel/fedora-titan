@@ -1,5 +1,5 @@
 #!/usr/bin/python3 -s
-"""Cortafuegos de Titan — gestión de firewalld con firewall-cmd y tema del escritorio."""
+"""Cortafuegos de Oliba — gestión de firewalld con firewall-cmd y tema del escritorio."""
 import os
 import subprocess
 import sys
@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (
     QDialog, QMessageBox, QProgressBar, QCheckBox, QScrollArea, QSizePolicy,
 )
 
-from titan_common import accent, init_app, is_dark, theme_icon
+from oliba_common import accent, init_app, is_dark, theme_icon
 
 ENV = dict(os.environ, LC_ALL="C", LANG="C")
 
@@ -415,7 +415,7 @@ class AddPortDialog(QDialog):
 class FirewallWindow(QWidget):
     def __init__(self):
         super().__init__()
-        self.settings = QSettings("Titan", "Firewall")
+        self.settings = QSettings("Oliba", "Firewall")
         self.setWindowTitle("Cortafuegos")
         self.setWindowIcon(theme_icon("qt-firewall", "security-high"))
         self.setMinimumSize(640, 440)

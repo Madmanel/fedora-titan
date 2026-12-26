@@ -1,6 +1,6 @@
 /* Parte común de los motores de pantalla remota (rdp.c y vnc.c).
  *
- * Cada sesión es un proceso: la ventana (titan_pantalla.py) lo lanza y habla con él por la entrada y la
+ * Cada sesión es un proceso: la ventana (oliba_pantalla.py) lo lanza y habla con él por la entrada y la
  * salida estándar, una orden por línea; los textos van en base64. Si se cierra la entrada, el motor acaba:
  * nunca queda nada en marcha. La imagen va en memoria compartida (memfd) que la ventana abre por
  * /proc/PID/fd/N, así que no se copia.
@@ -18,8 +18,8 @@
  *   texto TEXTO
  *   listo
  */
-#ifndef TITAN_MOTOR_H
-#define TITAN_MOTOR_H
+#ifndef OLIBA_MOTOR_H
+#define OLIBA_MOTOR_H
 
 #define _GNU_SOURCE
 #include <errno.h>
@@ -244,7 +244,7 @@ static uint8_t *crear_imagen(int ancho, int alto)
     if (ancho < 1 || alto < 1 || ancho > 16384 || alto > 16384)
         return NULL;
     size_t n = (size_t)ancho * 4 * (size_t)alto;
-    int fd = memfd_create("titan-pantalla", MFD_CLOEXEC);
+    int fd = memfd_create("oliba-pantalla", MFD_CLOEXEC);
     if (fd < 0)
         return NULL;
     uint8_t *m = ftruncate(fd, (off_t)n) ? MAP_FAILED : mmap(NULL, n, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);

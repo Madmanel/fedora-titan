@@ -6,7 +6,7 @@ s = open(p, encoding="utf-8").read()
 a = s.index("HOME = _detect_home()")
 b = s.index("\n\n# Dentro de una suite")
 new = '''HOME = _detect_home()
-# En Titan la app va instalada como RPM y guarda sus datos en las carpetas del usuario,
+# En Oliba la app va instalada como RPM y guarda sus datos en las carpetas del usuario,
 # no en modo «portátil» (USB) junto al programa.
 PORTABLE = False
 IS_WINDOWS = sys.platform == "win32"
@@ -21,8 +21,8 @@ def platform_key():
 
 PLATFORM = platform_key()
 
-_config = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "titan" / "python"
-_data = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / "titan" / "python"
+_config = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "oliba" / "python"
+_data = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / "oliba" / "python"
 CONFIG_DIR = _config
 PYTHONS_DIR = _data / "pythons" / PLATFORM
 AI_DIR = _data / "ai"'''

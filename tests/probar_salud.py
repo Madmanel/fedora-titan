@@ -81,8 +81,8 @@ def smart(pasa=True, horas=100, **at):
 
 
 def main():
-    import titan_particiones as tp
-    import titan_salud as ts
+    import oliba_particiones as tp
+    import oliba_salud as ts
     tp.ESTADO = tempfile.mkdtemp(prefix="prueba-estado-")
 
     # lo que dice el disco

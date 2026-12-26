@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Primeros pasos
+Comment=Instalar los códecs de vídeo y sonido y Google Chrome
+Exec=/usr/bin/oliba-welcome
+Icon=oliba-welcome
+Terminal=false
+NoDisplay=true
+Categories=System;
+StartupNotify=true

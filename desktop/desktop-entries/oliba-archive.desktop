@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Compresor
+Comment=Gestor de archivos comprimidos (7-Zip)
+Exec=/usr/bin/oliba-archive %U
+Icon=oliba-archive
+Terminal=false
+NoDisplay=true
+Categories=Utility;Archiving;Compression;
+MimeType=application/zip;application/x-zip-compressed;application/x-7z-compressed;application/x-tar;application/x-compressed-tar;application/x-tar+gzip;application/gzip;application/x-gzip;application/x-bzip2;application/x-bzip;application/x-xz;application/x-xz-compressed-tar;application/x-bzip-compressed-tar;application/zstd;application/x-zstd;application/vnd.rar;application/x-rar;application/x-rar-compressed;
+Keywords=zip;7z;tar;comprimir;extraer;archivo;
+StartupNotify=true

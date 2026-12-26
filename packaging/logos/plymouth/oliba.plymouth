@@ -1,0 +1,8 @@
+[Plymouth Theme]
+Name=Oliba
+Description=Una lechuza abre los ojos mientras carga el sistema
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/oliba
+ScriptFile=/usr/share/plymouth/themes/oliba/oliba.script

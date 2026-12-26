@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import QSettings
 
-_ORG = "Titan"
+_ORG = "Oliba"
 _APP = "Store"
 
 

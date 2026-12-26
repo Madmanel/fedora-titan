@@ -13,7 +13,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-sys.path.insert(1, str(ROOT.parent / "desktop" / "bin"))   # titan_common
+sys.path.insert(1, str(ROOT.parent / "desktop" / "bin"))   # oliba_common
 sys.path.insert(0, str(ROOT / "tests"))
 
 from PySide6.QtCore import QTimer  # noqa: E402

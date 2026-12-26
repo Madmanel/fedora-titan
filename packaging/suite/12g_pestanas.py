@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-"""Pestañas estilo Chrome del escritorio (titan_common) en Radio, Música, Podcast, Torrent y Python."""
+"""Pestañas estilo Chrome del escritorio (oliba_common) en Radio, Música, Podcast, Torrent y Python."""
 import os
 import re
 import shutil
@@ -72,7 +72,7 @@ cambiar("Apps/Python/app/pythonkey/app.py", [
     (r'        ed\.close_button = QToolButton\(.*?        ed\.close_button\.clicked\.connect\([^\n]*\n', ""),
     (r"        self\.tabs\.tabBar\(\)\.setTabButton\([^\n]*\n", ""),
     (r", QTabWidget,", ","),
-    (r"^from PySide6\.QtCore import", "from titan_common import Pestanas\nfrom PySide6.QtCore import"),
+    (r"^from PySide6\.QtCore import", "from oliba_common import Pestanas\nfrom PySide6.QtCore import"),
 ])
 cambiar("Apps/Python/app/pythonkey/style.py", [
     (r"    QTabWidget::pane \{\{ border: none; \}\}\n    QTabBar \{\{.*?(?=\n    QSplitter::handle)",

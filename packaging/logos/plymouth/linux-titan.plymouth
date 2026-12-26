@@ -1,8 +1,0 @@
-[Plymouth Theme]
-Name=Oliba
-Description=Una lechuza abre los ojos mientras carga el sistema
-ModuleName=script
-
-[script]
-ImageDir=/usr/share/plymouth/themes/linux-titan
-ScriptFile=/usr/share/plymouth/themes/linux-titan/linux-titan.script

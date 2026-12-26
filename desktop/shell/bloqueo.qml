@@ -81,7 +81,7 @@ ShellRoot {
         id: lock
         locked: true
         // El script espera a este archivo para saber que ya está bloqueado (antes de suspender)
-        onSecureChanged: if (secure) Quickshell.execDetached(["touch", Quickshell.env("XDG_RUNTIME_DIR") + "/titan-bloqueada"])
+        onSecureChanged: if (secure) Quickshell.execDetached(["touch", Quickshell.env("XDG_RUNTIME_DIR") + "/oliba-bloqueada"])
 
         WlSessionLockSurface {
             id: surface

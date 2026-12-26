@@ -1,0 +1,42 @@
+#!/bin/sh
+# Arranque de la sesión Oliba sobre Wayfire
+export PATH="$HOME/.local/bin:$HOME/.local/share/qt-desktop/bin:$PATH"
+export XDG_CURRENT_DESKTOP="Oliba"
+export XDG_SESSION_TYPE="wayland"
+export QT_QPA_PLATFORM="wayland;xcb"
+export QT_QPA_PLATFORMTHEME="lxqt"
+export ELECTRON_OZONE_PLATFORM_HINT="x11"
+export MOZ_ENABLE_WAYLAND=1
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+export XCURSOR_THEME="${XCURSOR_THEME:-Adwaita}"
+export XCURSOR_SIZE="${XCURSOR_SIZE:-24}"
+
+dbus-update-activation-environment --systemd WAYLAND_DISPLAY DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE QT_QPA_PLATFORMTHEME QT_QPA_PLATFORM XDG_RUNTIME_DIR >/dev/null 2>&1
+# graphical-session.target no admite arranque manual (RefuseManualStart): se activa
+# a través de oliba-session.target (BindsTo=). Sin esto los portales no arrancan.
+# El gestor de servicios de usuario sobrevive al cierre de sesión: si quedó una sesión
+# gráfica anterior, se para primero para que los portales no sigan con su entorno viejo.
+systemctl --user stop graphical-session.target >/dev/null 2>&1 || true
+systemctl --user start oliba-session.target >/dev/null 2>&1 || true
+# Los portales no se arrancan aquí: D-Bus los pone en marcha cuando una app los pide (~26 MB).
+
+# Lo que se abre solo espera a que se vea el escritorio: así no sale antes una ventana sobre un fondo vacío
+LISTO="$XDG_RUNTIME_DIR/oliba-escritorio"
+rm -f "$LISTO"
+al_verse() { i=0; while [ ! -e "$LISTO" ] && [ "$i" -lt 600 ]; do sleep 0.2; i=$((i + 1)); done; sleep "$1"; }
+
+# Shell de Oliba (fondo, widget, lanzador, hot corner, notificaciones...)
+"$HOME/.local/bin/qt-shell-labwc" panel >/dev/null 2>&1 &
+
+# Bloqueo/suspensión y carrusel de fondos (el agente PolicyKit va dentro del shell: PolkitDialog.qml)
+# Bloquea a los 10 min y apaga la pantalla poco después; también bloquea al suspender y con loginctl lock-session
+LOCK="$HOME/.local/bin/qt-shell-labwc bloquear"
+# En una máquina virtual la pantalla no se apaga: el visor (Cajas) se quedaría sin imagen
+if systemd-detect-virt --vm --quiet 2>/dev/null; then set --
+else set -- timeout 610 'wlopm --off "*"' resume 'wlopm --on "*"'; fi
+swayidle -w timeout 600 "$LOCK" "$@" before-sleep "$LOCK" lock "$LOCK" >/dev/null 2>&1 &
+"$HOME/.local/bin/oliba-nasa-carousel" --daemon >/dev/null 2>&1 &
+# Primeros pasos (códecs y Chrome): solo hasta que se atiende la primera vez
+[ -e "${XDG_STATE_HOME:-$HOME/.local/state}/oliba/primeros-pasos" ] ||
+    (al_verse 1; exec "$HOME/.local/share/qt-desktop/bin/oliba-welcome" --inicio >/dev/null 2>&1) &
+exit 0

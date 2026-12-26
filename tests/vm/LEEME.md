@@ -1,9 +1,9 @@
 # Probar la ISO y el sistema instalado en una máquina virtual
 
-Nunca toca un disco real: todo pasa en archivos de `~/.cache/titan-vm` (o de `$TITAN_VM`). Hacen falta QEMU con KVM,
+Nunca toca un disco real: todo pasa en archivos de `~/.cache/oliba-vm` (o de `$OLIBA_VM`). Hacen falta QEMU con KVM,
 edk2-ovmf y Pillow. Las posiciones de los clics valen para 1280x800.
 
-    truncate -s 40G ~/.cache/titan-vm/uefi.img      # disco vacío
+    truncate -s 40G ~/.cache/oliba-vm/uefi.img      # disco vacío
     ./maq.sh uefi uefi.img cd /ruta/a/la.iso &      # también bios, y sb (UEFI con Secure Boot); usb en lugar de cd
     ./instala.sh && ./espera.sh                     # usa todo el disco; cuenta inventada: prueba / clave1234
     python3 q.py foto=a.png fin                     # captura y apaga

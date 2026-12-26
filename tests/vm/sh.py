@@ -3,7 +3,7 @@
 import socket,sys,time,os,re,base64
 a=sys.argv[1:]; t=60
 if a[0]=='-t': t=float(a[1]); a=a[2:]
-s=socket.socket(socket.AF_UNIX); s.connect(os.path.join(os.environ.get("TITAN_VM") or os.path.expanduser("~/.cache/titan-vm"),'consola.sock'))
+s=socket.socket(socket.AF_UNIX); s.connect(os.path.join(os.environ.get("OLIBA_VM") or os.path.expanduser("~/.cache/oliba-vm"),'consola.sock'))
 m='FIN%d'%(time.time()*1000%1e9)
 cmd=base64.b64encode(a[0].encode()).decode()
 s.sendall(b'\x15stty -echo cols 400 2>/dev/null; PS1=; PS2=\n'); time.sleep(.2)

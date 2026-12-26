@@ -12,14 +12,14 @@ from importlib.machinery import SourceFileLoader
 from importlib.util import module_from_spec, spec_from_loader
 
 BIN = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "desktop", "bin")
-BIN = os.environ.get("TITAN_BIN") or os.path.abspath(BIN)
+BIN = os.environ.get("OLIBA_BIN") or os.path.abspath(BIN)
 casa = tempfile.mkdtemp(prefix="prueba-carpeta-")
 os.environ.update(HOME=casa, XDG_CONFIG_HOME=casa, XDG_RUNTIME_DIR=casa, TMPDIR=casa, SHELL="/bin/bash",
                   QT_QPA_PLATFORM="offscreen", WAYLAND_DISPLAY=f"prueba-{os.getpid()}",
                   PYTHONDONTWRITEBYTECODE="1")
 sys.dont_write_bytecode = True
 sys.path.insert(0, BIN)
-carga = SourceFileLoader("archivos", os.path.join(BIN, "titan-files"))
+carga = SourceFileLoader("archivos", os.path.join(BIN, "oliba-files"))
 archivos = module_from_spec(spec_from_loader("archivos", carga))
 carga.exec_module(archivos)
 
@@ -29,7 +29,7 @@ popen = subprocess.Popen
 
 def lanzar(orden, **kw):
     # Lo mismo que lanza Archivos, con el Terminal de esta copia del código
-    p = popen([sys.executable, os.path.join(BIN, "titan-terminal")] + orden[1:], **kw)
+    p = popen([sys.executable, os.path.join(BIN, "oliba-terminal")] + orden[1:], **kw)
     lanzados.append(p)
     return p
 

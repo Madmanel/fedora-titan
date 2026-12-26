@@ -6,4 +6,4 @@ qt-shell-labwc panel &
 # Bloquea a los 10 min, apaga la pantalla poco después y bloquea antes de suspender
 swayidle -w timeout 600 'qt-shell-labwc bloquear' timeout 610 'wlopm --off "*"' resume 'wlopm --on "*"' before-sleep 'qt-shell-labwc bloquear' lock 'qt-shell-labwc bloquear' &
 # Carrusel de fondos
-"$HOME/.local/bin/titan-nasa-carousel" --daemon >/dev/null 2>&1 &
+"$HOME/.local/bin/oliba-nasa-carousel" --daemon >/dev/null 2>&1 &

@@ -15,7 +15,7 @@ os.environ.pop("XDG_STATE_HOME", None)
 sys.dont_write_bytecode = True
 BIN = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "desktop", "bin")
 sys.path.insert(0, BIN)
-import titan_hardware as th  # noqa: E402
+import oliba_hardware as th  # noqa: E402
 
 PCI_IDS = """8086  Intel Corporation
 \t5916  HD Graphics 620
@@ -191,11 +191,11 @@ def probar_aviso():
     e = Equipo().pci("02:00.0", "028000", "14e4", "43a0")
     th.avisar()
     assert len(e.avisos) == 1, "si vuelve a fallar, vuelve a avisar"
-    os.unlink(os.path.join(CASA, ".local/state/titan/hardware-avisado"))
+    os.unlink(os.path.join(CASA, ".local/state/oliba/hardware-avisado"))
     e.poner("proc/cmdline", "root=live rd.live.image")
     th.avisar()
     assert len(e.avisos) == 1
-    r = subprocess.run([sys.executable, "-X", "importtime", os.path.join(BIN, "titan_hardware.py")],
+    r = subprocess.run([sys.executable, "-X", "importtime", os.path.join(BIN, "oliba_hardware.py")],
                        capture_output=True, text=True, timeout=30)
     assert r.returncode == 0 and "PySide6" not in r.stderr, r.stderr[-500:]
 
@@ -216,16 +216,16 @@ def cargar(nombre):
 
 
 def probar_ayudante():
-    ruta = os.path.join(BIN, "titan-hardware-helper")
+    ruta = os.path.join(BIN, "oliba-hardware-helper")
     for mal in ([], ["vim"], ["nvidia", "vim"], ["placa:--help"], ["placa:" + "a" * 39], ["todo"], ["instalar"]):
         r = subprocess.run([sys.executable, ruta, *mal], capture_output=True, text=True, stdin=subprocess.DEVNULL,
                            timeout=30)
         assert r.returncode == 1 and not r.stdout and "Centro de control" in r.stderr, (mal, r)
 
-    ayu = cargar("titan-hardware-helper")
+    ayu = cargar("oliba-hardware-helper")
     dichos, hechas = [], []
-    import titan_paquetes
-    ayu.decir = titan_paquetes.decir = lambda **k: dichos.append(k)
+    import oliba_paquetes
+    ayu.decir = oliba_paquetes.decir = lambda **k: dichos.append(k)
 
     class Falso(ayu.Hardware):
         """Apunta lo que haría; «respuestas» dice cómo acaba cada orden."""
@@ -311,7 +311,7 @@ def probar_ayudante():
 
 def probar_pagina():
     from PySide6.QtWidgets import QApplication, QLabel, QPushButton
-    import titan_hardware_ui as ui
+    import oliba_hardware_ui as ui
     app = QApplication.instance() or QApplication([])
     ui.PaginaHardware.conectado = lambda _: red[0]
     red = [True]

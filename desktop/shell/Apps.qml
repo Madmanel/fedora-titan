@@ -83,7 +83,7 @@ Singleton {
     }
     // Dependen de lxqt-session o de X11; aquí los sustituyen los ajustes rápidos y rc.xml
     readonly property var hidden: ["lxqt-logout", "lxqt-leave", "lxqt-lockscreen", "lxqt-config-globalkeyshortcuts", "lxqt-config-session", "lxqt-panel", "qt-shell-test", "lxqt-config-appearance", "firewall-config", "nm-connection-editor", "org.mageia.dnfdragora", "org.mageia.dnfdragora-localinstall", "org.mageia.dnfdragora-updater", "xfce4-mail-reader",
-        "org.gnome.Nautilus"]   // sale como titan-files, que es quien lo abre
+        "org.gnome.Nautilus"]   // sale como oliba-files, que es quien lo abre
     readonly property var groups: [
         ["Internet", ["Network"]], ["Oficina", ["Office"]], ["Gráficos", ["Graphics"]],  // traducir al mostrar
         ["Sonido y vídeo", ["AudioVideo", "Audio", "Video"]], ["Juegos", ["Game"]],  // traducir al mostrar
@@ -182,11 +182,11 @@ Singleton {
     function closeWindow(win) { var f = family(win); f[f.length - 1].close() }
     function minimize(win) { family(win).reverse().forEach(t => t.minimized = true) }
 
-    // En Titan cada aplicación se abre una sola vez: si ya tiene ventana, se activa esa.
+    // En Oliba cada aplicación se abre una sola vez: si ya tiene ventana, se activa esa.
     function windowOf(appId) {
         if (!appId) return null
         var id = String(appId).toLowerCase().replace(/\.desktop$/, "")
-        if (id === "titan-files") id = "org.gnome.nautilus"
+        if (id === "oliba-files") id = "org.gnome.nautilus"
         var tops = root.windows
         for (var i = 0; i < tops.length; i++) {
             var t = tops[i]
@@ -207,7 +207,7 @@ Singleton {
         if (!app.runInTerminal && activate(app.id)) return
         if (app.runInTerminal) {
             // app.command ya viene separado en argumentos
-            Quickshell.execDetached([Quickshell.env("HOME") + "/.local/share/qt-desktop/bin/titan-terminal", "-e"].concat(app.command))
+            Quickshell.execDetached([Quickshell.env("HOME") + "/.local/share/qt-desktop/bin/oliba-terminal", "-e"].concat(app.command))
         } else {
             app.execute()
         }
