@@ -3,10 +3,10 @@ import os, sys, time, importlib.util, importlib.machinery
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../desktop/bin"))
 def pss():
     return round(int(next(l for l in open("/proc/self/smaps_rollup") if l.startswith("Pss:")).split()[1]) / 1024)
-L = importlib.machinery.SourceFileLoader("a", os.path.join(sys.path[0], "titan-mail")); s = importlib.util.spec_from_loader("a", L); A = importlib.util.module_from_spec(s); L.exec_module(A)
+L = importlib.machinery.SourceFileLoader("a", os.path.join(sys.path[0], "oliba-mail")); s = importlib.util.spec_from_loader("a", L); A = importlib.util.module_from_spec(s); L.exec_module(A)
 from PySide6.QtWidgets import QApplication; from PySide6.QtCore import *; from PySide6.QtTest import QTest
 os.makedirs(os.path.expanduser("~/.config/qt-shell"), exist_ok=True)   # como en una sesión de verdad
-app = QApplication([]); A.init_app(app, "titan-mail", "titan-mail"); v = A.Ventana(); v.show(); base = pss()
+app = QApplication([]); A.init_app(app, "oliba-mail", "oliba-mail"); v = A.Ventana(); v.show(); base = pss()
 def espera(c, q, t=10):
     f = time.time() + t
     while time.time() < f and not c(): app.processEvents(); time.sleep(.01)
@@ -29,7 +29,7 @@ v.e_buscar.clear(); espera(lambda: len(v.modelo.filas) == n - 4, "limpiar")
 clic(0, None); espera(lambda: v.pila.currentWidget() is v.area, "abrir"); assert v.conv.leida; ram = pss()
 
 from PySide6.QtWidgets import QPushButton, QMessageBox, QInputDialog
-import email, email.policy, glob, titan_mail_motor as M
+import email, email.policy, glob, oliba_mail_motor as M
 ENV = "/tmp/correo-prueba/enviado.eml"
 def quieto(): f = v.tareas.ex.submit(lambda: 0); espera(f.done, "cola", 20)
 def ultimo(): return email.message_from_bytes(open(ENV, "rb").read(), policy=email.policy.default)
@@ -64,7 +64,7 @@ import datetime as D
 def prog(cuando): v.redactar(para="p@p.example", cuenta=v.cuentas[0]); P.asunto.setText("Luego"); P.programar(cuando)
 prog(D.datetime.now().astimezone() + D.timedelta(hours=2)); assert v.b_programados.cuantos.text() == "1"; os.unlink(ENV); v.mirar_programados(); quieto(); assert not os.path.exists(ENV)
 v.recuperar(*[(r, c, e) for r, _, c, e in M.programados()][0]); assert P.asunto.text() == "Luego" and not M.programados(); P.descartar()
-prog(D.datetime.now().astimezone() - D.timedelta(seconds=5)); v.mirar_programados(); quieto(); assert ultimo()["Subject"] == "Luego" and not ultimo()["X-Titan-Cuenta"] and not os.listdir(M.SALIDA); print("programar bien")
+prog(D.datetime.now().astimezone() - D.timedelta(seconds=5)); v.mirar_programados(); quieto(); assert ultimo()["Subject"] == "Luego" and not ultimo()["X-Oliba-Cuenta"] and not os.listdir(M.SALIDA); print("programar bien")
 # carpeta nueva, mover y regla
 v.b_carpetas["recibidos"].click(); v.elegir_cuenta(v.cuentas[0]); espera(lambda: v.modelo.filas and all(c.cuenta is v.cuentas[0] for c in v.modelo.filas), "recibidos")
 pau = [c for c in v.modelo.filas if c.ultimo.de == "Pau Riera"]; QInputDialog.getText = staticmethod(lambda *a, **k: ("Excursión & más", True))
@@ -108,7 +108,7 @@ QTest.keyClick(P.texto, Qt.Key_B, Qt.ControlModifier); QTest.keyClicks(P.texto, 
 P.asunto.setFocus(); espera(lambda: P.asunto.hasFocus(), "foco en el asunto"); QTest.keyClick(P.asunto, Qt.Key_I, Qt.ControlModifier); espera(lambda: True, "")
 assert not P.texto.fontItalic(), "Ctrl+I en el asunto no debe tocar el texto"; P.descartar(); print("atajos de formato bien")
 # claro/oscuro en vivo, con un mensaje abierto
-import json, titan_common as T
+import json, oliba_common as T
 v.b_carpetas["recibidos"].click(); espera(lambda: len(v.modelo.filas) > 5, "recibidos"); clic(1, None); espera(lambda: v.pila.currentWidget() is v.area, "abrir")
 def fondo(): return v.grab().toImage().pixelColor(5, 300).name()
 os.makedirs(os.path.dirname(T.THEME_JSON), exist_ok=True)

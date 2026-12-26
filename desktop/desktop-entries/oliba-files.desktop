@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Archivos
+Comment=Explorador de archivos
+Exec=/usr/bin/oliba-files %U
+Icon=oliba-files
+Terminal=false
+Categories=Utility;FileManager;Core;
+Keywords=archivos;ficheros;explorador;carpetas;file manager;
+StartupNotify=true
+StartupWMClass=org.gnome.Nautilus

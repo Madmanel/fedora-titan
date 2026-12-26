@@ -1,7 +1,0 @@
-[titan]
-name=Oliba (escritorio)
-baseurl=https://madmanel.github.io/fedora-titan/repo/
-        file:///mnt/nube/Fedora%20Titan/repo
-enabled=1
-gpgcheck=0
-skip_if_unavailable=1

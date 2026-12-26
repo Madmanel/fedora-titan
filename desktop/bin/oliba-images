@@ -1,0 +1,358 @@
+#!/usr/bin/python3 -s
+"""Visor de imágenes de Oliba."""
+import json
+import os
+import sys
+
+from PySide6.QtCore import Qt, QSize, QRectF
+from PySide6.QtGui import QAction, QColor, QIcon, QImageReader, QKeySequence, QPainter, QPixmap, QTransform
+from PySide6.QtWidgets import (
+    QApplication, QMainWindow, QWidget, QVBoxLayout, QGraphicsView, QGraphicsScene,
+    QGraphicsPixmapItem, QToolBar, QListWidget, QListWidgetItem, QListWidget, QFileDialog,
+    QLabel, QStyle,
+)
+
+from oliba_common import _colores_dialogos as colores
+from oliba_idioma import carpeta
+from oliba_common import HOME, human_size, init_app, theme_icon, instancia_unica, seguir_modo, estilo, vivo
+
+IMAGE_EXT = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".tif", ".tiff", ".svg", ".avif", ".jxl"}
+THEME_FILE = os.path.join(HOME, ".config/qt-shell/theme.json")
+
+
+def load_theme():
+    try:
+        with open(THEME_FILE, encoding="utf-8") as fh:
+            return json.load(fh)
+    except Exception:
+        return {}
+
+
+def tinted_icon(name, color, fallback="image-x-generic", size=64):
+    """Icono del tema teñido de un color plano (para que se vea bien en claro y oscuro)."""
+    ic = theme_icon(name, fallback)
+    if ic.isNull():
+        return ic
+    pm = ic.pixmap(QSize(size, size))
+    if pm.isNull():
+        return ic
+    out = QPixmap(pm.size())
+    out.fill(Qt.transparent)
+    p = QPainter(out)
+    p.drawPixmap(0, 0, pm)
+    p.setCompositionMode(QPainter.CompositionMode_SourceIn)
+    p.fillRect(out.rect(), QColor(color))
+    p.end()
+    return QIcon(out)
+
+
+class ImageView(QGraphicsView):
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setScene(QGraphicsScene(self))
+        self.item = QGraphicsPixmapItem()
+        self.item.setTransformationMode(Qt.SmoothTransformation)
+        self.scene().addItem(self.item)
+        self.setRenderHints(self.renderHints())
+        self.setRenderHint(self.renderHints())
+        self.setBackgroundBrush(Qt.black)
+        self.setFrameShape(QGraphicsView.NoFrame)
+        self.setDragMode(QGraphicsView.ScrollHandDrag)
+        self.setTransformationAnchor(QGraphicsView.AnchorUnderMouse)
+        self.setAlignment(Qt.AlignCenter)
+        self.fit_mode = True
+
+    def set_pixmap(self, pm):
+        self.item.setPixmap(pm)
+        self.scene().setSceneRect(QRectF(pm.rect()))
+        if self.fit_mode:
+            self.fit()
+        else:
+            self.setTransform(QTransform())
+
+    def fit(self):
+        self.fit_mode = True
+        pm = self.item.pixmap()
+        if not pm.isNull():
+            self.resetTransform()
+            self.fitInView(self.item, Qt.KeepAspectRatio)
+            self.setDragMode(QGraphicsView.NoDrag)
+
+    def actual(self):
+        self.fit_mode = False
+        self.resetTransform()
+        self.setDragMode(QGraphicsView.ScrollHandDrag)
+
+    def zoom(self, factor):
+        self.fit_mode = False
+        self.setDragMode(QGraphicsView.ScrollHandDrag)
+        self.scale(factor, factor)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if self.fit_mode:
+            self.fit()
+
+    def wheelEvent(self, event):
+        delta = event.angleDelta().y()
+        if delta:
+            self.zoom(1.15 if delta > 0 else 1 / 1.15)
+            event.accept()
+        else:
+            super().wheelEvent(event)
+
+
+class ImagesWindow(QMainWindow):
+    def __init__(self, path=None):
+        super().__init__()
+        self.setWindowIcon(theme_icon("oliba-images", "image-x-generic"))
+        self.setWindowTitle("Visor de imágenes")
+        self.resize(1050, 720)
+        self._tema()
+        seguir_modo(lambda oscuro: self._tema())
+        self.files = []
+        self.index = -1
+        self.rotation = 0
+        self.current_pm = QPixmap()
+        self.current_path = None
+
+        central = QWidget()
+        self.setCentralWidget(central)
+        lay = QVBoxLayout(central)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(0)
+        self.view = ImageView()
+        vivo(lambda: self.view.setBackgroundBrush(QColor(self.view_bg)))
+        lay.addWidget(self.view, 1)
+
+        self.strip = QListWidget()
+        self.strip.setFlow(QListWidget.LeftToRight)
+        self.strip.setViewMode(QListWidget.IconMode)
+        self.strip.setIconSize(QSize(112, 72))
+        self.strip.setFixedHeight(112)
+        self.strip.setSpacing(6)
+        self.strip.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.strip.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        self.strip.setMovement(QListWidget.Static)
+        self.strip.setWrapping(False)
+        self.strip.itemClicked.connect(self.strip_clicked)
+        lay.addWidget(self.strip)
+
+        tb = QToolBar("Imagen")
+        tb.setMovable(False)
+        tb.setIconSize(QSize(24, 24))
+        tb.setToolButtonStyle(Qt.ToolButtonIconOnly)
+        self.addToolBar(tb)
+        def act(icon, text, shortcut, slot):
+            a = QAction(text, self)
+            vivo(lambda a=a, icon=icon: a.setIcon(tinted_icon(icon, self.fg)))
+            if shortcut:
+                a.setShortcut(QKeySequence(shortcut))
+            a.triggered.connect(slot)
+            tb.addAction(a)
+            return a
+        act("document-open", "Abrir", "Ctrl+O", self.open_dialog)
+        tb.addSeparator()
+        self.act_prev = act("go-previous", "Anterior", "Left", self.prev_image)
+        self.act_next = act("go-next", "Siguiente", "Right", self.next_image)
+        tb.addSeparator()
+        act("zoom-out", "Alejar", "Ctrl+-", lambda: self.view.zoom(1 / 1.25))
+        act("zoom-in", "Acercar", "Ctrl+=", lambda: self.view.zoom(1.25))
+        act("zoom-fit-best", "Ajustar", "Ctrl+0", self.view.fit)
+        act("zoom-original", "Tamaño real", "Ctrl+1", self.view.actual)
+        tb.addSeparator()
+        act("object-rotate-left", "Girar izquierda", "Ctrl+L", lambda: self.rotate(-90))
+        act("object-rotate-right", "Girar derecha", "Ctrl+R", lambda: self.rotate(90))
+        act("view-fullscreen", "Pantalla completa", "F11", self.toggle_fullscreen)
+
+        self.info = QLabel("")
+        estilo(self.info, lambda: f"padding: 4px 12px; color: {self.dim}; background: transparent;")
+        self.statusBar().setSizeGripEnabled(False)
+        self.statusBar().addWidget(self.info, 1)
+
+        self._fs = False
+        if path and os.path.isdir(path):
+            self.load_folder(path)
+        elif path and os.path.isfile(path):
+            self.load_folder(os.path.dirname(os.path.abspath(path)), os.path.abspath(path))
+
+    def _tema(self):
+        """Colores y hoja de estilo del modo actual (también al pasar de claro a oscuro)."""
+        theme = load_theme()
+        accent = QColor(theme.get("accent", "#007aff"))
+        dark = theme.get("mode") == "dark"
+        self.dark = dark
+        c = colores()
+        self.bg, self.bar, self.strip_bg = c["bg"], c["card"], c["card"]
+        self.fg, self.dim, self.hover, self.line = c["text"], c["dim"], c["hover"], c["line"]
+        self.view_bg = c["bg"]
+        self.setStyleSheet(
+            f"QMainWindow {{ background: {self.bg}; color: {self.fg}; }}"
+            f"QToolBar {{ background: {self.bar}; border: none; border-bottom: 1px solid {self.line};"
+            f" padding: 4px 6px; spacing: 3px; }}"
+            f"QToolBar::separator {{ background: {self.line}; width: 1px; margin: 6px 5px; }}"
+            f"QToolBar QToolButton {{ color: {self.fg}; padding: 6px 8px; border-radius: 8px; }}"
+            f"QToolBar QToolButton:hover {{ background: {self.hover}; }}"
+            f"QToolBar QToolButton:pressed {{ background: {c['sel']}; }}"
+            f"QListWidget {{ background: {self.strip_bg}; color: {self.fg}; border: none;"
+            f" border-top: 1px solid {self.line}; outline: none; }}"
+            f"QListWidget::item {{ border-radius: 7px; padding: 3px; }}"
+            f"QListWidget::item:hover {{ background: {self.hover}; }}"
+            f"QListWidget::item:selected {{ background: {c['sel']}; }}"
+            f"QScrollBar:horizontal {{ background: transparent; height: 9px; margin: 0 6px 3px 6px; }}"
+            f"QScrollBar::handle:horizontal {{ background: {self.dim}; border-radius: 4px; min-width: 32px; }}"
+            f"QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {{ width: 0; height: 0; }}"
+            f"QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal {{ background: transparent; }}"
+            f"QStatusBar {{ background: {self.bar}; color: {self.dim}; border-top: 1px solid {self.line}; }}")
+
+    def load_folder(self, folder, select=None):
+        self.files = []
+        try:
+            names = sorted(os.listdir(folder), key=str.lower)
+        except Exception:
+            names = []
+        for n in names:
+            p = os.path.join(folder, n)
+            if os.path.isfile(p) and os.path.splitext(n)[1].lower() in IMAGE_EXT:
+                self.files.append(p)
+        self.strip.clear()
+        for i, p in enumerate(self.files):
+            rd = QImageReader(p)
+            rd.setAutoTransform(True)
+            sz = rd.size()
+            if sz.isValid():
+                sc = sz.scaled(96, 64, Qt.KeepAspectRatio)
+                rd.setScaledSize(sc)
+            img = rd.read()
+            it = QListWidgetItem(QIconFromPixmap(QPixmap.fromImage(img)) if not img.isNull() else theme_icon("image-x-generic"), "")
+            it.setToolTip(os.path.basename(p))
+            it.setData(Qt.UserRole, p)
+            self.strip.addItem(it)
+        self.strip.setVisible(bool(self.files))
+        target = select or (self.files[0] if self.files else None)
+        if target:
+            try:
+                idx = self.files.index(target)
+            except ValueError:
+                idx = 0
+            self.show_index(idx)
+        else:
+            self.current_path = None
+            self.view.set_pixmap(QPixmap())
+            self.info.setText("Abre una imagen para verla")
+            self.setWindowTitle("Visor de imágenes")
+
+    def open_dialog(self):
+        start = os.path.dirname(self.current_path) if self.current_path else carpeta("PICTURES", "Imágenes")
+        path, _ = QFileDialog.getOpenFileName(self, "Abrir imagen", start,
+                                              "Imágenes (*.png *.jpg *.jpeg *.webp *.gif *.bmp *.tif *.tiff *.svg *.avif);;Todos (*)")
+        if path:
+            self.load_folder(os.path.dirname(path), os.path.abspath(path))
+
+    def show_index(self, idx):
+        if not self.files or idx < 0 or idx >= len(self.files):
+            return
+        self.index = idx
+        self.current_path = self.files[idx]
+        self.rotation = 0
+        rd = QImageReader(self.current_path)
+        rd.setAutoTransform(True)
+        img = rd.read()
+        if img.isNull():
+            self.view.set_pixmap(QPixmap())
+            self.info.setText(f"No se pudo abrir {os.path.basename(self.current_path)}")
+        else:
+            self.current_pm = QPixmap.fromImage(img)
+            self.view.set_pixmap(self.current_pm)
+            self.info.setText(f"{os.path.basename(self.current_path)}  ·  {img.width()} × {img.height()} px  ·  "
+                              f"{human_size(os.path.getsize(self.current_path))}  ·  {idx + 1}/{len(self.files)}")
+            self.setWindowTitle(f"{os.path.basename(self.current_path)} — Visor de imágenes")
+        self.strip.setCurrentRow(idx)
+        self.strip.scrollToItem(self.strip.item(idx))
+        self.act_prev.setEnabled(idx > 0)
+        self.act_next.setEnabled(idx < len(self.files) - 1)
+
+    def strip_clicked(self, item):
+        p = item.data(Qt.UserRole)
+        if p in self.files:
+            self.show_index(self.files.index(p))
+
+    def prev_image(self):
+        if self.index > 0:
+            self.show_index(self.index - 1)
+
+    def next_image(self):
+        if self.index < len(self.files) - 1:
+            self.show_index(self.index + 1)
+
+    def rotate(self, deg):
+        if self.current_pm.isNull():
+            return
+        self.rotation = (self.rotation + deg) % 360
+        t = QTransform().rotate(deg)
+        pm = self.current_pm.transformed(t, Qt.SmoothTransformation)
+        self.view.set_pixmap(pm)
+        if self.rotation == 180:
+            self.view.fit()
+        self.info.setText(f"{os.path.basename(self.current_path)}  ·  girada {self.rotation}°  ·  {self.index + 1}/{len(self.files)}")
+
+    def toggle_fullscreen(self):
+        self._fs = not self._fs
+        if self._fs:
+            self.showFullScreen()
+        else:
+            self.showNormal()
+
+    def keyPressEvent(self, event):
+        if event.key() == Qt.Key_Escape and self._fs:
+            self._fs = False
+            self.showNormal()
+            return
+        super().keyPressEvent(event)
+
+    def dragEnterEvent(self, event):
+        if event.mimeData().hasUrls():
+            event.acceptProposedAction()
+
+    def dropEvent(self, event):
+        for url in event.mimeData().urls():
+            p = url.toLocalFile()
+            if os.path.isdir(p):
+                self.load_folder(p)
+                break
+            if os.path.isfile(p):
+                self.load_folder(os.path.dirname(p), p)
+                break
+
+
+def QIconFromPixmap(pm):
+    from PySide6.QtGui import QIcon
+    return QIcon(pm)
+
+
+def main():
+    app = QApplication(sys.argv)
+    init_app(app, "oliba-images", "oliba-images")
+    path = sys.argv[1] if len(sys.argv) > 1 else None
+    ventana = []
+
+    def recibir(a, cwd):
+        if not a:
+            return
+        p = os.path.abspath(os.path.join(cwd or "", a[0]))
+        if os.path.isdir(p):
+            ventana[0].load_folder(p)
+        elif os.path.isfile(p):
+            ventana[0].load_folder(os.path.dirname(p), p)
+
+    if not instancia_unica("oliba-images", sys.argv[1:], recibir):
+        return 0
+    w = ImagesWindow(path)
+    ventana.append(w)
+    w.setAcceptDrops(True)
+    w.show()
+    return app.exec()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

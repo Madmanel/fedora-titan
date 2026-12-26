@@ -2,7 +2,7 @@
 set -e
 if [ "$1" = remove ] || [ "$1" = purge ]; then
     for s in wayfire weston; do
-        dpkg-divert --quiet --package titan-desktop --remove --rename \
-            --divert /usr/share/titan/$s.desktop.original /usr/share/wayland-sessions/$s.desktop || :
+        dpkg-divert --quiet --package oliba-desktop --remove --rename \
+            --divert /usr/share/oliba/$s.desktop.original /usr/share/wayland-sessions/$s.desktop || :
     done
 fi

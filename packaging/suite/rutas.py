@@ -8,7 +8,7 @@ TRABAJO = os.environ.get("SUITE_TRABAJO") or os.path.join(CONSTRUCCION, "suite")
 STAGE = os.path.join(TRABAJO, "arbol")
 SPECS = os.path.join(TRABAJO, "specs")
 RPMS = os.path.join(TRABAJO, "rpms")
-SISTEMA = os.path.join(STAGE, "usr/share/titan/suite/Sistema")
+SISTEMA = os.path.join(STAGE, "usr/share/oliba/suite/Sistema")
 # De aquí los coge packaging/iso/aplicar_seleccion.sh
 LOCALES = os.path.join(CONSTRUCCION, "rpms-locales")
 

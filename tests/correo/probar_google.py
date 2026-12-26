@@ -20,7 +20,7 @@ def servir():
     Gio.bus_own_name_on_connection(con, "org.gnome.OnlineAccounts", 0, lambda *_: listo.set(), None)
     GLib.MainLoop.new(ctx, False).run()
 threading.Thread(target=servir, daemon=True).start(); assert listo.wait(5)
-import titan_mail_motor as M
+import oliba_mail_motor as M
 c, = M.cuentas(); assert c.oauth
 l, n = c.listar("recibidos"); assert n > 20; print("entra con permiso OAuth2:", n, "mensajes")
 c.enviar(c.componer("lucia@correo.example", "Con permiso", "Hola")); assert "Con permiso" in open("/tmp/correo-prueba/enviado.eml").read(); print("envía con permiso OAuth2")

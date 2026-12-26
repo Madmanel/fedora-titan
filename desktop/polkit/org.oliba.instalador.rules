@@ -1,0 +1,6 @@
+// En la sesión en vivo de la ISO, el usuario «liveuser» no tiene contraseña: el instalador no la pide.
+// El ayudante comprueba además que el equipo haya arrancado desde la ISO.
+polkit.addRule(function(action, subject) {
+    if (action.id == "org.oliba.instalador" && subject.user == "liveuser" && subject.local && subject.active)
+        return polkit.Result.YES;
+});

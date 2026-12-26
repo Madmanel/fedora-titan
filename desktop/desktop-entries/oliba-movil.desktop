@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Móvil
+Comment=Notificaciones, mensajes, archivos, pantalla y llamadas de tu móvil Android
+Exec=/usr/bin/oliba-movil %F
+Icon=oliba-movil
+Terminal=false
+Categories=Network;Utility;
+Keywords=android;telefono;movil;sms;whatsapp;kdeconnect;scrcpy;pantalla;
+StartupNotify=true

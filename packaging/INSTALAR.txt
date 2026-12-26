@@ -4,9 +4,9 @@ Oliba 45 — instalación, prueba y actualizaciones
 CONTENIDO DE ESTA CARPETA
 -------------------------
 - Oliba-45-x86_64.iso            Imagen Live/instalable de Oliba 45 (BIOS y UEFI).
-- titan-desktop-*.rpm            Escritorio de Oliba para instalar en un Fedora 45 ya existente.
+- oliba-desktop-*.rpm            Escritorio de Oliba para instalar en un Fedora 45 ya existente.
 - repo/                          Repositorio dnf (RPM + metadatos) para actualizaciones.
-- titan.repo                     Configuración de dnf para añadir el repositorio de Oliba.
+- oliba.repo                     Configuración de dnf para añadir el repositorio de Oliba.
 
 PROBAR EN OTRO ORDENADOR (USB)
 ------------------------------
@@ -22,19 +22,19 @@ PROBAR EN OTRO ORDENADOR (USB)
 
 INSTALAR EL ESCRITORIO EN UN FEDORA 45 EXISTENTE
 ------------------------------------------------
-      sudo dnf install ./titan-desktop-*.rpm
-      sudo cp titan.repo /etc/yum.repos.d/titan.repo
+      sudo dnf install ./oliba-desktop-*.rpm
+      sudo cp oliba.repo /etc/yum.repos.d/oliba.repo
    Cierra sesión y elige la sesión "Oliba" en SDDM.
 
 ACTUALIZACIONES DESDE LOS REPOSITORIOS DE FEDORA
 ------------------------------------------------
 - Oliba usa los repositorios oficiales de Fedora (fedora, updates) para el
   sistema y las dependencias.
-- Las mejoras propias se publican como nuevas versiones de titan-desktop en el
-  repositorio de Oliba (titan.repo) y en GitHub.
+- Las mejoras propias se publican como nuevas versiones de oliba-desktop en el
+  repositorio de Oliba (oliba.repo) y en GitHub.
 - Para ver y aplicar actualizaciones:
       sudo dnf check-update
-      sudo dnf upgrade titan-desktop
+      sudo dnf upgrade oliba-desktop
   También aparecen en la Tienda (Actualizaciones). Para administración avanzada,
   abre la Tienda y entra en el menú ☰ → "Paquetes del sistema…".
 

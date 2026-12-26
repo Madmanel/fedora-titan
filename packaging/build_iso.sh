@@ -6,7 +6,7 @@
 set -euo pipefail
 
 REPO_DIR=$(cd "$(dirname "$0")/.." && pwd)
-W="${TITAN_BUILD_DIR:-$(dirname "$REPO_DIR")/fedora-titan-build}"
+W="${OLIBA_BUILD_DIR:-$(dirname "$REPO_DIR")/fedora-titan-build}"
 VERSION="${1:-$(cat "$REPO_DIR/VERSION")}"
 ORIG="$W/Fedora-LXQt-Live-45-1.4.x86_64.iso"
 ISO="$W/Oliba-45-x86_64.iso"

@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Bloc de notas
+Comment=Editor de texto rápido
+Exec=/usr/bin/oliba-notes %F
+Icon=oliba-notes
+Terminal=false
+Categories=Utility;TextEditor;
+Keywords=notas;bloc;editor;texto;apuntes;
+MimeType=text/plain;
+StartupNotify=true

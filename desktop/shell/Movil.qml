@@ -28,7 +28,7 @@ Singleton {
         "telephony.ringing", "telephony.talking", "telephony.missed", "telephony.canceled",
         "share.complete", "share.text"]
 
-    function abrir() { Quickshell.execDetached(["titan-movil"]) }
+    function abrir() { Quickshell.execDetached(["oliba-movil"]) }
 
     // -------------------------------------------------- tarjetas
     function buscar(clave) {
@@ -56,7 +56,7 @@ Singleton {
         Notifs.latestApp = app
     }
     function icono(app) {
-        return Quickshell.iconPath(String(app).toLowerCase().replace(/ /g, "-"), "titan-movil")
+        return Quickshell.iconPath(String(app).toLowerCase().replace(/ /g, "-"), "oliba-movil")
     }
 
     // -------------------------------------------------- órdenes
@@ -104,7 +104,7 @@ Singleton {
     Process {
         id: llamada
         property string accion: "estado"
-        command: ["titan-movil-llamada", accion]
+        command: ["oliba-movil-llamada", accion]
         stdout: StdioCollector {
             onStreamFinished: {
                 var r = {}
@@ -132,7 +132,7 @@ Singleton {
                 var f = text.split("\n").find(x => x.split("/").pop().startsWith(base))
                 if (!f) return      // era un envío del PC: de eso informa la app
                 root.poner({ clave: "archivo:" + f, tipo: "archivo", app: "Móvil", titulo: "Archivo recibido", texto: f.split("/").pop(), dato: f })
-                root.anotar("Móvil", "Archivo recibido", f.split("/").pop(), root.icono("titan-movil"))
+                root.anotar("Móvil", "Archivo recibido", f.split("/").pop(), root.icono("oliba-movil"))
             }
         }
     }
@@ -188,7 +188,7 @@ Singleton {
         case "telephony.canceled": quitar("llamada"); return
         case "telephony.missed":
             quitar("llamada")
-            anotar("Teléfono", "Llamada perdida", quien(p), Quickshell.iconPath("call-stop-symbolic", "titan-movil"))
+            anotar("Teléfono", "Llamada perdida", quien(p), Quickshell.iconPath("call-stop-symbolic", "oliba-movil"))
             return
         case "share.complete":
             if (p.success) { recibido.nombre = p.file || ""; recibido.running = true }

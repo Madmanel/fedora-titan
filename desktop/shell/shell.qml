@@ -28,9 +28,9 @@ ShellRoot {
             Claridad {   // debajo del fondo: no se ve
                 id: claridad
                 sourceItem: fondo
-                zona: Qt.rect(parent.width - titanConky.margins.right - titanConky.width, titanConky.margins.top,
-                              titanConky.width, titanConky.height)
-                readonly property bool laDelWidget: ventanaFondo.screen === titanConky.screen
+                zona: Qt.rect(parent.width - olibaConky.margins.right - olibaConky.width, olibaConky.margins.top,
+                              olibaConky.width, olibaConky.height)
+                readonly property bool laDelWidget: ventanaFondo.screen === olibaConky.screen
                 onClaraChanged: if (laDelWidget) root.widgetSobreClaro = clara
                 onMedidaChanged: if (laDelWidget) root.widgetListo = true
             }
@@ -41,7 +41,7 @@ ShellRoot {
                 onListoChanged: if (listo) { root.listo = true; claridad.medir() }
                 onStatusChanged: if (status === Image.Error) root.listo = true   // sin fondo, pero con escritorio
                 opacity: root.listo ? 1 : 0
-                // Cuando ya se ha pintado del todo, el archivo avisa a titan-wayfire-session, que abre las ventanas de inicio.
+                // Cuando ya se ha pintado del todo, el archivo avisa a oliba-wayfire-session, que abre las ventanas de inicio.
                 // No basta con que acabe el fundido: con gráficos por software, el primer fotograma puede tardar mucho más
                 property int pintados: 0
                 onOpacityChanged: if (opacity === 1 && Window.window) Window.window.update()
@@ -49,14 +49,14 @@ ShellRoot {
                     target: fondo.Window.window
                     enabled: root.listo && fondo.opacity === 1 && fondo.pintados < 2
                     function onFrameSwapped() {
-                        if (++fondo.pintados === 2) Quickshell.execDetached(["touch", Quickshell.env("XDG_RUNTIME_DIR") + "/titan-escritorio"])
+                        if (++fondo.pintados === 2) Quickshell.execDetached(["touch", Quickshell.env("XDG_RUNTIME_DIR") + "/oliba-escritorio"])
                         else fondo.Window.window.update()
                     }
                 }
                 Behavior on opacity { NumberAnimation { duration: 350; easing.type: Easing.OutCubic } }
             }
             RectangularShadow {   // mancha difusa bajo el widget, solo si el fondo tiene ahí mucho contraste
-                visible: opacity > 0 && titanConky.visible && !titanConky.hasBg && claridad.laDelWidget
+                visible: opacity > 0 && olibaConky.visible && !olibaConky.hasBg && claridad.laDelWidget
                 x: claridad.zona.x - 20; y: claridad.zona.y - 20; width: claridad.zona.width + 40; height: claridad.zona.height + 40
                 radius: 40; blur: 70
                 color: claridad.clara ? "white" : "black"
@@ -96,7 +96,7 @@ ShellRoot {
     property bool hayPantalla: true
     onPantallaChanged: { hayPantalla = false; reabrir.restart() }
     Timer { id: reabrir; interval: 300; onTriggered: root.hayPantalla = root.pantalla !== null }
-    TitanConky { id: titanConky; listo: root.widgetListo && root.hayPantalla; sobreClaro: root.widgetSobreClaro; onBellClicked: root.only(notifMenu) }
+    OlibaConky { id: olibaConky; listo: root.widgetListo && root.hayPantalla; sobreClaro: root.widgetSobreClaro; onBellClicked: root.only(notifMenu) }
     Launcher {
         id: launcher
         onQuickRequested: {
@@ -118,7 +118,7 @@ ShellRoot {
     SessionMenu { id: power }
     CalendarMenu { id: calendar }
     NotifsMenu { id: notifMenu }
-    Notifications { below: titanConky; covered: calendar.open || quick.open || power.open || notifMenu.open }
+    Notifications { below: olibaConky; covered: calendar.open || quick.open || power.open || notifMenu.open }
     Osd { suppressed: quick.open }
     PolkitDialog {}   // agente PolicyKit (contraseña de administrador)
 

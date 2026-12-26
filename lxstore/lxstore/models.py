@@ -7,7 +7,7 @@ from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from typing import Iterable, Optional
 
-from titan_idioma import coma
+from oliba_idioma import coma
 from . import motor
 
 # ---------------------------------------------------------------------------

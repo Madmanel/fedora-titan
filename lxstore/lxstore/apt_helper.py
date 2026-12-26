@@ -1,7 +1,7 @@
 """Ayudante de línea de órdenes para apt (Debian). Mismas órdenes y eventos que dnf_helper.py.
 
 Las consultas se hacen como el usuario, con python-apt. Lo que cambia el sistema lo hace este
-mismo módulo como administrador: la parte de usuario lanza `pkexec titan-apt-helper` y reenvía
+mismo módulo como administrador: la parte de usuario lanza `pkexec oliba-apt-helper` y reenvía
 sus eventos. No queda nada en memoria al terminar.
 
     upgrades | info <paquete>… | search <patrón> | installed | preview-remove <paquete>…
@@ -24,14 +24,14 @@ import time
 from pathlib import Path
 from typing import Any, Iterable
 
-ADMIN = "/usr/libexec/titan-apt-helper"
+ADMIN = "/usr/libexec/oliba-apt-helper"
 HISTORIAL = Path("/var/log/apt")
 LISTAS = Path("/var/lib/apt/lists")
-REGISTRO = "/var/log/titan-tienda.log"
+REGISTRO = "/var/log/oliba-tienda.log"
 # Las listas de paquetes se renuevan solas al buscar actualizaciones si son más viejas que esto
 CADUCIDAD = 6 * 3600
 # Quitarlos dejaría el equipo sin escritorio
-PROTEGIDOS = {"titan-desktop", "wayfire", "quickshell", "sddm", "network-manager"}
+PROTEGIDOS = {"oliba-desktop", "wayfire", "quickshell", "sddm", "network-manager"}
 
 CANCELADO = "Operación cancelada."
 SIN_PERMISO = "Autorización cancelada o denegada. No se han aplicado cambios."
@@ -77,7 +77,7 @@ def friendly_error(texto: str) -> str:
 def abrir_cache():
     import apt
     import apt_pkg
-    idioma = (os.environ.get("TITAN_IDIOMA") or os.environ.get("LANG") or "")[:2]
+    idioma = (os.environ.get("OLIBA_IDIOMA") or os.environ.get("LANG") or "")[:2]
     if idioma.isalpha() and idioma != "en":   # descripciones traducidas, si Debian las tiene
         apt_pkg.config.clear("Acquire::Languages")
         for codigo in (idioma, "en"):
@@ -386,7 +386,7 @@ def marcar_deshacer(cache, pasos: list[str]) -> None:
 
 
 def _orden_admin(accion: str, datos: list[str]) -> list[str]:
-    idioma = os.environ.get("TITAN_IDIOMA") or os.environ.get("LANG") or ""
+    idioma = os.environ.get("OLIBA_IDIOMA") or os.environ.get("LANG") or ""
     return ["pkexec", ADMIN, accion, idioma if _IDIOMA.fullmatch(idioma) else "C.UTF-8", *datos]
 
 
@@ -517,7 +517,7 @@ def _aplicar(accion: str, datos: list[str]) -> None:
     for opcion in ("--force-confdef", "--force-confold"):
         apt_pkg.config.set("DPkg::Options::", opcion)
     # Solo lo pone el ayudante de Hardware (pkexec limpia el entorno de quien lo abre)
-    if os.environ.get("TITAN_SIN_RECOMENDADOS"):
+    if os.environ.get("OLIBA_SIN_RECOMENDADOS"):
         apt_pkg.config.set("APT::Install-Recommends", "false")
     apt_pkg.config.set("CommandLine::AsString", " ".join(["Tienda:", accion, *datos])[:300])
 
@@ -585,7 +585,7 @@ def _datos_validos(accion: str, datos: list[str]) -> bool:
 
 
 def main_admin(argv: list[str]) -> int:
-    """Punto de entrada de titan-apt-helper: <acción> <idioma> [datos]…"""
+    """Punto de entrada de oliba-apt-helper: <acción> <idioma> [datos]…"""
     global _salida
     if os.geteuid() != 0 or len(argv) < 3 or not _IDIOMA.fullmatch(argv[2].replace("C.", "en.")) \
             or not _datos_validos(argv[1], argv[3:]):

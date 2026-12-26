@@ -1,6 +1,6 @@
 """q.py ACCIÓN… : maneja la máquina. pulsa=x,y (0 a 1) · texto=abc · tecla=ret · espera=s · foto=a.png · fin"""
 import json,os,socket,sys,time
-os.chdir(os.environ.get("TITAN_VM") or os.path.expanduser("~/.cache/titan-vm"))
+os.chdir(os.environ.get("OLIBA_VM") or os.path.expanduser("~/.cache/oliba-vm"))
 s=socket.socket(socket.AF_UNIX); s.connect("qmp.sock"); f=s.makefile("rw"); f.readline()
 def c(x,**a):
     f.write(json.dumps({"execute":x,"arguments":a})+"\n"); f.flush()

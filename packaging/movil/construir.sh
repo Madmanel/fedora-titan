@@ -1,11 +1,11 @@
 #!/bin/bash
 # Construye los RPM de kcd y scrcpy, que la app «Móvil» necesita y Fedora no tiene.
-# Uso: packaging/movil/construir.sh [carpeta de destino]   (por defecto ~/titan-instalar)
+# Uso: packaging/movil/construir.sh [carpeta de destino]   (por defecto ~/oliba-instalar)
 # Antes, una sola vez:  sudo dnf builddep packaging/movil/kcd.spec packaging/movil/scrcpy.spec
 set -euo pipefail
 AQUI=$(cd "$(dirname "$0")" && pwd)
-DESTINO=${1:-$HOME/titan-instalar}
-TOP=${TITAN_MOVIL_TOP:-$HOME/.cache/titan-movil-rpm}
+DESTINO=${1:-$HOME/oliba-instalar}
+TOP=${OLIBA_MOVIL_TOP:-$HOME/.cache/oliba-movil-rpm}
 mkdir -p "$TOP/SOURCES" "$DESTINO"
 
 bajar() {   # bajar URL ARCHIVO SHA256
@@ -23,7 +23,7 @@ bajar $G/Genymobile/scrcpy/archive/refs/tags/v5.2.tar.gz scrcpy-5.2.tar.gz \
 bajar $G/Genymobile/scrcpy/releases/download/v5.2/scrcpy-server-v5.2 scrcpy-server-v5.2 \
     24c077cb675b72adfa759e9d46a561585201a999fba172e196de85c71aae7e56
 
-for p in ${TITAN_MOVIL_PAQUETES:-kcd scrcpy}; do
+for p in ${OLIBA_MOVIL_PAQUETES:-kcd scrcpy}; do
     nice rpmbuild -bb --define "_topdir $TOP" --define "_smp_mflags -j4" ${RPMBUILD_OPTS:-} "$AQUI/$p.spec"
 done
 find "$TOP/RPMS" -name '*.rpm' -newer "$TOP/SOURCES" -exec cp -v {} "$DESTINO/" \;

@@ -5,19 +5,19 @@ pantalla antes de que dibuje el siguiente.
 
 | Momento | Quién dibuja | Qué se hace |
 |---|---|---|
-| Menú | GRUB | Tema `linux-titan` (`packaging/logos/grub`), en gráficos. Lo usan las ISO; en un sistema instalado, el menú va oculto |
+| Menú | GRUB | Tema `oliba` (`packaging/logos/grub`), en gráficos. Lo usan las ISO; en un sistema instalado, el menú va oculto |
 | Núcleo | consola | `loglevel=3`, cursor apagado y color 0 de la consola cambiado a `#0f0f13` (`vt.default_red/grn/blu`) |
-| Animación | Plymouth | No se cierra: `plymouth deactivate` la deja quieta y suelta la gráfica (`desktop/arranque/titan-animacion soltar`) |
+| Animación | Plymouth | No se cierra: `plymouth deactivate` la deja quieta y suelta la gráfica (`desktop/arranque/oliba-animacion soltar`) |
 | Entrada | SDDM | Aparece suavemente desde ese color y, al entrar, vuelve a él |
-| Fondo de la entrada | Xorg o Weston | El mismo color hasta que dibuja SDDM: `titan-fondo-entrada` (Debian) y `titan-entrada` con `weston-entrada.ini` (Fedora) |
+| Fondo de la entrada | Xorg o Weston | El mismo color hasta que dibuja SDDM: `oliba-fondo-entrada` (Debian) y `oliba-entrada` con `weston-entrada.ini` (Fedora) |
 | Escritorio | Wayfire y Quickshell | `background_color` de Wayfire; el fondo, el reloj y la línea superior salen a la vez, cuando el fondo está cargado |
 
-`titan-animacion.service` cierra Plymouth cuando la gráfica ya enseña la imagen de otro programa, y ahí termina: no
+`oliba-animacion.service` cierra Plymouth cuando la gráfica ya enseña la imagen de otro programa, y ahí termina: no
 queda nada en memoria. Al soltar la gráfica hay que dejar libre también la consola: Plymouth la deja en modo gráfico, y
 Xorg, que pide cambiar a otra, se quedaba esperando para siempre. Las ventanas que se abren solas (Instalador, Primeros pasos) esperan al archivo
-`$XDG_RUNTIME_DIR/titan-escritorio`, que crea el escritorio cuando el fondo ya está pintado.
+`$XDG_RUNTIME_DIR/oliba-escritorio`, que crea el escritorio cuando el fondo ya está pintado.
 
-Al apagar o reiniciar, `logind.conf.d/10-titan.conf` quita el aviso de texto («Broadcast message…»), que se veía un momento
+Al apagar o reiniciar, `logind.conf.d/10-oliba.conf` quita el aviso de texto («Broadcast message…»), que se veía un momento
 al cerrarse el escritorio. Vale para el menú de sesión, SDDM y cualquier app.
 
 ## Ver los mensajes si algo falla
@@ -36,7 +36,7 @@ Ya está en `packaging/kiwi/descripcion`:
   salían unas veinte líneas de error.
 - `config.xml`: `bootloader-theme` y las opciones del núcleo (`kernelcmdline`).
 - `config.sh`: copia `unicode.pf2` a la carpeta del tema, porque el menú necesita un tipo de letra.
-- El tema va en `plymouth-theme-linux-titan`, desde la 46.1.0-3.
+- El tema va en `plymouth-theme-oliba`, desde la 46.1.0-3.
 
 Fedora instalada junto a otro sistema: el menú se ve, y sale con el tema de la ISO y en español
 (`desktop/arranque/grub-menu.sh`, que `/etc/default/grub` lee; el Instalador copia el tema a `/boot/grub2/themes`). Si no

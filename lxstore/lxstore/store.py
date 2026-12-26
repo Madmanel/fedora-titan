@@ -126,7 +126,7 @@ def _helper_env() -> dict:
     env = dict(C_ENV)
     env["PYTHONPATH"] = PACKAGE_ROOT + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
     env["PYTHONIOENCODING"] = "utf-8"
-    env["TITAN_IDIOMA"] = os.environ.get("LC_ALL") or os.environ.get("LANG") or ""   # C_ENV lo pisa
+    env["OLIBA_IDIOMA"] = os.environ.get("LC_ALL") or os.environ.get("LANG") or ""   # C_ENV lo pisa
     return env
 
 

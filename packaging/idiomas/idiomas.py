@@ -11,7 +11,7 @@ puede elegir según si el valor está vacío: «{0} archivo{1}» → «{0} {1?fi
 no_traducir.json: textos en castellano que no lee nadie o que deben quedarse como están.
 Un texto que además se guarda o se compara (una categoría del menú, un ajuste) no puede cambiar en el código: su
 línea, o la primera de su instrucción, lleva el comentario «traducir al mostrar», y quien lo enseña llama a
-titan_idioma.para(…) o a Idioma.t(…).
+oliba_idioma.para(…) o a Idioma.t(…).
 Lo que no está en textos.json se queda en castellano, así que una app a medio traducir funciona igual."""
 import ast
 import json
@@ -134,9 +134,9 @@ def traducir_python(fuente, modulo, vale):
                    and not (isinstance(n, ast.ImportFrom) and n.module == "__future__"))
     # Nada traducido va antes de la primera instrucción, así que su posición no ha cambiado
     donde = inicio[(primero.decorator_list[0] if getattr(primero, "decorator_list", None) else primero).lineno - 1]
-    nuevo = (nuevo[:donde] + b"from titan_idioma import para as _t_; _t_ = _t_(%r); " % modulo
+    nuevo = (nuevo[:donde] + b"from oliba_idioma import para as _t_; _t_ = _t_(%r); " % modulo
              + nuevo[donde:]) if not isinstance(primero, (ast.FunctionDef, ast.ClassDef, ast.If, ast.Try, ast.For, ast.With)) \
-        else (nuevo[:donde] + b"from titan_idioma import para as _t_; _t_ = _t_(%r)\n" % modulo + nuevo[donde:])
+        else (nuevo[:donde] + b"from oliba_idioma import para as _t_; _t_ = _t_(%r)\n" % modulo + nuevo[donde:])
     nuevo = nuevo.decode()
     ast.parse(nuevo)
     return nuevo, set(usados.values())
@@ -211,7 +211,7 @@ def leer(ruta):
 
 def aplicar(raiz):
     textos = cargar("textos.json")
-    destino = os.path.join(raiz, "usr/share/titan/idiomas")
+    destino = os.path.join(raiz, "usr/share/oliba/idiomas")
     usados = {}
 
     def guardar(ruta, s):
@@ -224,7 +224,7 @@ def aplicar(raiz):
     for carpeta, _, nombres in os.walk(raiz):
         for n in sorted(nombres):
             ruta = os.path.join(carpeta, n)
-            if os.path.islink(ruta) or n == "titan_idioma.py":
+            if os.path.islink(ruta) or n == "oliba_idioma.py":
                 continue
             modulo = re.sub(r"\.(py|qml)$", "", n)
             if n.endswith(".qml") and "/sddm/" not in ruta and n != "Idioma.qml":
@@ -299,7 +299,7 @@ def encontrados(parece=parece_texto):
             t.update((x, "") for _, x in re.findall(r"(?m)^(Name|GenericName|Comment|Keywords)=(.+)", leer(ruta)))
         elif base.endswith(".policy"):
             t.update((x, "") for _, x in re.findall(r"<(description|message)>([^<]+)<", leer(ruta)))
-        elif es_python(ruta) and base != "titan_idioma.py":
+        elif es_python(ruta) and base != "oliba_idioma.py":
             f = leer(ruta)
             for n in textos_python(ast.parse(f)):
                 k = clave(n)

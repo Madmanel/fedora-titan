@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<policyconfig>
+  <!-- Buscar novedades no cambia ningún programa: sin contraseña para quien está delante del equipo -->
+  <action id="org.oliba.apt.refresh">
+    <description>Actualizar las listas de paquetes</description>
+    <message>La Tienda necesita permiso para buscar novedades en los repositorios</message>
+    <icon_name>oliba-store</icon_name>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/oliba-apt-helper</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">refresh</annotate>
+  </action>
+  <action id="org.oliba.apt.install">
+    <description>Instalar programas</description>
+    <message>La Tienda necesita permiso para instalar programas</message>
+    <icon_name>oliba-store</icon_name>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/oliba-apt-helper</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">install</annotate>
+  </action>
+  <action id="org.oliba.apt.remove">
+    <description>Quitar programas</description>
+    <message>La Tienda necesita permiso para quitar programas</message>
+    <icon_name>oliba-store</icon_name>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/oliba-apt-helper</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">remove</annotate>
+  </action>
+  <action id="org.oliba.apt.upgrade">
+    <description>Actualizar programas</description>
+    <message>La Tienda necesita permiso para actualizar programas</message>
+    <icon_name>oliba-store</icon_name>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/oliba-apt-helper</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">upgrade</annotate>
+  </action>
+  <action id="org.oliba.apt.upgrade-all">
+    <description>Actualizar el sistema</description>
+    <message>La Tienda necesita permiso para actualizar el sistema</message>
+    <icon_name>oliba-store</icon_name>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/oliba-apt-helper</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">upgrade-all</annotate>
+  </action>
+  <action id="org.oliba.apt.undo">
+    <description>Revertir cambios de programas</description>
+    <message>La Tienda necesita permiso para revertir una instalación</message>
+    <icon_name>oliba-store</icon_name>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/oliba-apt-helper</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">undo</annotate>
+  </action>
+</policyconfig>

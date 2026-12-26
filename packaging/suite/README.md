@@ -11,8 +11,8 @@ de Wayfire, sin negritas, Adwaita Sans, datos en `~/.local/share/<app>`) y const
   `pdfparade`, `taskora` y `visor-imagenes`.
 - **Visor de imágenes** sustituye a Fotos: usa el nombre y el icono del antiguo visor,
   es el predeterminado para todos los formatos de imagen y la app antigua se retira.
-- Los diálogos estándar de Qt (mensajes, archivos, entrada, color) siguen el tema de Titan
-  y se traducen al español; GTK/portal usan `titan-gtk-theme`.
+- Los diálogos estándar de Qt (mensajes, archivos, entrada, color) siguen el tema de Oliba
+  y se traducen al español; GTK/portal usan `oliba-gtk-theme`.
 - Los lanzadores quedan en `/usr/libexec/<app>`, las entradas en
   `/usr/share/applications/<app>.desktop` y los datos en `~/.local/share/<app>`.
 
@@ -24,7 +24,7 @@ de Wayfire, sin negritas, Adwaita Sans, datos en `~/.local/share/<app>`) y const
 - `12f_estetica.py` y `estilo_comun.py`: títulos, botones, listas, casillas y barras como en el Centro de control
   y Archivos, y arreglos propios de cada app.
 - `12g_pestanas.py` y `pestanas_suite.py`: pestañas estilo Chrome con el componente común del escritorio
-  (`titan_common.BarraPestanas`). Por eso los RPM exigen `titan-desktop >= 1.3-27`.
+  (`oliba_common.BarraPestanas`). Por eso los RPM exigen `oliba-desktop >= 1.3-27`.
 - `12h_sin_marca.py` (y sus partes en `12e_medianas.py` y `16_connorai.py`): dentro de la ventana no se repite el
   logo, el nombre, el lema ni la versión de la app.
 - `12i_musica_archivos.py`: Música abre los archivos y carpetas que se le pasan y declara los tipos de audio.
@@ -45,7 +45,7 @@ de Wayfire, sin negritas, Adwaita Sans, datos en `~/.local/share/<app>`) y const
   conectada, explica cómo empezar.
 - `connorai_archivos.py` y `puente_mcp.py`: Claude y ChatGPT, entrando con la cuenta, usan las herramientas de
   archivos de ConnorAi, con sus mismos permisos y carpetas.
-- `connorai_corrector.py` (lo aplica `16_connorai.py`): el corrector ortográfico común del escritorio (`titan_corrector.py`) en
+- `connorai_corrector.py` (lo aplica `16_connorai.py`): el corrector ortográfico común del escritorio (`oliba_corrector.py`) en
   lugar del suyo, que queda de reserva si el escritorio instalado es anterior.
 - `instalar_ia.py`: descarga con un botón los programas oficiales de Claude y ChatGPT, con su propio instalador.
 - `16_connorai.py` hace el RPM de ConnorAi con una copia adaptada; `Proyectos/ConnorAi` no se toca.
@@ -54,7 +54,7 @@ de Wayfire, sin negritas, Adwaita Sans, datos en `~/.local/share/<app>`) y const
 
 ```sh
 ./construir_todo.sh
-sudo dnf install ../../../fedora-titan-build/rpms-locales/*.rpm   # con titan-desktop 1.3-27 o posterior
+sudo dnf install ../../../fedora-titan-build/rpms-locales/*.rpm   # con oliba-desktop 1.3-27 o posterior
 ```
 
 Dependencias: `python3-pyside6`, `python3-cryptography`, `python3-keyring`, `python3-mutagen`,

@@ -24,7 +24,7 @@ def cargar(nombre):
     return m
 
 
-mod, ayu = cargar("titan-welcome"), cargar("titan-welcome-helper")
+mod, ayu = cargar("oliba-welcome"), cargar("oliba-welcome-helper")
 puestas, conectado = set(), [True]
 mod.instalado = lambda q: q in puestas
 mod.Ventana.conectado = lambda _: conectado[0]
@@ -142,7 +142,7 @@ def main():
 
     # Al entrar en la sesión: con la marca puesta sale sin cargar Qt
     mod.apuntar()
-    r = subprocess.run([sys.executable, "-X", "importtime", os.path.join(BIN, "titan-welcome"), "--inicio"],
+    r = subprocess.run([sys.executable, "-X", "importtime", os.path.join(BIN, "oliba-welcome"), "--inicio"],
                        capture_output=True, text=True, timeout=20)
     assert r.returncode == 0 and "PySide6" not in r.stderr, r.stderr[-500:]
 
@@ -155,7 +155,7 @@ def main():
 
     # El ayudante no acepta otra cosa
     for mal in (["vim"], ["codecs", "vim"], ["--pruebas"], []):
-        r = subprocess.run([sys.executable, os.path.join(BIN, "titan-welcome-helper"), *mal],
+        r = subprocess.run([sys.executable, os.path.join(BIN, "oliba-welcome-helper"), *mal],
                            capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=20)
         assert r.returncode == 1 and not r.stdout, mal
     print("Primeros pasos: todo bien")

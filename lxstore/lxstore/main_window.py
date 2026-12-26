@@ -21,7 +21,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from titan_common import BarraPestanas
+from oliba_common import BarraPestanas
 
 from . import APP_DESKTOP_ID, APP_NAME, APP_SUMMARY, APP_VERSION, icons, motor
 from .context import AppContext

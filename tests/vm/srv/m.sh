@@ -1,4 +1,4 @@
-echo "== version"; rpm -q titan-desktop connorai; cat /etc/os-release | head -2; uname -r
+echo "== version"; rpm -q oliba-desktop connorai; cat /etc/os-release | head -2; uname -r
 echo "== fallos"; systemctl --failed --no-legend; systemctl is-system-running; getenforce
 echo "== discos"; findmnt --real -o TARGET,SOURCE,FSTYPE; lsblk -o NAME,SIZE,FSTYPE,LABEL
 echo "== cuenta"; id prueba; ls /home; getent passwd liveuser; hostname; localectl | head -4; timedatectl | grep -i "zone\|RTC in"

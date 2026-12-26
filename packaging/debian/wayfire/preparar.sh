@@ -11,14 +11,14 @@ cd "${1:?falta la carpeta}"
 fecha=$(date -R)
 
 entrada() {   # entrada PAQUETE VERSIÓN TEXTO
-    { printf '%s (%s) forky; urgency=medium\n\n  * %s\n\n -- Titan <titan@localhost>  %s\n\n' "$1" "$2" "$3" "$fecha"
+    { printf '%s (%s) forky; urgency=medium\n\n  * %s\n\n -- Oliba <oliba@localhost>  %s\n\n' "$1" "$2" "$3" "$fecha"
       cat debian/changelog; } >debian/changelog.nuevo
     mv debian/changelog.nuevo debian/changelog
 }
 
 [ -d wf-config-0.11.0 ] || cp -r wayfire-0.11.0/subprojects/wf-config wf-config-0.11.0
 tar xf wf-config_0.10.0-1.debian.tar.xz -C wf-config-0.11.0
-(cd wf-config-0.11.0 && entrada wf-config 0.11.0-0titan1 "Versión 0.11.0.")
+(cd wf-config-0.11.0 && entrada wf-config 0.11.0-1oliba1 "Versión 0.11.0.")
 
 tar xf wayfire_0.10.0-1.debian.tar.xz -C wayfire-0.11.0
 cd wayfire-0.11.0
@@ -33,4 +33,4 @@ cat >>debian/wayfire-dev.install <<'I'
 usr/include/wayfire/vulkan.hpp
 I
 echo 'usr/share/locale/' >>debian/wayfire.install
-entrada wayfire 0.11.0-0titan1 "Versión 0.11.0, con wlroots 0.20. Debian la quitó de testing por depender de wlroots 0.19."
+entrada wayfire 0.11.0-1oliba1 "Versión 0.11.0, con wlroots 0.20. Debian la quitó de testing por depender de wlroots 0.19."

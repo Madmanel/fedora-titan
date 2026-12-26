@@ -10,7 +10,7 @@ import sys
 AQUI = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, AQUI)
 import probar_particiones as pp  # noqa: E402  (vigila que nada toque un disco ajeno)
-import titan_instalador as ti  # noqa: E402
+import oliba_instalador as ti  # noqa: E402
 
 tp, MIB, GB = pp.tp, pp.MIB, ti.GB
 ti.orden = pp.vigilada
@@ -45,14 +45,14 @@ def con_datos(dev, mib, fs="ext4", nombre="DATOS", inicio=None):
     p = next(x for x in ver(dev)["partes"] if x["inicio"] == ini)
     if fs != "ntfs":
         with tp.Montada(p["ruta"], fs, "rw") as m, open(os.path.join(m, "foto.bin"), "wb") as fh:
-            fh.write(b"titan" * 200000)
+            fh.write(b"oliba" * 200000)
     return p
 
 
 def intacto(ruta, fs="ext4"):
     tp.comprobar(ruta, fs)
     with tp.Montada(ruta, fs, "ro") as m, open(os.path.join(m, "foto.bin"), "rb") as fh:
-        assert fh.read() == b"titan" * 200000
+        assert fh.read() == b"oliba" * 200000
 
 
 def vacio():

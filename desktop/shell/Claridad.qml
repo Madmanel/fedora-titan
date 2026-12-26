@@ -27,7 +27,7 @@ ShaderEffectSource {
             copia.scheduleUpdate()
             copia.grabToImage(r => {
                 copia.vuelta = 1 - copia.vuelta
-                var ruta = Quickshell.env("XDG_RUNTIME_DIR") + "/titan-fondo-" + copia.vuelta + ".png"
+                var ruta = Quickshell.env("XDG_RUNTIME_DIR") + "/oliba-fondo-" + copia.vuelta + ".png"
                 if (r.saveToFile(ruta)) colores.source = "file://" + ruta
             }, Qt.size(16, 16))
         }

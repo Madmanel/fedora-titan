@@ -1,6 +1,6 @@
 #!/usr/bin/python3
 """Normas del escritorio: solo claro u oscuro y el color de acento (sin selector de temas en las apps)
-e iconos con el estilo de Titan (iconos/generar.py)."""
+e iconos con el estilo de Oliba (iconos/generar.py)."""
 import os
 import re
 import shutil
@@ -23,7 +23,7 @@ def cambiar(p, pares):
 # Cualquier tema guardado de antes (Arena, Medianoche…) pasa a ser el del escritorio
 cambiar("Python/comun/tema_suite.py", [
     (r'    k = str\(clave or ""\)\.strip\(\)\.lower\(\) or "suite"\n    k = ALIAS_APP\.get\(k, k\)\n'
-     r'    if k in \("suite".*?return _con_apariencia\(_copiar\(p, nombre\)\)\n', "    return _titan_colores()\n"),
+     r'    if k in \("suite".*?return _con_apariencia\(_copiar\(p, nombre\)\)\n', "    return _oliba_colores()\n"),
     (r'    filas = \[\("suite", "auto", "Según el escritorio"\).*?\("sistema", "auto", "Según el sistema"\)\]\n',
      '    filas = [("suite", "auto", "Según el escritorio")]\n')])
 for app in ("Music", "Radio", "Podcast"):

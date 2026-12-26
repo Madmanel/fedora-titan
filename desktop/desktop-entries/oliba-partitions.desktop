@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Particiones
+Comment=Crear, redimensionar, mover y formatear particiones
+Exec=/usr/bin/oliba-partitions
+Icon=oliba-partitions
+Terminal=false
+Categories=System;Filesystem;
+Keywords=particiones;disco;discos;formatear;usb;gparted;redimensionar;
+StartupNotify=true

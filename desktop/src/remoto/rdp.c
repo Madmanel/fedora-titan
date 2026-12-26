@@ -594,7 +594,7 @@ int main(void)
         return 1;
     WLog_SetLogLevel(WLog_GetRoot(), WLOG_ERROR);
     /* Almacén propio de certificados (vacío): decide siempre la ventana, no lo aceptado en otras apps. */
-    if (!freerdp_setApplicationDetails("titan", "remote", -1))
+    if (!freerdp_setApplicationDetails("oliba", "remote", -1))
         return 1;
     RDP_CLIENT_ENTRY_POINTS ep = { .Size = sizeof ep, .Version = RDP_CLIENT_INTERFACE_VERSION,
                                    .ContextSize = sizeof(Contexto), .ClientNew = cliente_nuevo };

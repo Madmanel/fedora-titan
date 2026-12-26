@@ -40,5 +40,5 @@ install -Dm644 packaging/kcd-pkg.socket %{buildroot}%{_userunitdir}/kcd.socket
 %{_userunitdir}/kcd.socket
 
 %changelog
-* Thu Dec 24 2026 Titan <titan@localhost> - 2.2.0-2
+* Thu Dec 24 2026 Oliba <oliba@localhost> - 2.2.0-2
 - Primer paquete para la app «Móvil»

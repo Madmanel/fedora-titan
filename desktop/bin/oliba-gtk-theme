@@ -1,0 +1,307 @@
+#!/usr/bin/python3 -s
+"""Escribe el CSS de GTK 3 y GTK 4 con los colores de Oliba y avisa a gsettings.
+
+Lee ~/.config/qt-shell/theme.json (modo claro/oscuro y color de acento), deja
+~/.config/gtk-3.0/gtk.css y ~/.config/gtk-4.0/gtk.css a juego y pone
+org.gnome.desktop.interface color-scheme en prefer-light / prefer-dark para que
+los diálogos de portal, GTK y las apps que lo consultan sigan a Oliba.
+"""
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+HOME = Path.home()
+CONF = Path(os.environ.get("XDG_CONFIG_HOME") or HOME / ".config")
+THEME = CONF / "qt-shell" / "theme.json"
+GTK3_CSS = CONF / "gtk-3.0" / "gtk.css"
+GTK4_CSS = CONF / "gtk-4.0" / "gtk.css"
+
+
+def cargar_tema() -> dict:
+    try:
+        d = json.loads(THEME.read_text(encoding="utf-8"))
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def colores(tema: dict) -> dict:
+    oscuro = str(tema.get("mode") or "light").lower() == "dark"
+    acento = str(tema.get("accent") or "#007aff")
+    try:
+        a = acento.lstrip("#")
+        r, g, b = (int(a[i:i + 2], 16) for i in (0, 2, 4))
+        luma = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255.0
+    except Exception:
+        r, g, b, luma = 0, 122, 255, 0.4
+    sobre = "#1d1d1f" if luma > 0.62 else "#ffffff"
+    if oscuro:
+        c = {
+            "bg": "#171922", "base": "#222633", "alt": "#1c1f2a", "fg": "#f2f5fb",
+            "muted": "#9aa5b8", "line": "#343a4a", "hover": "#2c303d", "sel": "#2c3a52",
+            "err": "#ff453a", "border": "#343a4a", "accent": acento, "on_accent": sobre,
+        }
+    else:
+        c = {
+            "bg": "#f3f5fa", "base": "#ffffff", "alt": "#eef1f7", "fg": "#1d1d1f",
+            "muted": "#6d7582", "line": "#dce2ec", "hover": "#eef3fb", "sel": "#d8e7ff",
+            "err": "#c62828", "border": "#dce2ec", "accent": acento, "on_accent": sobre,
+        }
+    c["oscuro"] = oscuro
+    return c
+
+
+def css(c: dict) -> str:
+    return f"""/* Oliba: generado desde theme.json */
+@define-color theme_bg_color {c['bg']};
+@define-color theme_base_color {c['base']};
+@define-color theme_fg_color {c['fg']};
+@define-color theme_text_color {c['fg']};
+@define-color theme_selected_bg_color {c['accent']};
+@define-color theme_selected_fg_color {c['on_accent']};
+@define-color theme_unfocused_bg_color {c['bg']};
+@define-color theme_unfocused_fg_color {c['fg']};
+@define-color theme_unfocused_base_color {c['base']};
+@define-color theme_unfocused_text_color {c['fg']};
+@define-color theme_unfocused_selected_bg_color {c['sel']};
+@define-color theme_unfocused_selected_fg_color {c['fg']};
+@define-color insensitive_bg_color {c['bg']};
+@define-color insensitive_fg_color {c['muted']};
+@define-color borders {c['line']};
+@define-color unfocused_borders {c['line']};
+@define-color accent_bg_color {c['accent']};
+@define-color accent_fg_color {c['on_accent']};
+@define-color accent_color {c['accent']};
+@define-color window_bg_color {c['bg']};
+@define-color window_fg_color {c['fg']};
+@define-color view_bg_color {c['base']};
+@define-color view_fg_color {c['fg']};
+@define-color headerbar_bg_color {c['alt']};
+@define-color headerbar_fg_color {c['fg']};
+@define-color headerbar_border_color {c['line']};
+@define-color card_bg_color {c['base']};
+@define-color card_fg_color {c['fg']};
+@define-color popover_bg_color {c['base']};
+@define-color popover_fg_color {c['fg']};
+@define-color success_color #2e7d32;
+@define-color warning_color #b25000;
+@define-color error_color {c['err']};
+
+* {{
+    font-family: "Adwaita Sans";
+    font-weight: 400;
+}}
+window, dialog, .background, messagedialog, filechooser {{
+    background-color: {c['bg']};
+    color: {c['fg']};
+}}
+headerbar, .titlebar {{
+    background-image: none;
+    background-color: {c['alt']};
+    color: {c['fg']};
+    border-bottom: 1px solid {c['line']};
+    box-shadow: none;
+    min-height: 38px;
+}}
+headerbar button.titlebutton {{
+    background: transparent;
+    border: none;
+    box-shadow: none;
+    padding: 4px;
+    min-height: 22px;
+    min-width: 22px;
+}}
+button {{
+    background-image: none;
+    background-color: {c['base']};
+    color: {c['fg']};
+    border: 1px solid {c['line']};
+    border-radius: 9px;
+    padding: 6px 14px;
+    box-shadow: none;
+    text-shadow: none;
+    font-weight: 400;
+}}
+button:hover {{ background-color: {c['hover']}; }}
+button:active, button:checked, button:selected {{ background-color: {c['sel']}; }}
+button:disabled {{ color: {c['muted']}; background-color: {c['bg']}; }}
+button.suggested-action, button.default {{
+    background-color: {c['accent']};
+    color: {c['on_accent']};
+    border-color: {c['accent']};
+}}
+button.suggested-action:hover, button.default:hover {{ background-color: {c['accent']}; }}
+button.destructive-action {{
+    background-color: {c['err']};
+    color: #ffffff;
+    border-color: {c['err']};
+}}
+entry, spinbutton, combobox button, combobox entry {{
+    background-image: none;
+    background-color: {c['base']};
+    color: {c['fg']};
+    border: 1px solid {c['line']};
+    border-radius: 9px;
+    padding: 5px 10px;
+    box-shadow: none;
+}}
+entry:focus, spinbutton:focus, combobox:focus {{ border-color: {c['accent']}; box-shadow: none; }}
+entry:disabled, spinbutton:disabled {{ color: {c['muted']}; }}
+treeview.view, list, listview, flowbox, iconview, gridview.view, textview text {{
+    background-color: {c['base']};
+    color: {c['fg']};
+}}
+treeview.view:selected, list row:selected, listview row:selected, placessidebar row:selected,
+flowboxchild:selected, iconview.view:selected, gridview.view:selected {{
+    background-color: {c['sel']};
+    color: {c['fg']};
+}}
+treeview.view header button {{
+    background-color: {c['bg']};
+    border: none;
+    border-bottom: 1px solid {c['line']};
+    border-radius: 0;
+    padding: 6px;
+    color: {c['muted']};
+    box-shadow: none;
+}}
+placessidebar {{ background-color: {c['bg']}; }}
+placessidebar row {{ padding: 6px 8px; border-radius: 8px; }}
+placessidebar row:hover {{ background-color: {c['hover']}; }}
+scrollbar slider {{ background-color: {c['line']}; border-radius: 6px; min-width: 6px; min-height: 6px; }}
+menu, .menu, popover, popover.background, modelbutton {{
+    background-color: {c['base']};
+    color: {c['fg']};
+}}
+menu, .menu, popover, popover.background {{
+    border: 1px solid {c['line']};
+    border-radius: 10px;
+    padding: 4px;
+}}
+menuitem, modelbutton {{ padding: 6px 12px; border-radius: 6px; }}
+menuitem:hover, modelbutton:hover {{ background-color: {c['sel']}; }}
+/* Barras y pestañas: LibreOffice las pinta con esto; sin ello salen claras en modo oscuro */
+menubar, .menubar, toolbar, .toolbar, .primary-toolbar, statusbar, notebook, notebook header, notebook stack {{
+    background-image: none;
+    background-color: {c['bg']};
+    color: {c['fg']};
+}}
+menubar > menuitem, notebook tab, notebook tab label {{ color: {c['fg']}; }}
+toolbar button, toolbar button.flat {{ background-color: transparent; border-color: transparent; }}
+toolbar button:hover {{ background-color: {c['hover']}; }}
+toolbar button:checked {{ background-color: {c['sel']}; }}
+.view, textview, iconview {{ background-color: {c['base']}; color: {c['fg']}; }}
+notebook > header > tabs > tab {{ background-image: none; background-color: {c['bg']}; }}
+notebook > header > tabs > tab:checked {{ background-color: {c['base']}; }}
+scrollbar, scrollbar trough {{ background-color: {c['bg']}; border-color: {c['line']}; }}
+tooltip {{
+    background-color: {c['base']};
+    color: {c['fg']};
+    border: 1px solid {c['line']};
+    border-radius: 6px;
+}}
+checkbutton check, check {{ border-radius: 4px; border: 1px solid {c['line']}; background-color: {c['base']}; }}
+checkbutton check:checked, check:checked {{ background-color: {c['accent']}; border-color: {c['accent']}; color: {c['on_accent']}; }}
+switch {{ border-radius: 12px; background-color: {c['line']}; }}
+switch:checked {{ background-color: {c['accent']}; }}
+progressbar progress {{ background-color: {c['accent']}; border-radius: 4px; }}
+
+/* GCR / keyring: diálogo discreto */
+dialog {{ font-size: 10pt; }}
+dialog label {{ font-size: 10pt; }}
+dialog entry {{ min-height: 26px; padding: 3px 8px; }}
+dialog button {{ min-height: 24px; padding: 3px 12px; }}
+"""
+
+
+def css4(c: dict) -> str:
+    """GTK 4 y libadwaita: solo los colores, con sus variables. Retocar cada botón, como en GTK 3, les
+    descompone las barras. Nautilus vuelve a leer este archivo al cambiar (desktop/src/nautilus)."""
+    lado, fondo = ("#222633", "#171922") if c["oscuro"] else ("#f0f3f8", "#ffffff")
+    if c["oscuro"]:
+        texto_acento = f"color-mix(in srgb, {c['accent']} 65%, #ffffff)"
+    else:
+        texto_acento = f"color-mix(in srgb, {c['accent']} 67%, #000000)"
+    v = {
+        "accent-bg-color": c["accent"], "accent-fg-color": c["on_accent"], "accent-color": texto_acento,
+        "destructive-bg-color": c["err"], "destructive-fg-color": "#ffffff", "error-bg-color": c["err"],
+        "window-bg-color": fondo, "window-fg-color": c["fg"], "view-bg-color": fondo, "view-fg-color": c["fg"],
+        "headerbar-bg-color": fondo, "headerbar-fg-color": c["fg"], "headerbar-backdrop-color": fondo,
+        "headerbar-border-color": c["line"], "headerbar-shade-color": c["line"],
+        "headerbar-darker-shade-color": c["line"],
+        "sidebar-bg-color": lado, "sidebar-fg-color": c["fg"], "sidebar-backdrop-color": lado,
+        "sidebar-border-color": c["line"], "sidebar-shade-color": c["line"],
+        "secondary-sidebar-bg-color": lado, "secondary-sidebar-fg-color": c["fg"],
+        "secondary-sidebar-backdrop-color": lado, "secondary-sidebar-border-color": c["line"],
+        "card-bg-color": c["base"], "card-fg-color": c["fg"],
+        "dialog-bg-color": c["bg"], "dialog-fg-color": c["fg"],
+        "popover-bg-color": c["base"], "popover-fg-color": c["fg"],
+        "thumbnail-bg-color": c["base"], "thumbnail-fg-color": c["fg"],
+    }
+    # Los mismos cálculos que oliba_common (color_tira) y la barra lateral de las demás apps
+    tira = (f"color-mix(in srgb, {c['accent']} 16%, color-mix(in srgb, #ffffff 7%, {fondo}))" if c["oscuro"]
+            else f"color-mix(in srgb, {c['accent']} 18%, {fondo})")
+    sel = f"color-mix(in srgb, {c['accent']} {28 if c['oscuro'] else 16}%, transparent)"
+    variables = "\n".join(f"    --{k}: {x};" for k, x in v.items())
+    return f"""/* Oliba: generado desde theme.json */
+:root {{
+{variables}
+}}
+
+/* Nautilus: las esquinas y la sombra las pone el escritorio */
+window.nautilus-window {{ --window-radius: 0; border-radius: 0; box-shadow: none; }}
+/* El título ya lo lleva la barra del escritorio, y repetirlo dentro sobra */
+.nautilus-window .sidebar-pane windowtitle {{ opacity: 0; }}
+.nautilus-window placessidebar row:selected {{ background-color: {sel}; color: {texto_acento}; }}
+.nautilus-window gridview > child:selected, .nautilus-window columnview > listview > row:selected {{
+    background-color: {sel};
+}}
+
+/* Pestañas como las de las demás apps (BarraPestanas en oliba_common.py): tira de 41, pestaña de 35, esquinas
+   de 10 arriba y curva de 12 hacia fuera abajo */
+.nautilus-window toolbarview > .top-bar tabbar .box {{ background-color: {tira}; padding: 0; }}
+.nautilus-window toolbarview > .top-bar .collapse-spacing tabbar tabbox {{ padding: 6px 0 0 0; min-height: 35px; }}
+.nautilus-window tabbar tabbox > tabboxchild {{ border-radius: 0; }}
+.nautilus-window tabbar tab {{ min-height: 27px; padding: 4px 16px; border-radius: 0; }}
+.nautilus-window tabbar tab:selected, .nautilus-window tabbar tab:selected:hover,
+.nautilus-window tabbar tab:selected:active {{
+    background-color: transparent;
+    background-image:
+        radial-gradient(circle at 0 0, transparent 11.5px, {fondo} 12.5px),
+        radial-gradient(circle at 100% 0, transparent 11.5px, {fondo} 12.5px),
+        radial-gradient(circle at 100% 100%, {fondo} 9.5px, transparent 10.5px),
+        radial-gradient(circle at 0 100%, {fondo} 9.5px, transparent 10.5px),
+        linear-gradient({fondo}, {fondo}), linear-gradient({fondo}, {fondo});
+    background-repeat: no-repeat;
+    background-size: 12px 12px, 12px 12px, 10px 10px, 10px 10px, calc(100% - 44px) 10px, calc(100% - 24px) calc(100% - 10px);
+    background-position: left bottom, right bottom, 12px 0, calc(100% - 12px) 0, center top, center bottom;
+}}
+"""
+
+
+def main() -> int:
+    tema = cargar_tema()
+    c = colores(tema)
+    for ruta, texto in ((GTK3_CSS, css(c)), (GTK4_CSS, css4(c))):
+        try:
+            ruta.parent.mkdir(parents=True, exist_ok=True)
+            tmp = ruta.with_suffix(".css.tmp")
+            tmp.write_text(texto, encoding="utf-8")
+            os.replace(tmp, ruta)
+        except OSError:
+            pass
+    try:
+        subprocess.run(["gsettings", "set", "org.gnome.desktop.interface", "color-scheme",
+                        "prefer-dark" if c["oscuro"] else "prefer-light"],
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=4)
+    except Exception:
+        pass
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

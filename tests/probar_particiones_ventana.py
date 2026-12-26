@@ -14,7 +14,7 @@ os.environ["HOME"] = tempfile.mkdtemp(prefix="prueba-ventana-")
 sys.dont_write_bytecode = True
 BIN = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "desktop", "bin")
 sys.path.insert(0, BIN)
-import titan_particiones as tp  # noqa: E402
+import oliba_particiones as tp  # noqa: E402
 
 M, G = tp.MIB, 1024 * tp.MIB
 
@@ -37,7 +37,7 @@ def discos(pruebas=False):
 
 
 tp.leer_discos = discos
-_carga = SourceFileLoader("ventana", os.path.join(BIN, "titan-partitions"))
+_carga = SourceFileLoader("ventana", os.path.join(BIN, "oliba-partitions"))
 app_mod = module_from_spec(spec_from_loader("ventana", _carga))
 _carga.exec_module(app_mod)
 
@@ -50,7 +50,7 @@ def modo_en_vivo(v):
     for modo, acento, fondo in (("dark", "#ff9500", "#171922"), ("light", "#34c759", "#f3f5fa")):
         with open(os.path.join(ruta, "theme.json"), "w", encoding="utf-8") as fh:
             json.dump({"mode": modo, "accent": acento}, fh)
-        v.tema()             # lo que llama titan_common.seguir_modo
+        v.tema()             # lo que llama oliba_common.seguir_modo
         assert fondo in v.styleSheet() and acento in v.styleSheet(), modo
         assert v.grab().toImage().pixelColor(v.width() - 5, 5).name() == fondo
         assert v.sel == 3

@@ -1,5 +1,5 @@
 import os, sys; sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../desktop/bin"))
-import titan_cuentas as tc, titan_mail_motor as cm
+import oliba_cuentas as tc, oliba_mail_motor as cm
 if not tc.listar():
   for c, p in (("marta@ejemplo.es", "prueba1"), ("marta@taller.example", "prueba2")):
       tc.alta_imap("Marta Soler", c, "127.0.0.1:1143", c, p, "127.0.0.1:1025", c, p, "ninguna", "ninguna")

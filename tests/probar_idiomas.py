@@ -11,7 +11,7 @@ import tempfile
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path[:0] = [os.path.join(REPO, "packaging/idiomas"), os.path.join(REPO, "desktop/bin")]
 import idiomas  # noqa: E402
-import titan_idioma  # noqa: E402
+import oliba_idioma  # noqa: E402
 
 TEXTOS = idiomas.cargar("textos.json")
 FUENTES = subprocess.run(["git", "ls-files", "--", "desktop/bin", "desktop/session", "lxstore/lxstore", "desktop/shell"],
@@ -29,7 +29,7 @@ def probar_codigo():
     n = 0
     for rel in filter(None, FUENTES):
         ruta = os.path.join(REPO, rel)
-        if rel.endswith("titan_idioma.py") or not idiomas.es_python(ruta):
+        if rel.endswith("oliba_idioma.py") or not idiomas.es_python(ruta):
             continue
         antes = idiomas.leer(ruta)
         despues, _ = idiomas.traducir_python(antes, "prueba", TEXTOS.__contains__)
@@ -52,9 +52,9 @@ def probar_reglas():
 def probar_pantalla_de_entrada():
     """El tema de SDDM trae sus textos en un .js al lado y lo importa."""
     with tempfile.TemporaryDirectory() as t:
-        tema = os.path.join(t, "usr/share/sddm/themes/titan")
+        tema = os.path.join(t, "usr/share/sddm/themes/oliba")
         os.makedirs(tema)
-        shutil.copy(os.path.join(REPO, "desktop/labwc/sddm/titan/Main.qml"), tema)
+        shutil.copy(os.path.join(REPO, "desktop/labwc/sddm/oliba/Main.qml"), tema)
         idiomas.aplicar(t)
         s = idiomas.leer(tema + "/Main.qml")
         assert 'Idioma.t("Contraseña")' in s and s.count('import "Idioma.js" as Idioma') == 1
@@ -66,8 +66,8 @@ def probar_lectura():
         os.makedirs(t + "/ca")
         with open(t + "/ca/x.json", "w", encoding="utf-8") as fh:
             json.dump({"{0} archivo{1}": "{0} {1?fitxer|fitxers}", "Cerrar": "Tanca"}, fh)
-        titan_idioma.CARPETA = t
-        ca, es, en = (titan_idioma.para("x", i) for i in ("ca", "es", "en"))
+        oliba_idioma.CARPETA = t
+        ca, es, en = (oliba_idioma.para("x", i) for i in ("ca", "es", "en"))
         assert (ca("Cerrar"), es("Cerrar"), en("Cerrar")) == ("Tanca", "Cerrar", "Cerrar")
         assert (ca("{0} archivo{1}", "1", ""), ca("{0} archivo{1}", "2", "s")) == ("1 fitxer", "2 fitxers")
         assert es("{0} archivo{1}", "{x}", "s") == "{x} archivos"
@@ -79,7 +79,7 @@ def probar_textos():
         n = len(set(idiomas.HUECO.findall(clave)))
         for texto in v if n else ():
             for valor in ("", "7"):
-                titan_idioma._elegir(texto, [valor] * n).format(*[valor] * n)
+                oliba_idioma._elegir(texto, [valor] * n).format(*[valor] * n)
 
 
 def probar_idioma_del_sistema():
@@ -87,17 +87,17 @@ def probar_idioma_del_sistema():
     try:
         for lang, sale in (("ca_ES.UTF-8", "ca"), ("en_GB.UTF-8", "en"), ("es_MX.UTF-8", "es"), ("de_DE.UTF-8", "es"), ("C", "es")):
             os.environ["LANG"] = lang
-            assert titan_idioma.actual() == sale, lang
-        os.environ.update(TITAN_IDIOMA="ca_ES.UTF-8", LC_ALL="C")      # como la Tienda con dnf
-        assert titan_idioma.actual() == "ca"
-        del os.environ["TITAN_IDIOMA"], os.environ["LC_ALL"]
+            assert oliba_idioma.actual() == sale, lang
+        os.environ.update(OLIBA_IDIOMA="ca_ES.UTF-8", LC_ALL="C")      # como la Tienda con dnf
+        assert oliba_idioma.actual() == "ca"
+        del os.environ["OLIBA_IDIOMA"], os.environ["LC_ALL"]
         with tempfile.TemporaryDirectory() as t:
             os.environ["HOME"] = t
-            assert titan_idioma.carpeta("DOWNLOAD", "Descargas") == t + "/Descargas"
+            assert oliba_idioma.carpeta("DOWNLOAD", "Descargas") == t + "/Descargas"
             os.mkdir(t + "/.config")
             with open(t + "/.config/user-dirs.dirs", "w", encoding="utf-8") as fh:
                 fh.write('# x\nXDG_DOWNLOAD_DIR="$HOME/Baixades"\n')
-            assert titan_idioma.carpeta("DOWNLOAD", "Descargas") == t + "/Baixades"
+            assert oliba_idioma.carpeta("DOWNLOAD", "Descargas") == t + "/Baixades"
     finally:
         os.environ.pop("LANG", None)
         os.environ.update({k: v for k, v in quedan.items() if v is not None})

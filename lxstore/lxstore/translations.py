@@ -18,11 +18,11 @@ import urllib.request
 from pathlib import Path
 from typing import Optional
 
-import titan_idioma
+import oliba_idioma
 
 from .models import AppEntry
 
-IDIOMA = titan_idioma.actual()
+IDIOMA = oliba_idioma.actual()
 _CACHE_LOCK = threading.Lock()
 _CACHE: Optional[dict] = None
 
