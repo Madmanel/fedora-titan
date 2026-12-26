@@ -15,7 +15,7 @@ import sys
 # Nombres que no se tocan: el repositorio, su carpeta de construcción, el NAS y los nombres anteriores de la distro
 QUIETOS = re.compile(r"(?:madmanel/)?fedora-titan(?:-build)?(?!\.conf)|(?:Fedora|Linux)(?: |%20)Titan", re.I)
 # «titan» suelto o como parte de un nombre, pero no dentro de otra palabra (titanio, antitanque)
-NOMBRE = re.compile(r"linux-titan|(?<![A-ZÁÉÍÓÚ])TITAN(?![A-Z])|Titan(?![a-z])|(?:(?<![a-zñáéíóú])|(?<=lib))titan(?![a-z])")
+NOMBRE = re.compile(r"linux-titan|(?:(?<![A-ZÁÉÍÓÚ])|(?<=-D))TITAN(?![A-Z])|Titan(?![a-z])|(?:(?<![a-zñáéíóú])|(?<=lib))titan(?![a-z])")
 CAMBIO = {"linux-titan": "oliba", "TITAN": "OLIBA", "Titan": "Oliba", "titan": "oliba"}
 SALTAR = {".git", "__pycache__", "node_modules"}
 # Tienen que conocer los nombres antiguos
