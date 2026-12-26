@@ -63,4 +63,4 @@ rm -r "$T/scrcpy/usr/share/applications"      # se abre desde la app «Móvil»:
 mkdir debian
 printf 'Source: scrcpy\n\nPackage: scrcpy\nArchitecture: any\n' >debian/control
 libs=$(dpkg-shlibdeps -O "$T/scrcpy/usr/bin/scrcpy" | sed 's/^shlibs:Depends=//')
-empaquetar scrcpy 5.2-0oliba1 "$libs, adb" "Pantalla y aplicaciones de un móvil Android en el PC"
+empaquetar scrcpy 5.2-1oliba1 "$libs, adb" "Pantalla y aplicaciones de un móvil Android en el PC"

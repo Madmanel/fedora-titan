@@ -20,12 +20,19 @@ Maintainer: Oliba <oliba@localhost>
 Section: misc
 Priority: optional
 Pre-Depends: base-files
+Conflicts: titan-release
+Replaces: titan-release
 Description: Nombre de la distribución Oliba
 C
 cat >"$T/DEBIAN/preinst" <<'C'
 #!/bin/sh
 set -e
 case "$1" in install|upgrade)
+    # Antes se llamaba titan-release: se queda con su desvío, que ya guarda el archivo de Debian
+    if dpkg-divert --list titan-release | grep -q /usr/lib/os-release; then
+        dpkg-divert --package titan-release --quiet --remove --no-rename --divert /usr/lib/os-release.debian /usr/lib/os-release
+        dpkg-divert --package oliba-release --quiet --add --no-rename --divert /usr/lib/os-release.debian /usr/lib/os-release
+    fi
     # base-files es esencial: se copia en vez de renombrar, para que el archivo no falte en ningún momento
     if ! dpkg-divert --list oliba-release | grep -q /usr/lib/os-release; then
         cp -p /usr/lib/os-release /usr/lib/os-release.debian

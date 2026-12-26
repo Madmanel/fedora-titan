@@ -10783,7 +10783,7 @@
   "esborra totes les seves particions",
   "deletes all its partitions"
  ],
- "calculadora;cuentas;matematicas;oliba;": [
+ "calculadora;cuentas;matematicas;": [
   "calculadora;comptes;matemàtiques;",
   "calculator;math;sums;"
  ],
@@ -10791,7 +10791,7 @@
   "captura;pantalla;screenshot;retall;",
   "capture;screen;screenshot;snip;"
  ],
- "centro;control;ajustes;apariencia;tema;color;fondo;iconos;fuente;panel;barra;menu;categorias;sistema;oliba;": [
+ "centro;control;ajustes;apariencia;tema;color;fondo;iconos;fuente;panel;barra;menu;categorias;sistema;": [
   "centre;control;configuració;aparença;tema;color;fons;icones;lletra;tauler;barra;menú;categories;sistema;idioma;",
   "control;center;settings;appearance;theme;color;wallpaper;icons;font;panel;bar;menu;categories;system;language;"
  ],
@@ -11019,7 +11019,7 @@
   "no s'ha pogut muntar Google Drive",
   "Google Drive could not be mounted"
  ],
- "notas;bloc;editor;texto;apuntes;oliba;": [
+ "notas;bloc;editor;texto;apuntes;": [
   "notes;bloc;editor;text;apunts;",
   "notes;notepad;editor;text;"
  ],

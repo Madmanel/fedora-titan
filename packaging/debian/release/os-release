@@ -5,6 +5,3 @@ VERSION="14"
 VERSION_CODENAME=forky
 ID=debian
 LOGO=oliba
-HOME_URL="https://github.com/Madmanel/fedora-titan"
-SUPPORT_URL="https://github.com/Madmanel/fedora-titan/issues"
-BUG_REPORT_URL="https://github.com/Madmanel/fedora-titan/issues"

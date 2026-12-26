@@ -13,7 +13,7 @@ Q="python3, python3-pyside6.qtwidgets, python3-pyside6.qtnetwork, python3-pyside
 MULTIMEDIA="python3-pyside6.qtmultimedia"
 CLAVES="python3-cryptography, python3-keyring"
 declare -A DEPENDE=(
-    [suitekey-comun]="$Q, oliba-desktop (>= 1.3-27)"
+    [suitekey-comun]="$Q, oliba-desktop"
     [musickey]="$MULTIMEDIA, python3-mutagen"
     [radiokey]="$MULTIMEDIA"
     [podcastkey]="$MULTIMEDIA"
@@ -25,7 +25,7 @@ declare -A DEPENDE=(
     [pdfparade]="libnotify-bin, zlib1g"
     [taskora]="$Q, python3-olefile, libnotify-bin, xdg-utils, oliba-desktop"
     [chat-ligero]="$Q, python3-pyside6.qtwebenginewidgets, python3-pyside6.qtwebenginecore, hicolor-icon-theme, oliba-desktop"
-    [connorai]="$Q, python3-pyside6.qtwebenginewidgets, python3-pyside6.qtwebenginecore, python3-pyside6.qtwebchannel, python3-tk, xdg-utils, oliba-desktop (>= 1.3-27)"
+    [connorai]="$Q, python3-pyside6.qtwebenginewidgets, python3-pyside6.qtwebenginecore, python3-pyside6.qtwebchannel, python3-tk, xdg-utils, oliba-desktop"
 )
 
 for r in "$@"; do
@@ -36,7 +36,7 @@ for r in "$@"; do
     resumen=$(rpm -qp --qf '%{SUMMARY}' "$r")
     dep=${DEPENDE[$nombre]:?no sé qué necesita en Debian: añádelo a la tabla}
     # las de la suite comparten módulos
-    [ "$(rpm -qp --requires "$r" | grep -c '^suitekey-comun')" = 0 ] || dep="suitekey-comun (>= 1.0-7), $dep"
+    [ "$(rpm -qp --requires "$r" | grep -c '^suitekey-comun')" = 0 ] || dep="suitekey-comun (>= 1.0-8), $dep"
     a="$T/$nombre"
     mkdir "$a"
     (cd "$a" && rpm2cpio "$r" | cpio -idm --quiet)
