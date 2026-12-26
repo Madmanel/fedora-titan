@@ -25,6 +25,7 @@ RAIZ = os.environ.get("OLIBA_RAIZ", "")                          # solo para las
 MARCA = os.path.join(ESTADO, "oliba/traslado")
 ANTES = os.path.join(ESTADO, "oliba/antes")
 SELLO = RAIZ + "/var/lib/oliba/traslado"                          # lo cambia el paquete cada vez que sustituye al antiguo
+VUELTO = "vuelto "      # en la marca: se ha vuelto atrás, y no se traslada hasta que otra instalación cambie el sello
 APPS = [os.path.join(DATOS, "applications"), RAIZ + "/usr/share/applications", RAIZ + "/usr/local/share/applications"]
 
 # Carpetas propias. La caché no hace falta: se vuelve a crear sola
@@ -162,7 +163,7 @@ def hacer(entrada=True):
     """Todo. entrada: al empezar la sesión; si no, desde una app, y al entrar se repasa lo que haya cambiado entretanto."""
     corregir()
     marca, sello = leer(MARCA), (leer(SELLO) or "").strip()
-    if marca is not None and (not entrada or marca.strip() == "entrada " + sello):
+    if marca is not None and (not (entrada or marca.startswith(VUELTO)) or marca.strip() == "entrada " + sello):
         return
     if any(os.path.isdir(os.path.join(b, v)) for b, v, _ in CARPETAS):
         for b, v, n in CARPETAS:
@@ -198,8 +199,8 @@ def volver():
             escribir(ruta, cambiar(s, "oliba", "titan"))
     for ruta in glob.glob(ANTES + "/lanzadores/*.desktop"):
         os.replace(ruta, os.path.join(DATOS, "applications", os.path.basename(ruta)))
-    if os.path.exists(MARCA):
-        os.unlink(MARCA)
+    # Hasta que se cambie el paquete, lo que se abra (el aviso de correo, cada 5 minutos) no debe repetir el traslado
+    escribir(MARCA, VUELTO + (leer(SELLO) or "").strip() + "\n")
 
 
 def limpiar():
@@ -246,7 +247,10 @@ def mirar():
 
 def desde_app():
     """Al abrir una app: solo cuesta mirar si está la marca."""
-    if os.path.exists(MARCA) or os.geteuid() == 0 or not any(os.path.isdir(os.path.join(b, v)) for b, v, _ in CARPETAS):
+    marca = leer(MARCA)
+    if marca is not None and (not marca.startswith(VUELTO) or marca == VUELTO + (leer(SELLO) or "").strip() + "\n"):
+        return
+    if os.geteuid() == 0 or not any(os.path.isdir(os.path.join(b, v)) for b, v, _ in CARPETAS):
         return
     try:
         hacer(entrada=False)
