@@ -29,6 +29,8 @@ if command -v dnf >/dev/null; then
 else
     sh "$T/oliba-traslado-sistema" volver
     apt-get install -y --allow-downgrades "$@"
+    # dpkg no repone los archivos de /etc de un paquete quitado si faltan: así, al actualizar otra vez, vuelven a ponerse
+    dpkg --purge oliba-desktop oliba-release || :
 fi
 if grep -q '^Theme=linux-titan$' /etc/plymouth/plymouthd.conf 2>/dev/null; then
     if command -v dracut >/dev/null; then dracut -f --kver "$(uname -r)" || :; else update-initramfs -u || :; fi
