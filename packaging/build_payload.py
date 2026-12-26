@@ -416,7 +416,12 @@ panel)
     done
     exit 1 ;;
 msg)
-    shift; exec quickshell -p "$SHELL_DIR" ipc call shell "$@" ;;
+    shift
+    # Recién cambiado el nombre, y hasta reiniciar, el panel que está en marcha es el antiguo: se le habla por su número
+    if [ -L /usr/lib/titan ] && p=$(pgrep -u "$(id -u)" -xf "quickshell -p /usr/lib/titan/labwc/shell"); then
+        exec quickshell ipc --pid "$p" call shell "$@"
+    fi
+    exec quickshell -p "$SHELL_DIR" ipc call shell "$@" ;;
 modo)
     exec /usr/bin/python3 -s "$BASE/modo.py" "$2" ;;
 bloquear)
