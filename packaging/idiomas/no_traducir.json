@@ -3,6 +3,7 @@
  "# La crea la app «Móvil»\ndownload_dir = {0}\n\n[backends]\nnotify = \"none\"\n\n[plugins]\nruncommand = false\nmousepad = false\npresenter = false\ndigitizer = false\n\n[sms]\nnotify_incoming = false\n\n[sftp]\nauto_open = false\nread_only = false\n",
  "# Lo escribe modo.py con los colores de theme.json\nwindow.active.title.bg.color: {0}\nwindow.inactive.title.bg.color: {1}\nwindow.active.border.color: {2}\nwindow.inactive.border.color: {3}\nwindow.active.label.text.color: {4}\nwindow.inactive.label.text.color: {5}\n",
  "# Lo escribe modo.py en modo oscuro\nwindow.active.border.color: #48484c\nwindow.inactive.border.color: #3a3a3e\nwindow.active.title.bg.color: #2f2f33\nwindow.inactive.title.bg.color: #27272a\nwindow.active.label.text.color: #f5f5f7\nwindow.inactive.label.text.color: #8e8e93\nmenu.border.color: #48484c\nmenu.items.bg.color: #2a2a2e\nmenu.items.text.color: #f5f5f7\nmenu.separator.color: #48484c\nosd.bg.color: #2a2a2e\nosd.border.color: #48484c\nosd.label.text.color: #f5f5f7\nosd.window-switcher.style-thumbnail.item.active.bg.color: #1f3f63\n",
+ "# Lo pone y lo quita la página Hardware del Centro de control\noptions nvidia-current-drm modeset=1 fbdev=1\noptions nvidia-current NVreg_PreserveVideoMemoryAllocations=1 NVreg_TemporaryFilePath=/var/tmp\n",
  "(?:^|[\\r\\n])(?:\\S+@\\S+'s password|\\(\\S+@\\S+\\) [^\\r\\n]*(?:password|contraseña)[^\\r\\n]*):\\s*$",
  "(El|On|Le|Am)\\b",
  "(escribió|wrote|va escriure|a écrit|schrieb)\\s*:\\s*$",
@@ -51,6 +52,5 @@
  "áéíóúü",
  "áéíóúüñ",
  "ç|[lŀ]·l|[àèò]|\\b[ldmnst]['’](?=[aeiouhàèéíòóú])|\\w['’](?:n|ls|hi|ho)\\b|\\w(?:ció|cions|ment)\\b",
- "último:",
- "# Lo pone y lo quita la página Hardware del Centro de control\noptions nvidia-current-drm modeset=1 fbdev=1\noptions nvidia-current NVreg_PreserveVideoMemoryAllocations=1 NVreg_TemporaryFilePath=/var/tmp\n"
+ "último:"
 ]
