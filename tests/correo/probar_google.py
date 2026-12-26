@@ -20,7 +20,7 @@ def servir():
     Gio.bus_own_name_on_connection(con, "org.gnome.OnlineAccounts", 0, lambda *_: listo.set(), None)
     GLib.MainLoop.new(ctx, False).run()
 threading.Thread(target=servir, daemon=True).start(); assert listo.wait(5)
-import titan_mail_motor as M
+import oliba_mail_motor as M
 c, = M.cuentas(); assert c.oauth
 l, n = c.listar("recibidos"); assert n > 20; print("entra con permiso OAuth2:", n, "mensajes")
 c.enviar(c.componer("lucia@correo.example", "Con permiso", "Hola")); assert "Con permiso" in open("/tmp/correo-prueba/enviado.eml").read(); print("envía con permiso OAuth2")
@@ -46,6 +46,14 @@ g = M.Cuenta("/x", {}, {"EmailAddress": "yo@gmail.example"}, True); g.con = Fals
 assert (a.uid, a.etiquetas, a.leido, a.asunto) == ("7", ["Año", "Casa", "Con (todo) UID 5"], True, "Hola") and (b.uid, b.etiquetas, b.destacado) == ("9", ["Casa", 'Di "a"'], True), (a.etiquetas, b.etiquetas)
 g.con.dicho.clear(); g.etiquetar([a, b], "Viaje ñ", True); assert ("CREATE", '"Viaje &APE-"') in g.con.dicho and g.con.dicho[-1] == ("STORE", "7,9", "+X-GM-LABELS", '("Viaje &APE-")'), g.con.dicho
 g.etiquetar([a], "Casa", False); assert g.con.dicho[-1] == ("STORE", "7", "-X-GM-LABELS", '("Casa")'); g.cambiar_etiqueta("Casa", "Hogar"); g.cambiar_etiqueta("Año"); assert g.con.dicho[-2:] == [("RENAME", '"Casa"', '"Hogar"'), ("DELETE", '"A&APE-o"')] and g.etiquetas == {"Hogar", "Viaje ñ"}, g.etiquetas; print("etiquetas de Gmail (simuladas) bien")
+# Categorías, buscador y conversaciones de Gmail
+def dicho(f): g.con.dicho.clear(); f(); return g.con.dicho
+g.vistos = {}; b = [x for x in dicho(lambda: g.listar("recibidos")) if x[0] == "SEARCH"]; assert b[0][-2:] == ("X-GM-RAW", '"-category:promotions -category:social"'), b
+b = dicho(lambda: g.listar("promociones")); assert ("SEARCH", "UNDELETED", "X-GM-RAW", '"category:promotions"') in b, b
+b = dicho(lambda: g.buscar("from:pau ñ")); assert b[-2][:3] == ("SEARCH", "CHARSET", "UTF-8") and b[-2][-1] == "X-GM-RAW" and g.con.literal == "from:pau ñ".encode(), b
+assert g.sin_leer() == 2; a = M.leer_ajustes(); a["general"]["separar"] = False; M.guardar_ajustes(a); b = dicho(lambda: g.listar("recibidos")); assert not any("X-GM-RAW" in x for x in b) and g.listar("promociones") == ([], 0)
+m = g._cabecera("recibidos", [b"1 (X-GM-THRID 1278455344230334865 X-GM-MSGID 12 X-GM-LABELS () UID 7 FLAGS () X)", b"From: a@b.example\r\nMessage-ID: <uno@x>\r\nReferences: <cero@x>\r\nDate: Mon, 21 Dec 2026 10:00:00 +0100\r\n\r\nhola"])
+assert m.hilo == "gmail:1278455344230334865" and g.componer("a@b.example", "x", "y", m)["References"] == "<cero@x> <uno@x>"; print("categorías, buscador y conversaciones de Gmail (simulados) bien")
 permiso[0] = "caducado"; c.con = None
 try: c.listar("recibidos"); sys.exit("no debía entrar")
 except M.ErrorCorreo as e: print("permiso malo, error claro:", e)

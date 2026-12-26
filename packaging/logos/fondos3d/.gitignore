@@ -1,0 +1,4 @@
+*.npy
+*.oso
+luna.png
+__pycache__/

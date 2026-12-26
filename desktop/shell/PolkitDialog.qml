@@ -1,9 +1,10 @@
 import QtQuick
 import Quickshell
+import Quickshell.Io
 import Quickshell.Wayland
 import Quickshell.Services.Polkit
 
-// Agente PolicyKit de Titan dentro del shell (sustituye a titan-polkit-agent en Python,
+// Agente PolicyKit de Oliba dentro del shell (sustituye a oliba-polkit-agent en Python,
 // que tenía PySide6 cargado todo el rato solo para pedir contraseñas de vez en cuando).
 PanelWindow {
     id: win
@@ -15,12 +16,17 @@ PanelWindow {
     property string password: ""
     property string error: ""
     property bool busy: false
+    property string motivo: ""      // por qué se pide, con la traducción que trae el paquete que lo pide
+    Process {
+        id: buscar
+        stdout: StdioCollector { onStreamFinished: win.motivo = text.trim() }
+    }
 
     visible: open || card.opacity > 0
     color: "transparent"
     anchors { top: true; bottom: true; left: true; right: true }
     exclusionMode: ExclusionMode.Ignore
-    WlrLayershell.namespace: "titan-polkit"
+    WlrLayershell.namespace: "oliba-polkit"
     WlrLayershell.layer: WlrLayer.Overlay
     WlrLayershell.keyboardFocus: open ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
 
@@ -29,8 +35,8 @@ PanelWindow {
         if (!msg) return "Se necesita autenticación para continuar."
         var m = msg.match(/Authentication (?:is needed|is required) to run [`'](.+?)['`] as the super ?user/i)
         if (m) return "Se necesita autenticación para ejecutar «" + m[1] + "» como administrador."
-        m = msg.match(/Authentication (?:is needed|is required) to (.+)/i)
-        if (m) return "Se necesita autenticación para " + m[1]
+        m = msg.match(/Authentication (?:is needed|is required) to (.+?)\.?$/i)
+        if (m) return "Se necesita autenticación para " + m[1] + "."
         return msg
     }
     function aceptar() {
@@ -45,7 +51,13 @@ PanelWindow {
         password = ""; error = ""; busy = false
     }
 
-    onFlowChanged: { password = ""; error = ""; busy = false }
+    onFlowChanged: {
+        password = ""; error = ""; busy = false; motivo = ""
+        buscar.running = false
+        if (!flow) return
+        buscar.command = ["python3", "-s", "-m", "oliba_idioma", "permiso", flow.message, flow.actionId]
+        buscar.running = true
+    }
     Connections {
         target: win.flow
         ignoreUnknownSignals: true
@@ -102,7 +114,8 @@ PanelWindow {
             }
             Txt {
                 width: parent.width
-                text: win.flow ? win.traducir(win.flow.message) : ""
+                text: win.flow ? win.traducir(win.motivo || win.flow.message) : ""
+                opacity: win.motivo || !buscar.running ? 1 : 0     // un momento, para que no se vea cambiar
                 wrapMode: Text.Wrap
                 elide: Text.ElideNone
                 color: Theme.dim

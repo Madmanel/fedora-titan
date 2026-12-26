@@ -1,4 +1,4 @@
-#!/usr/bin/python3
+#!/usr/bin/python3 -s
 """
 qt-webapp — small Qt WebEngine wrapper used to run AI chat web apps as native Qt windows.
 Replaces Electron/Chromium based desktop wrappers (e.g. Claude Desktop) with a Qt app.
@@ -16,7 +16,7 @@ from PySide6.QtWebEngineCore import QWebEngineProfile, QWebEnginePage, QWebEngin
 from PySide6.QtWebEngineWidgets import QWebEngineView
 
 
-from titan_common import aplicar_estilo_dialogos
+from oliba_common import aplicar_estilo_dialogos
 
 CHROME_UA = ("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) "
              "Chrome/134.0.0.0 Safari/537.36")

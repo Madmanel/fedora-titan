@@ -1,0 +1,17 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Tienda
+Name[en]=Tienda
+Name[es]=Tienda
+GenericName=Tienda de aplicaciones
+GenericName[es]=Tienda de aplicaciones
+Comment=Discover and install applications
+Comment[es]=Descubre e instala aplicaciones
+Exec=/usr/bin/lxstore
+Icon=oliba-store
+Terminal=false
+Categories=Qt;Settings;System;PackageManager;
+Keywords=store;apps;software;flatpak;dnf;rpm;install;update;tienda;aplicaciones;instalar;
+StartupNotify=true
+StartupWMClass=oliba-store

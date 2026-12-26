@@ -13,13 +13,13 @@ Item {
     property int selected: -1          // opción elegida con el teclado
     property var pending: null         // acción que espera confirmación
     property string uptime: ""
-    readonly property int windows: ToplevelManager.toplevels.values.length
+    readonly property int windows: ToplevelManager.toplevels.values.filter(t => !t.parent).length
     readonly property int base: withMonitor ? 1 : 0   // posición de «Bloquear» en la lista
     readonly property var actions: (withMonitor ? [
-        { icon: "titan-monitor", text: "Monitor de procesos", cmd: ["titan-monitor", "--aplicaciones"] }] : []).concat([
+        { icon: "oliba-monitor", text: "Monitor de procesos", cmd: ["oliba-monitor", "--aplicaciones"] }] : []).concat([
         { icon: "system-lock-screen-symbolic", text: "Bloquear", cmd: ["qt-shell-labwc", "bloquear"] },
         { icon: "weather-clear-night-symbolic", text: "Suspender", cmd: ["systemctl", "suspend"] },
-        { icon: "system-log-out-symbolic", text: "Cerrar sesión", ask: "¿Cerrar la sesión?", cmd: ["titan-logout"] },
+        { icon: "system-log-out-symbolic", text: "Cerrar sesión", ask: "¿Cerrar la sesión?", cmd: ["oliba-logout"] },
         { icon: "system-reboot-symbolic", text: "Reiniciar", ask: "¿Reiniciar el equipo?", cmd: ["systemctl", "reboot"] },
         { icon: "system-shutdown-symbolic", text: "Apagar", ask: "¿Apagar el equipo?", cmd: ["systemctl", "poweroff"] }])
     signal done()                      // ya se ha lanzado la acción: el menú se puede cerrar
@@ -119,7 +119,7 @@ Item {
             color: monitorMouse.containsMouse || root.selected === 0 ? Theme.selected : Theme.hover
             Behavior on color { ColorAnimation { duration: 120 } }
             IconImage { id: monitorIcon; x: 14; anchors.verticalCenter: parent.verticalCenter; implicitSize: 36
-                        source: root.withMonitor ? Quickshell.iconPath("titan-monitor", "utilities-system-monitor") : "" }
+                        source: root.withMonitor ? Quickshell.iconPath("oliba-monitor", "utilities-system-monitor") : "" }
             Column {
                 anchors { left: monitorIcon.right; leftMargin: 12; right: parent.right; rightMargin: 12; verticalCenter: parent.verticalCenter }
                 spacing: 2

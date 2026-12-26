@@ -7,12 +7,13 @@ import QtQuick
 Image {
     id: fondo
     property bool reducida: false
+    readonly property bool grande: width > 0 && (implicitWidth > width * 1.05 || implicitHeight > height * 1.05)
+    readonly property bool listo: status === Image.Ready && width > 0 && (reducida || !grande)
     fillMode: Image.PreserveAspectCrop
     asynchronous: true
+    retainWhileLoading: true   // al cambiar de fondo se ve el anterior hasta tener el nuevo
     cache: false
     sourceSize: reducida ? Qt.size(width, height) : undefined
     onSourceChanged: reducida = false
-    onStatusChanged: if (status === Image.Ready && !reducida && width > 0
-                         && (implicitWidth > width * 1.05 || implicitHeight > height * 1.05))
-                         reducida = true
+    onStatusChanged: if (status === Image.Ready && !reducida && grande) reducida = true
 }

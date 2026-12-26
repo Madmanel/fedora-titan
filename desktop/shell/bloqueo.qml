@@ -1,4 +1,6 @@
+//@ pragma Env QT_NO_XDG_DESKTOP_PORTAL=1
 import QtQuick
+import QtQuick.Effects
 import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
@@ -24,11 +26,19 @@ ShellRoot {
     Component.onCompleted: Quickshell.watchFiles = false
 
     function submit() {
-        if (busy || !password.length) return
+        if (busy) return
+        if (!password.length) { if (!vacia.active) vacia.start(); return }
+        vacia.abort()
         busy = true; error = ""
         if (!pam.start()) { busy = false; error = "No se pudo comprobar la contraseña" }
     }
 
+    // Mancha difusa detrás de cada grupo de textos: se leen sobre cualquier parte del fondo
+    component Mancha: RectangularShadow {
+        anchors { fill: parent; margins: -26 }
+        radius: 60; blur: 110
+        color: Theme.dark ? Qt.rgba(0, 0, 0, 0.45) : Qt.rgba(1, 1, 1, 0.58)
+    }
     component PowerButton: Rectangle {
         id: button
         property string icon
@@ -56,6 +66,14 @@ ShellRoot {
         }
         onError: e => { root.busy = false; root.error = "Error al comprobar la contraseña"; input.forceActiveFocus() }
     }
+    // Intro con el campo vacío: solo abre si la cuenta no tiene contraseña (la sesión de la ISO).
+    // Si el sistema la pide, se deja sin contestar: no hay error ni cuenta como intento fallido.
+    PamContext {
+        id: vacia
+        config: "swaylock"
+        onResponseRequiredChanged: if (responseRequired) Qt.callLater(vacia.abort)
+        onCompleted: result => { if (result === PamResult.Success) { lock.locked = false; bye.start() } }
+    }
     Timer { id: bye; interval: 150; onTriggered: Qt.quit() }
     SystemClock { id: time; precision: SystemClock.Minutes }
 
@@ -63,7 +81,7 @@ ShellRoot {
         id: lock
         locked: true
         // El script espera a este archivo para saber que ya está bloqueado (antes de suspender)
-        onSecureChanged: if (secure) Quickshell.execDetached(["touch", Quickshell.env("XDG_RUNTIME_DIR") + "/titan-bloqueada"])
+        onSecureChanged: if (secure) Quickshell.execDetached(["touch", Quickshell.env("XDG_RUNTIME_DIR") + "/oliba-bloqueada"])
 
         WlSessionLockSurface {
             id: surface
@@ -71,7 +89,9 @@ ShellRoot {
             Fondo { anchors.fill: parent; asynchronous: false; source: Theme.wallpaperUrl }
             Rectangle { anchors.fill: parent; color: Theme.dark ? "#66000000" : "#33ffffff" }
 
+            Mancha { anchors.fill: reloj; opacity: 0.7 }
             Column {
+                id: reloj
                 anchors { horizontalCenter: parent.horizontalCenter; top: parent.top; topMargin: parent.height * 0.16 }
                 spacing: 2
                 Txt { anchors.horizontalCenter: parent.horizontalCenter; text: Qt.formatTime(time.date, "HH:mm")
@@ -80,7 +100,9 @@ ShellRoot {
                       text: Qt.locale().toString(time.date, "dddd, d 'de' MMMM") }
             }
 
+            Mancha { anchors.fill: acceso }
             Column {
+                id: acceso
                 anchors { horizontalCenter: parent.horizontalCenter; top: parent.top; topMargin: parent.height * 0.50 }
                 spacing: 12
                 Rectangle {
@@ -159,12 +181,14 @@ ShellRoot {
                 }
                 Txt {
                     anchors.horizontalCenter: parent.horizontalCenter; height: 18
-                    color: root.error ? "#e5484d" : root.textColor; font.weight: Font.Normal; font.pixelSize: 14
+                    color: root.error ? (Theme.dark ? "#ff8a8e" : "#b3261e") : root.textColor; font.weight: Font.Normal; font.pixelSize: 14
                     text: root.busy ? "Comprobando…" : root.error ? root.error + (root.caps ? " · Mayúsculas activadas" : "") : root.caps ? "Mayúsculas activadas" : ""
                 }
             }
 
+            Mancha { anchors.fill: botones; anchors.margins: -6; blur: 50 }
             Row {
+                id: botones
                 anchors { right: parent.right; bottom: parent.bottom; margins: 18 }
                 spacing: 6
                 PowerButton { icon: "system-suspend-symbolic"; label: "Suspender"; onClicked: Quickshell.execDetached(["systemctl", "suspend"]) }

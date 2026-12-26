@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Escritorio remoto
+Comment=Usar otros equipos por RDP, VNC o SSH
+Exec=/usr/bin/oliba-remote
+Icon=oliba-remote
+Terminal=false
+Categories=Network;RemoteAccess;
+Keywords=rdp;vnc;ssh;windows;remoto;remmina;conexión;servidor;
+StartupNotify=true

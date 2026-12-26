@@ -1,0 +1,9 @@
+shader nube(float nivel = 11, float dens = 1.5, output float C = 0)
+{
+  point p = P; float d = 0;
+  float g = noise("perlin", p[0]*.017, p[1]*.017)*2.6;
+  point q = p*.095; q[2] *= 1.3; float a = 1, s = 0;
+  for (int i = 0; i < 5; i++) { s += a*(abs(noise("perlin", q))*2-.42); a *= .52; q = q*2.07+vector(3.1,7.7,1.3); }
+  float z = nivel + g - p[2] - 1.0 + s*3.4;
+  C = dens*smoothstep(0,.55,z);
+}

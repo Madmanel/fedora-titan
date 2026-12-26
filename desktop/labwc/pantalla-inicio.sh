@@ -1,12 +1,12 @@
 #!/bin/bash
-# Pone la pantalla de inicio de Titan (SDDM) con el modo, el acento y el fondo actuales.
+# Pone la pantalla de inicio de Oliba (SDDM) con el modo, el acento y el fondo actuales.
 #   pantalla-inicio.sh [claro|oscuro]     sin nada: el modo que tengas puesto
 #   pantalla-inicio.sh quitar             vuelve a la anterior
 set -e
-AQUI=$(dirname "$(readlink -f "$0")"); DEST=${DEST:-/usr/share/sddm/themes/titan}; CONF=${CONF:-/etc/sddm.conf.d/titan.conf}
+AQUI=$(dirname "$(readlink -f "$0")"); DEST=${DEST:-/usr/share/sddm/themes/oliba}; CONF=${CONF:-/etc/sddm.conf.d/oliba.conf}
 if [ "$1" = quitar ]; then
     ${SUDO-sudo} rm -f "$CONF" /etc/sddm.conf.d/brisa.conf
-    ${SUDO-sudo} rm -rf /usr/share/sddm/themes/titan
+    ${SUDO-sudo} rm -rf /usr/share/sddm/themes/oliba
     echo "Quitada: al reiniciar volverá la pantalla anterior."; exit
 fi
 INFO=$(python3 - <<'PY'
@@ -16,7 +16,7 @@ except Exception: t = {}
 a = str(t.get("accent", ""))
 if not re.fullmatch(r"#[0-9a-fA-F]{6}", a): a = "#007aff"
 modo = "oscuro" if t.get("mode") == "dark" else "claro"
-claro = t.get("wallpaper") or os.path.expanduser("~/.local/share/backgrounds/Cupertino-Light.png")
+claro = t.get("wallpaper") or os.path.expanduser("~/.local/share/backgrounds/oliba-valle-claro.jpg")
 oscuro = t.get("wallpaper_dark") or claro
 print("\t".join((modo, a, claro, oscuro)))
 PY
@@ -40,13 +40,13 @@ except Exception:
 PY
 SUDO=${SUDO-sudo}
 $SUDO mkdir -p "$DEST/iconos" "$(dirname "$CONF")"
-$SUDO install -m 644 "$AQUI"/sddm/titan/Main.qml "$DEST/Main.qml"
-$SUDO install -m 644 "$AQUI"/sddm/titan/metadata.desktop "$DEST/metadata.desktop"
+$SUDO install -m 644 "$AQUI"/sddm/oliba/Main.qml "$DEST/Main.qml"
+$SUDO install -m 644 "$AQUI"/sddm/oliba/metadata.desktop "$DEST/metadata.desktop"
 $SUDO install -m 644 "$TMP/fondo-claro.png" "$DEST/fondo-claro.png"
 $SUDO install -m 644 "$TMP/fondo-oscuro.png" "$DEST/fondo-oscuro.png"
-$SUDO install -m 644 "$AQUI"/sddm/titan/iconos/*.svg "$DEST/iconos/"
+$SUDO install -m 644 "$AQUI"/sddm/oliba/iconos/*.svg "$DEST/iconos/"
 printf '[General]\nmodo=%s\nacento=%s\n' "$modo" "$acento" | $SUDO tee "$DEST/theme.conf" >/dev/null
-printf '[Theme]\nCurrent=titan\n' | $SUDO tee "$CONF" >/dev/null
+printf '[Theme]\nCurrent=oliba\n' | $SUDO tee "$CONF" >/dev/null
 $SUDO rm -f /etc/sddm.conf.d/brisa.conf
 $SUDO restorecon -R "$DEST" "$CONF" 2>/dev/null || true
-echo "Listo: pantalla de inicio de Titan en modo $modo. Se verá al cerrar sesión o reiniciar."
+echo "Listo: pantalla de inicio de Oliba en modo $modo. Se verá al cerrar sesión o reiniciar."

@@ -1,6 +1,6 @@
 #!/usr/bin/python3
 import os
-ROOT = "/tmp/opencode/titan-suite-stage/usr/share/titan/suite/Sistema"
+from rutas import SISTEMA as ROOT
 p = os.path.join(ROOT, "Apps/Python/app/pythonkey/app.py")
 s = open(p, encoding="utf-8").read()
 old = '''    def start(self):
@@ -20,7 +20,7 @@ new = '''    def start(self):
             self.check_python_updates()
 
     def _sistema_instalado(self):
-        """En Titan (RPM) se usa el Python del sistema sin preguntar la primera vez."""
+        """En Oliba (RPM) se usa el Python del sistema sin preguntar la primera vez."""
         return not self.portable'''
 assert old in s
 s = s.replace(old, new, 1)
@@ -30,7 +30,7 @@ p = os.path.join(ROOT, "Apps/Python/app/pythonkey/interpreter_dialog.py")
 s = open(p, encoding="utf-8").read()
 s = s.replace('''        intro = ("Python trae su propio Python («incluido»). También puede descargar otras versiones "
                  "y mantenerlas actualizadas («integrado»), o usar cualquier Python del PC («externo»).")''',
-              '''        intro = ("Titan usa el Python del sistema («externo»). También puede descargar otras versiones "
+              '''        intro = ("Oliba usa el Python del sistema («externo»). También puede descargar otras versiones "
                  "y mantenerlas actualizadas («integrado»), o añadir cualquier Python del equipo.")''')
 open(p, "w", encoding="utf-8").write(s)
-print("titan4 ok")
+print("oliba4 ok")

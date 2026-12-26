@@ -1,3 +1,4 @@
+//@ pragma Env QT_NO_XDG_DESKTOP_PORTAL=1
 import QtQuick
 import Quickshell
 import Quickshell.Wayland
@@ -13,7 +14,7 @@ ShellRoot {
         color: "transparent"
         anchors { top: true; bottom: true; left: true; right: true }
         exclusionMode: ExclusionMode.Ignore
-        WlrLayershell.namespace: "titan-emergencia"
+        WlrLayershell.namespace: "oliba-emergencia"
         WlrLayershell.layer: WlrLayer.Overlay
         WlrLayershell.keyboardFocus: WlrKeyboardFocus.Exclusive
 

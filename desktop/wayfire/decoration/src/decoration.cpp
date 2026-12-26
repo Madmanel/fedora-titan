@@ -13,9 +13,91 @@
 #include "wayfire/signal-provider.hpp"
 #include "wayfire/toplevel-view.hpp"
 #include "wayfire/toplevel.hpp"
+#include <wayfire/opengl.hpp>
+#include <wayfire/output-layout.hpp>
+#include <wayfire/render-manager.hpp>
+#include <cstring>
+#include <map>
+
+/**
+ * Sin tarjeta gráfica (máquinas virtuales sin 3D, gráficos básicos) dibuja el procesador, con llvmpipe, en
+ * varios hilos. wlroots solo hace glFlush y nadie espera a esos hilos: la imagen se enseña a medio dibujar.
+ * Aquí se espera a que acaben, antes de enseñarla. Con tarjeta gráfica no se hace nada.
+ */
+class esperar_dibujo_t
+{
+    std::map<wf::output_t*, wf::effect_hook_t> ganchos;
+
+    static bool dibuja_el_procesador()
+    {
+        bool si = false;
+        wf::gles::run_in_context_if_gles([&]
+        {
+            auto nombre = (const char*)glGetString(GL_RENDERER);
+            si = nombre && (strstr(nombre, "llvmpipe") || strstr(nombre, "softpipe"));
+        });
+        return si;
+    }
+
+    void poner(wf::output_t *output)
+    {
+        auto& gancho = ganchos[output];
+        gancho = [] { wf::gles::run_in_context_if_gles([] { glFinish(); }); };
+        output->render->add_effect(&gancho, wf::OUTPUT_EFFECT_PASS_DONE);
+    }
+
+    wf::signal::connection_t<wf::output_added_signal> on_added = [=] (wf::output_added_signal *ev)
+    {
+        poner(ev->output);
+    };
+
+    wf::signal::connection_t<wf::output_pre_remove_signal> on_removed = [=] (wf::output_pre_remove_signal *ev)
+    {
+        quitar(ev->output);
+    };
+
+    void quitar(wf::output_t *output)
+    {
+        auto it = ganchos.find(output);
+        if (it != ganchos.end())
+        {
+            output->render->rem_effect(&it->second);
+            ganchos.erase(it);
+        }
+    }
+
+  public:
+    void init()
+    {
+        if (!dibuja_el_procesador())
+        {
+            return;
+        }
+
+        auto& salidas = wf::get_core().output_layout;
+        for (auto output : salidas->get_outputs())
+        {
+            poner(output);
+        }
+
+        salidas->connect(&on_added);
+        salidas->connect(&on_removed);
+    }
+
+    void fini()
+    {
+        on_added.disconnect();
+        on_removed.disconnect();
+        while (!ganchos.empty())
+        {
+            quitar(ganchos.begin()->first);
+        }
+    }
+};
 
 class wayfire_decoration : public wf::plugin_interface_t
 {
+    esperar_dibujo_t esperar_dibujo;
     wf::view_matcher_t ignore_views{"decoration/ignore_views"};
     wf::view_matcher_t forced_views{"decoration/forced_views"};
 
@@ -69,6 +151,7 @@ class wayfire_decoration : public wf::plugin_interface_t
   public:
     void init() override
     {
+        esperar_dibujo.init();
         wf::get_core().connect(&on_decoration_state_changed);
         wf::get_core().tx_manager->connect(&on_new_tx);
         wf::get_core().connect(&on_view_tiled);
@@ -81,6 +164,7 @@ class wayfire_decoration : public wf::plugin_interface_t
 
     void fini() override
     {
+        esperar_dibujo.fini();
         for (auto view : wf::get_core().get_all_views())
         {
             if (auto toplevel = wf::toplevel_cast(view))

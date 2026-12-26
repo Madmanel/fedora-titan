@@ -1,186 +1,181 @@
 #!/usr/bin/env python3
-"""Genera los SVG del logo de Linux Titan. Geometría dibujada a mano; sin
-máscaras ni recortes, para que QtSvg y librsvg los pinten igual."""
-import math, os, sys
-OUT = sys.argv[1] if len(sys.argv) > 1 else 'svg'
-os.makedirs(OUT+'/anim', exist_ok=True)
-f = lambda n: ('%.2f' % n).rstrip('0').rstrip('.')
-P = lambda p: f'{f(p[0])} {f(p[1])}'
+"""Dibuja los SVG del logo de Oliba: una lechuza en una rama, con la luna detrás.
+Uso: python3 generar.py [CARPETA]      (por defecto, svg)
+Sin máscaras, recortes ni degradados, para que QtSvg y librsvg los pinten igual."""
+import math
+import os
+import sys
 
-class Elipse:
-    def __init__(s, cx, cy, a, b, ang=0): s.cx, s.cy, s.a, s.b, s.ang = cx, cy, a, b, ang
-    def p(s, t):
-        th = math.radians(s.ang); x, y = s.a*math.cos(t), s.b*math.sin(t)
-        return (s.cx+x*math.cos(th)-y*math.sin(th), s.cy+x*math.sin(th)+y*math.cos(th))
-    def arco(s, t0, t1):
-        """Comando A desde donde esté el lápiz hasta t1 (t crece en sentido horario)."""
-        return f'A{f(s.a)} {f(s.b)} {f(s.ang)} {int(abs(t1-t0) > math.pi)} {int(t1 > t0)} {P(s.p(t1))}'
-    def entera(s):
-        return f'M{P(s.p(0))}{s.arco(0, math.pi)}{s.arco(math.pi, 2*math.pi)}Z'
-    def cortes(s, circ):
-        """Valores de t en los que cruza un círculo, en [0, 2pi)."""
-        g = lambda t: math.hypot(s.p(t)[0]-circ.cx, s.p(t)[1]-circ.cy)-circ.a
-        r, N = [], 1440
-        for i in range(N):
-            a, b = 2*math.pi*i/N, 2*math.pi*(i+1)/N
-            if (g(a) < 0) != (g(b) < 0):
-                for _ in range(50):
-                    m = (a+b)/2
-                    if (g(a) < 0) != (g(m) < 0): b = m
-                    else: a = m
-                r.append(a)
-        return r
-def ang(c, p): return math.atan2(p[1]-c.cy, p[0]-c.cx) % (2*math.pi)
-def borde(c, p):
-    t = ang(c, p); return c.p(t), t
-def grad(id, p0, p1, cols, pos=None):
-    pos = pos or [i/(len(cols)-1) for i in range(len(cols))]
-    return (f'<linearGradient id="{id}" gradientUnits="userSpaceOnUse" x1="{f(p0[0])}" y1="{f(p0[1])}" x2="{f(p1[0])}" y2="{f(p1[1])}">'
-            + ''.join(f'<stop offset="{f(o)}" stop-color="{c}"/>' for o, c in zip(pos, cols)) + '</linearGradient>')
-
-# ---------- Símbolo completo ----------
-DISCO = Elipse(760, 408, 293, 293)
-EXT = Elipse(810, 405.5, 526, 100, -20.4)
-INT = Elipse(804, 402.2, 515, 82.5, -21.2)
-LUNA = Elipse(1149.5, 206.5, 54, 54)
-CURVAS = [((480,330),(640,290),(760,160),(908,155)),
-          ((469,455),(560,365),(820,240),(1010,253)),
-          ((496,535),(560,445),(860,325),(1048,357))]
-def bandas():
-    """Cada banda va de su curva a la siguiente, con 1,5 px de solape."""
-    cs = []
-    for a, b, c, d in CURVAS:
-        (a, ta), (d, td) = borde(DISCO, a), borde(DISCO, d); cs.append((a, b, c, d, ta, td))
-    r = []
-    for i in range(4):
-        s = ''
-        if i == 0:
-            a, b, c, d, ta, td = cs[0]
-            td = borde(DISCO, (d[0], d[1]+2))[1]
-            s = f'M{P(a)}{DISCO.arco(ta, td if td > ta else td+2*math.pi)}'
-        else:
-            a, b, c, d, ta, td = cs[i-1]; s = f'M{P(a)}C{P(b)} {P(c)} {P(d)}'
-        if i == 3:
-            s += DISCO.arco(td-2*math.pi if td > ta else td, ta) + 'Z'
-        else:
-            a2, b2, c2, d2, ta2, td2 = cs[i]; k = 2; td2 = borde(DISCO, (d2[0], d2[1]+k))[1]
-            if i: s += DISCO.arco(td, td2 if td2 > td else td2+2*math.pi)
-            q = lambda p: (p[0], p[1]+k)
-            fin, tf = borde(DISCO, q(a2))
-            s += f'C{P(q(c2))} {P(q(b2))} {P(fin)}'
-            if i: s += DISCO.arco(tf, ta)
-            s += 'Z'
-        r.append(s)
-    return r
-def anillo(delante):
-    if delante: return f'M{P(EXT.p(math.pi))}{EXT.arco(math.pi,0)}L{P(INT.p(0))}{INT.arco(0,math.pi)}Z'
-    a, b = math.pi-.06, 2*math.pi+.06          # se mete un poco bajo la mitad delantera
-    return f'M{P(EXT.p(a))}{EXT.arco(a,b)}L{P(INT.p(b))}{INT.arco(b,a)}Z'
-TONOS = {
- 'oscuro': dict(b1=['#fdeac1','#f8d9a6','#f2cc95','#e6ba83','#cc9b6b'], b2=['#f2ba66','#f4c072','#efb96c','#dca361','#b98050','#744f38'],
-   b3=['#3a2a23','#7a4a2a','#af672b','#d47f2c','#e48c2d','#e28b2c','#d7822b','#b86c2a'], b4=['#7f4b25','#5c3923','#3b2922','#26201f','#1d1a1c','#201d20','#322f35','#3f3c42'],
-   an=['#cd925c','#e3a650','#fcd186','#fee2a7','#fee8b7','#fde5b5'], at=['#cd925c','#85634a','#44352d','#44352d','#5a4233','#6f523e','#8d745a','#fde5b5'], L='#feecc4', T='#f5a531'),
- 'claro': dict(b1=['#fbd999','#f6cb88','#efbd78','#e2ab69','#c98f56'], b2=['#eeae52','#f0b45e','#eaac58','#d6954b','#b3743f','#744f38'],
-   b3=['#3a2a23','#7a4a2a','#af672b','#cf7a28','#de8427','#dc8326','#d17b26','#b26526'], b4=['#7f4b25','#5c3923','#3b2922','#26201f','#1d1a1c','#201d20','#322f35','#3f3c42'],
-   an=['#a8642a','#c97a22','#e8952c','#f0a63e','#eda03a','#d98a2a'], at=['#a8642a','#8c5a34','#6b4a35','#6b4a35','#7a5338','#8c5a34','#a8642a','#d98a2a'], L='#1f1c1e', T='#d5760f'),
+# --- Colores ---
+PLUMA, CARA, PECHO, PICO, OJO, MOTA = "#d69d5b", "#fbeedb", "#fff9ef", "#a8652b", "#17142a", "#fff7ea"
+TINTA, CREMA = "#22315a", "#fbeedb"          # letras sobre claro y sobre oscuro
+ALA = {"claro": "#6d4327", "oscuro": "#80502f"}
+RAMA = {"claro": "#4b2f1d", "oscuro": "#b07c4e"}
+# base, manchas, sombra, cráter y borde iluminado del cráter
+LUNAS = {
+    "azul": ("#4a69a6", "#3f5d99", "#3a5690", "#34508a", "#7390c6"),
+    "azul-clara": ("#7f9ccb", "#7190c2", "#6a88ba", "#6380b3", "#a9c0e4"),
+    "plateada": ("#cfd6e2", "#bcc5d5", "#b3bdcf", "#a9b4c8", "#eef2f8"),
+    "crema": ("#f3e2b9", "#e8d3a2", "#e2cb97", "#d9be86", "#fdf4da"),
 }
-def defs(m, tenue=True):
-    c = TONOS[m]; return ('<defs>' + grad('b1',(598,140),(790,250),c['b1']) + grad('b2',(479,274),(1005,274),c['b2'])
-      + grad('b3',(990,215),(500,535),c['b3']) + grad('b4',(705,370),(945,785),c['b4'],[0,.18,.36,.52,.66,.8,.93,1])
-      + grad('an',EXT.p(math.pi),EXT.p(0),c['an'],[.02,.1,.3,.55,.75,.96]) + grad('at',EXT.p(math.pi),EXT.p(0),c['at'],[.02,.09,.16,.68,.78,.86,.91,.96])
-      + '<radialGradient id="bo" gradientUnits="userSpaceOnUse" cx="690" cy="340" r="395"><stop offset=".82" stop-color="#57555a" stop-opacity="0"/><stop offset="1" stop-color="#57555a" stop-opacity=".6"/></radialGradient>'
-      + defs_luna(sueltas=True) + '</defs>')
-def defs_luna(sueltas=False):
-    s = grad('lu',(1101,193),(1200,220),['#fab63f','#eb972d','#d67e26','#b96722','#955120','#6f3f1f','#51301d','#3d271c'])
-    return s if sueltas else f'<defs>{s}</defs>'
-def planeta(): return '<g id="saturno">' + ''.join(f'<path fill="url(#b{i+1})" d="{d}"/>' for i, d in enumerate(bandas())) + f'<path fill="url(#bo)" d="{bandas()[3]}"/></g>'
-def luna():
-    # el filo iluminado de la derecha: media luna entre el borde y otro círculo
-    c2 = Elipse(LUNA.cx-3.5, LUNA.cy+2.5, 54, 54); t = LUNA.cortes(c2)
-    a, b = LUNA.p(t[0]), LUNA.p(t[1]); ta, tb = t
-    filo = f'M{P(b)}{LUNA.arco(tb, ta+2*math.pi)}{c2.arco(ang(c2,a)+2*math.pi, ang(c2,b))}Z'
-    return f'<g id="titan"><path fill="url(#lu)" d="{LUNA.entera()}"/><path fill="#f6a837" d="{filo}"/></g>'
-def simbolo(m):
-    return (f'<path id="anillo-detras" fill="url(#at)" d="{anillo(False)}"/>' + luna() + planeta() + f'<path id="anillo-delante" fill="url(#an)" d="{anillo(True)}"/>')
+LUNA = "azul"      # la del logo
 
-# ---------- Letras propias (rejilla: 4 unidades por punto, base en y=523) ----------
-def circ(cx, cy, r): return Elipse(cx, cy, r, r).entera()
-N = 'M660 192H751V234C785 200 826 184 876 184C966 184 1027 240 1027 336V523H935V340C935 288 904 261 849 261C794 261 751 294 751 346V523H660Z'
-LINUX = ['M54 59H151V440H423V523H54Z', 'M485 192H577V523H485Z'+circ(531,103,53), N,
-         'M1091 192H1181V370C1181 426 1212 454 1266 454C1320 454 1358 424 1358 372V192H1448V523H1359V481C1326 516 1288 532 1236 532C1148 532 1091 480 1091 392Z',
-         'M1493 192H1603L1693 299L1781 192H1890L1749 353L1898 523H1786L1691 411L1595 523H1487L1633 353Z']
-TITAN = ['M55 59H477V139H312V523H218V139H55Z', 'M524 192H614V523H524Z'+circ(569.5,103,53),
-         'M732 121L820 97V192H930V265H820V395C820 436 838 454 876 454C896 454 912 451 929 445L933 516C910 526 884 531 853 531C776 531 732 492 732 420V265H678V192H732Z',
-         'M1002 220C1045 196 1092 184 1146 184C1256 184 1315 236 1315 328V523H1231V487C1200 516 1160 532 1106 532C1028 532 975 490 975 424C975 356 1030 318 1126 318C1164 318 1196 323 1228 332V318C1228 278 1198 258 1140 258C1100 258 1064 267 1026 284ZM1228 389C1198 381 1170 378 1142 378C1092 378 1064 394 1064 422C1064 450 1090 464 1132 464C1186 464 1228 440 1228 408Z']
-def letras(x, y, k, cl, ct, hueco=5):
-    """Esquina de la L en (x,y); k=1 es el tamaño de la imagen original."""
-    e = k/4
-    t2 = 1960+hueco*4
-    return (f'<g id="linux" fill="{cl}" transform="matrix({e:.5g} 0 0 {e:.5g} {f(x-54*e)} {f(y-59*e)})"><path d="{"".join(LINUX)}"/></g>'
-            f'<g id="titan-letras" fill="{ct}" fill-rule="evenodd" transform="matrix({e:.5g} 0 0 {e:.5g} {f(x-54*e+t2*e)} {f(y-59*e)})"><path d="{"".join(TITAN)}"/>'
-            f'<path transform="translate(722 0)" d="{N}"/></g>')
-ANCHO = lambda k, hueco=5: (1960+hueco*4+1749-54)*k/4
+CRATERES = ((36, 112, 11), (44, 56, 7.5), (27, 84, 4.5), (58, 146, 6), (158, 92, 10), (150, 46, 8),
+            (166, 122, 5.5), (72, 22, 5), (122, 17, 3.6), (52, 130, 3.2), (174, 72, 3.4), (146, 142, 4))
+MANCHAS = ("M24 74C27 54 42 36 58 32C66 36 60 46 63 55C66 66 55 70 53 82C50 95 36 100 28 94C22 89 23 81 24 74Z",
+           "M136 24C152 30 167 45 173 62C176 74 166 78 158 72C150 66 152 56 143 50C133 44 127 32 136 24Z",
+           "M146 118C156 110 172 112 176 119C172 132 163 144 154 148C144 146 140 126 146 118Z")
+# Versión de un color, con los huecos ya restados: es transparente donde no hay tinta.
+MONO = ("M190 96C190 115.5 183.8 133.5 173.3 148.3Q139.4 155 106.3 157.2C100.3 110.8 115.8 90 140 90C141.2 93.8 142.1 "
+        "97.8 142.5 102.1C143.2 91.9 142.5 81.8 141 72C141 46 126 27 98 27C70 27 52 56 60 96C57.8 122.3 67.3 144.3 "
+        "85.1 157.4L85.2 158.1Q58.9 158.6 33.1 156.2C18.7 140.2 10 119.1 10 96C10 46.3 50.3 6 100 6C149.7 6 190 46.3 "
+        "190 96ZM131.7 69C131.7 85.7 116.6 99.2 98 99.2C79.4 99.2 64.3 85.7 64.3 69C64.3 52.3 79.4 38.8 98 38.8C116.6 "
+        "38.8 131.7 52.3 131.7 69ZM128.3 69C128.3 57.7 120.4 48.1 109.3 44.1C103.4 50.7 100.2 59.8 98 70C102 74.7 "
+        "101.8 81.4 98 88C94.2 81.4 94 74.7 98 70C95.8 59.8 92.6 50.7 86.7 44.1C75.6 48.1 67.7 57.7 67.7 69C67.7 83.8 "
+        "81.3 95.8 98 95.8C114.7 95.8 128.3 83.8 128.3 69ZM26.5 159.5Q99.8 167.5 177.1 151.6Q178 151.4 178.9 "
+        "151.6Q179.7 151.8 180.5 152.2Q181.2 152.7 181.7 153.5Q182.2 154.2 182.4 155.1Q182.6 156 182.4 156.9Q182.2 "
+        "157.7 181.8 158.5Q181.3 159.2 180.5 159.7Q179.8 160.2 178.9 160.4Q100.2 176.5 25.5 168.5Q24.6 168.4 23.8 "
+        "167.9Q23.1 167.5 22.5 166.8Q21.9 166.1 21.7 165.3Q21.4 164.4 21.5 163.5Q21.6 162.6 22.1 161.8Q22.5 161.1 "
+        "23.2 160.5Q23.9 159.9 24.7 159.7Q25.6 159.4 26.5 159.5ZM152.3 169.2C137.6 179.8 119.5 186 100 186C84.2 186 "
+        "69.3 181.9 56.4 174.8Q72 175.4 87.7 175L89 184L103 184L105.6 174.3Q128.8 172.8 152.3 169.2ZM45 112C45 107 41 "
+        "103 36 103C31 103 27 107 27 112C27 117 31 121 36 121C41 121 45 117 45 112ZM166.5 92C166.5 87.3 162.7 83.5 "
+        "158 83.5C153.3 83.5 149.5 87.3 149.5 92C149.5 96.7 153.3 100.5 158 100.5C162.7 100.5 166.5 96.7 166.5 "
+        "92ZM159 46C159 42.1 155.9 39 152 39C148.1 39 145 42.1 145 46C145 49.9 148.1 53 152 53C155.9 53 159 49.9 159 "
+        "46ZM91 67C91 70.9 87.9 74 84 74C80.1 74 77 70.9 77 67C77 63.1 80.1 60 84 60C87.9 60 91 63.1 91 67ZM119 "
+        "67C119 70.9 115.9 74 112 74C108.1 74 105 70.9 105 67C105 63.1 108.1 60 112 60C115.9 60 119 63.1 119 67ZM50.5 "
+        "56C50.5 52.4 47.6 49.5 44 49.5C40.4 49.5 37.5 52.4 37.5 56C37.5 59.6 40.4 62.5 44 62.5C47.6 62.5 50.5 59.6 "
+        "50.5 56ZM134.6 129C134.6 127.6 133.4 126.4 132 126.4C130.6 126.4 129.4 127.6 129.4 129C129.4 130.4 130.6 "
+        "131.6 132 131.6C133.4 131.6 134.6 130.4 134.6 129ZM123.6 133C123.6 131.6 122.4 130.4 121 130.4C119.6 130.4 "
+        "118.4 131.6 118.4 133C118.4 134.4 119.6 135.6 121 135.6C122.4 135.6 123.6 134.4 123.6 133ZM120.6 151C120.6 "
+        "149.6 119.4 148.4 118 148.4C116.6 148.4 115.4 149.6 115.4 151C115.4 152.4 116.6 153.6 118 153.6C119.4 153.6 "
+        "120.6 152.4 120.6 151ZM126.6 116C126.6 114.6 125.4 113.4 124 113.4C122.6 113.4 121.4 114.6 121.4 116C121.4 "
+        "117.4 122.6 118.6 124 118.6C125.4 118.6 126.6 117.4 126.6 116Z")
 
-def svg(nombre, vb, cuerpo, titulo='Linux Titan'):
-    w, h = vb[2], vb[3]
-    open(f'{OUT}/{nombre}.svg', 'w').write(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{" ".join(f(v) for v in vb)}" width="{f(w)}" height="{f(h)}">\n<title>{titulo}</title>\n'
-        + cuerpo.replace('><', '>\n<') + '\n</svg>\n')
 
-# ---------- Símbolo simplificado, rejilla de 64 ----------
-def sencillo(colores, grueso=False):
-    """Tres bandas planas, anillo grueso y hueco alrededor del anillo.
-    grueso=True es la variante de 16 px: sin bandas y con más anillo."""
-    if grueso: D, O, I, L, gap = Elipse(29,36,20,20), Elipse(32,35,32.5,13,-20), Elipse(32,35,32.5,5.2,-20), Elipse(53,12.5,8.5,8.5), 3
-    else:      D, O, I, L, gap = Elipse(30,36,19.5,19.5), Elipse(32,36.5,32.5,10.5,-20), Elipse(31.6,35.6,28.4,6.4,-20), Elipse(51.5,12,6.5,6.5), 1.8
-    pi = math.pi
-    Dg = Elipse(D.cx,D.cy,D.a+gap,D.a+gap)
-    # borde de arriba del hueco: por dentro del anillo; de abajo: por fuera
-    Ig = Elipse(I.cx,I.cy,I.a-gap*.5,I.b-gap,I.ang); Og = Elipse(O.cx,O.cy,O.a+gap*.5,O.b+gap,O.ang)
-    fr = lambda e, c: sorted(t for t in e.cortes(c) if 0 < t < pi)       # delante: [derecha, izquierda]
-    bk = lambda e, c: sorted(t for t in e.cortes(c) if pi < t < 2*pi)    # detrás: [izquierda, derecha]
-    r = []
-    td, ti = fr(Ig, D); pd, pi_ = Ig.p(td), Ig.p(ti)
-    arriba = lambda col: f'<path fill="{col}" d="M{P(pi_)}{D.arco(ang(D,pi_), ang(D,pd)+(2*pi if ang(D,pd)<ang(D,pi_) else 0))}{Ig.arco(td,ti)}Z"/>'
-    r.append(arriba(colores[0] if not grueso else colores[1]))
-    if len(colores) > 3 and not grueso:                       # bandas naranja sobre el disco crema
-        q1, q2 = borde(D,(10,33)), borde(D,(48,25)); 
-        r.append(f'<path fill="{colores[1]}" d="M{P(q1[0])}C20 28 36 20 {P(q2[0])}{D.arco(q2[1]-2*pi if q2[1]>pi else q2[1], ang(D,pd) if ang(D,pd)<pi else ang(D,pd)-2*pi)}{Ig.arco(td,ti)}{D.arco(ang(D,pi_),q1[1])}Z"/>')
-    od, oi = fr(Og, D); a, b = Og.p(od), Og.p(oi)
-    ta, tb = ang(D,a), ang(D,b)
-    if ta > pi: ta -= 2*pi
-    r.append(f'<path fill="{colores[2]}" d="M{P(a)}{D.arco(ta,tb)}{Og.arco(oi,od)}Z"/>')
-    if grueso:                                                # solo la mitad delantera, acabada en punta
-        a, b = O.p(0), O.p(pi)
-        r.append(f'<path fill="{colores[3]}" d="M{P(a)}{O.arco(0,pi)}{Elipse(O.cx,O.cy,O.a,5.2,O.ang).arco(pi,0)}Z"/><path fill="{colores[4]}" d="{L.entera()}"/>')
-        return ''.join(r)
-    oL, oR = bk(O, Dg); iL, iR = bk(I, Dg)
-    r.append(f'<path fill="{colores[3]}" d="M{P(O.p(oL))}{O.arco(oL,0)}{O.arco(0,oR-2*pi)}L{P(I.p(iR))}{I.arco(iR-2*pi,0)}{I.arco(0,iL)}Z"/>')
-    r.append(f'<path fill="{colores[4]}" d="{L.entera()}"/>')
-    return ''.join(r)
+def circulo(x, y, r, color):
+    return f'<circle cx="{x:g}" cy="{y:g}" r="{r:g}" fill="{color}"/>'
 
-if __name__ == '__main__':
-    SIM = (290, 95, 1024, 624)
-    for m in ('oscuro', 'claro'):
-        c = TONOS[m]
-        svg(f'simbolo-{m}', SIM, defs(m)+simbolo(m))
-        w = ANCHO(1)
-        svg(f'logo-vertical-{m}', (270, 75, 1064, 800), defs(m)+simbolo(m)+letras(802-w/2, 735, 1, c['L'], c['T']))
-        svg(f'logo-horizontal-{m}', (290, 95, 1024+70+ANCHO(1.9)+20, 624), defs(m)+simbolo(m)+letras(1370, 408-116*1.9/2, 1.9, c['L'], c['T']))
-    PEQ = {'oscuro':['#fbdca6','#ee9a34','#a35f2c','#feecc4','#f5a531'], 'claro':['#f3bd6c','#e08a22','#6b4128','#2a2425','#d5760f']}
-    for m, cs in PEQ.items():
-        svg(f'icono-{m}', (0,2,64,64), sencillo(cs)); svg(f'icono-16-{m}', (0,2,64,64), sencillo(cs, grueso=True))
-    # para iconos del sistema: con placa oscura propia, se ve igual sobre claro y sobre oscuro
-    for n, fino, k, r in (('icono-placa', False, .8, 14), ('icono-placa-16', True, .86, 12)):
-        svg(n, (0,0,64,64), f'<rect width="64" height="64" rx="{r}" fill="#17161b"/><g transform="translate({f(32-32*k)} {f(32-33.5*k)}) scale({k})">{sencillo(PEQ["oscuro"], grueso=fino)}</g>')
-    for n, col in (('negro','#1f1c1e'), ('blanco','#ffffff')):
-        svg(f'mono-{n}', (0,2,64,64), sencillo([col]*5))
-        svg(f'mono-16-{n}', (0,2,64,64), sencillo([col]*5, grueso=True))
-        w = ANCHO(1, 18); k = 116/64*1.9
-        svg(f'mono-horizontal-{n}', (0,0,64*k+34+w+6,64*k), f'<g transform="scale({k:.5g}) translate(0 -2)">{sencillo([col]*5)}</g>'+letras(64*k+34, 32*k-52, 1, col, col, 18))
-    # piezas para la animación: Titan gira entre «anillo» y «saturno»
-    d = defs('oscuro')
-    svg('anim/anillo', SIM, d+f'<path fill="url(#at)" d="{anillo(False)}"/><path fill="url(#an)" d="{anillo(True)}"/>')
-    e = sorted(t for t in EXT.cortes(DISCO) if t < math.pi); n = sorted(t for t in INT.cortes(DISCO) if t < math.pi)
-    svg('anim/saturno', SIM, d+planeta()+f'<path fill="url(#an)" d="M{P(EXT.p(e[0]))}{EXT.arco(*e)}L{P(INT.p(n[1]))}{INT.arco(n[1],n[0])}Z"/>')
-    svg('anim/titan', (LUNA.cx-58, LUNA.cy-58, 116, 116), defs_luna()+luna())
-    svg('anim/letras', (802-ANCHO(1)/2-4, 729, ANCHO(1)+8, 126), letras(802-ANCHO(1)/2, 735, 1, TONOS['oscuro']['L'], TONOS['oscuro']['T']))
+
+def luna(tono=LUNA):
+    """Disco de radio 90 centrado en 100,96."""
+    base, mancha, sombra, crater, borde = LUNAS[tono]
+    punto = lambda grados: f"{100 + 90 * math.cos(math.radians(grados)):.2f} {96 + 90 * math.sin(math.radians(grados)):.2f}"
+    s = circulo(100, 96, 90, base) + "".join(f'<path d="{d}" fill="{mancha}"/>' for d in MANCHAS)
+    s += f'<path d="M{punto(-52)}A90 90 0 1 1 {punto(142)}A101.7 101.7 0 0 0 {punto(-52)}Z" fill="{sombra}"/>'
+    for x, y, r in CRATERES:
+        s += circulo(x, y, r, borde) + circulo(round(x - r * .1, 2), round(y - r * .14, 2), round(r * .86, 2), crater)
+    return s
+
+
+def ojo(x, y, abierto=1.0, r=7):
+    """abierto: de 0 (cerrado) a 1."""
+    if abierto <= .15:
+        return (f'<path d="M{x - r * 1.05:g} {y:g}Q{x:g} {y + r * 1.15:g} {x + r * 1.05:g} {y:g}" fill="none" '
+                f'stroke="{OJO}" stroke-width="{r * .42:g}" stroke-linecap="round"/>')
+    return (f'<ellipse cx="{x:g}" cy="{y:g}" rx="{r}" ry="{r * abierto:g}" fill="{OJO}"/>'
+            + circulo(round(x + r * .33, 2), round(y - r * .35 * abierto, 2), round(r * .27 * abierto, 2), "#fff"))
+
+
+def cara(ojos=1.0):
+    """Centrada en 0,0. ojos=None: sin ojos, para la animación."""
+    s = f'<ellipse cy="1" rx="32" ry="28.5" fill="{CARA}"/>'
+    s += f'<path d="M-19 -30C-8 -24 -3 -12 0 2C3 -12 8 -24 19 -30Z" fill="{PLUMA}"/>'
+    if ojos is not None:
+        s += ojo(-14, -1, ojos) + ojo(14, -1, ojos)
+    return s + f'<path d="M0 2C3.99 6.75 3.8 13.4 0 20.05C-3.8 13.4 -3.99 6.75 0 2Z" fill="{PICO}"/>'
+
+
+def lechuza(modo, ojos=1.0, con_luna=True, con_rama=True, tono=LUNA):
+    """El dibujo completo, en un cuadro de 200x200."""
+    ala = ALA[modo]
+    s = luna(tono) if con_luna else ""
+    s += (f'<path d="M89 184L103 184L112 150L84 150Z" fill="{ala}"/>'
+          f'<path d="M98 27C126 27 141 46 141 72C146 104 142 140 108 168C76 160 57 132 60 96C52 56 70 27 98 27Z" fill="{PLUMA}"/>'
+          f'<path d="M98 92C76 92 60 98 60 98C60 134 80 160 108 168C113 140 110 108 98 92Z" fill="{PECHO}"/>'
+          f'<path d="M140 90C114 90 98 114 108 168C142 142 147 112 140 90Z" fill="{ala}"/>')
+    s += "".join(circulo(x, y, 2.6, MOTA) for x, y in ((124, 116), (132, 129), (121, 133), (128, 145), (118, 151)))
+    if con_rama:
+        s += (f'<path d="M26 164Q100 172 178 156" stroke="{RAMA[modo]}" stroke-width="9" '
+              'stroke-linecap="round" fill="none"/>')
+    return s + f'<g transform="translate(98 68)">{cara(ojos)}</g>'
+
+
+def cabeza(simple=False):
+    """Solo la cabeza sobre la luna, para iconos pequeños. simple: de 16 a 24 px."""
+    # Los hombros acaban en el borde de la luna, sin recorte
+    y = lambda x: 100 + math.sqrt(96 ** 2 - (x - 100) ** 2)
+    izq, der = 30.6, 169.4
+    s = circulo(100, 100, 96, LUNAS[LUNA][0])
+    if not simple:
+        base, _, _, crater, borde = LUNAS[LUNA]
+        for x, y_, r in ((34, 62, 10), (62, 26, 6), (166, 66, 9), (142, 27, 5), (17, 100, 5), (183, 100, 4.5)):
+            s += circulo(x, y_, r, borde) + circulo(round(x - r * .1, 2), round(y_ - r * .14, 2), round(r * .86, 2), crater)
+    s += (f'<path d="M100 26C146 26 172 60 172 108C172 130 172 148 {der} {y(der):.2f}A96 96 0 0 1 {izq} {y(izq):.2f}'
+          f'C28 148 28 130 28 108C28 60 54 26 100 26Z" fill="{PLUMA}"/>')
+    if simple:
+        return s + (f'<g transform="translate(100 106)"><ellipse rx="68" ry="60" fill="{CARA}"/>'
+                    f'<path d="M-42 -62C-16 -46 -6 -24 0 6C6 -24 16 -46 42 -62Z" fill="{PLUMA}"/>'
+                    + circulo(-33, 0, 20, OJO) + circulo(33, 0, 20, OJO) + '</g>')
+    return s + f'<g transform="translate(100 104) scale(1.95)">{cara()}</g>'
+
+
+def nombre(color, punto=PLUMA, w=27):
+    """Las letras, de trazo único. Alto 164. Devuelve el dibujo y su ancho."""
+    st = f'fill="none" stroke="{color}" stroke-width="{w}" stroke-linecap="round" stroke-linejoin="round"'
+    h, r = w / 2, 52 - w / 2
+    cy = 161 - r - h
+    s = f'<circle cx="82" cy="82" r="{82 - h:g}" {st}/>'                                       # O
+    x = 184 + h
+    s += f'<path d="M{x:g} {h:g}V{160 - h:g}" {st}/>'                                          # l
+    x += w + 26
+    s += f'<path d="M{x:g} {60 + h:g}V{160 - h:g}" {st}/>' + circulo(x, 24, round(w * .63, 2), punto)   # i
+    x += w + 26
+    s += f'<path d="M{x:g} {h:g}V{cy:g}" {st}/><circle cx="{x + r:g}" cy="{cy:g}" r="{r:g}" {st}/>'     # b
+    x += 2 * r + w + 22
+    s += f'<circle cx="{x + r:g}" cy="{cy:g}" r="{r:g}" {st}/><path d="M{x + 2 * r:g} {cy:g}V{160 - h:g}" {st}/>'   # a
+    return s, x + 2 * r + h
+
+
+def svg(ruta, caja, dibujo, escala=1):
+    x, y, w, h = caja
+    with open(ruta + ".svg", "w", encoding="utf-8") as f:
+        f.write(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{x:g} {y:g} {w:g} {h:g}" '
+                f'width="{w * escala:g}" height="{h * escala:g}">\n<title>Oliba</title>\n'
+                + dibujo.replace("><", ">\n<") + "\n</svg>\n")
+
+
+def en(x, y, k, dibujo):
+    return f'<g transform="translate({x:g} {y:g}) scale({k:g})">{dibujo}</g>'
+
+
+def main():
+    d = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(os.path.abspath(__file__)), "svg")
+    os.makedirs(d + "/anim", exist_ok=True)
+    n = lambda f: os.path.join(d, f)
+    ancho = nombre(TINTA)[1]
+    caja = (6, 2, 188, 188)
+    for modo, letra in (("claro", TINTA), ("oscuro", CREMA)):
+        let = nombre(letra)[0]
+        svg(n(f"simbolo-{modo}"), caja, lechuza(modo), 4)
+        svg(n(f"logo-horizontal-{modo}"), (0, 0, 236 + ancho, 200), en(0, 4, 1, lechuza(modo)) + en(232, 20, 1, let), 3)
+        vertical = lambda ojos: en(266, 0, 2.66, lechuza(modo, ojos)) + en(532 - ancho * .55, 574, 1.1, let)
+        svg(n(f"logo-vertical-{modo}"), (0, 0, 1064, 800), vertical(1))
+    # El menú de arranque enseña la lechuza dormida: la animación la despierta
+    svg(n("logo-vertical-dormida"), (0, 0, 1064, 800), vertical(0))
+    # Iconos: van sobre claro y sobre oscuro, por eso llevan la rama clara
+    svg(n("icono-placa"), (6, 2, 188, 188), lechuza("oscuro"), 64 / 188)
+    svg(n("icono-placa-32"), (2, 2, 196, 196), cabeza(), 64 / 196)
+    svg(n("icono-placa-16"), (2, 2, 196, 196), cabeza(simple=True), 64 / 196)
+    for color, tinta in (("negro", "#1f1c1e"), ("blanco", "#ffffff")):
+        uno = f'<path fill="{tinta}" d="{MONO}"/>'
+        svg(n(f"mono-{color}"), caja, uno, 64 / 188)
+        svg(n(f"mono-horizontal-{color}"), (0, 0, 236 + ancho, 200), en(0, 4, 1, uno) + en(232, 20, 1, nombre(tinta, tinta)[0]))
+    # Animación: la lechuza sin ojos, y los ojos aparte, de cerrado a abierto
+    svg(n("anim/lechuza"), (0, 0, 200, 200), lechuza("oscuro", None), 3)
+    for i, a in enumerate((0, .4, .75, 1)):
+        svg(n(f"anim/ojo-{i}"), (-10, -10, 20, 20), ojo(0, 0, a), 3)
+    svg(n("anim/letras"), (0, 0, ancho, 164), nombre(CREMA)[0], 1.06)
+
+
+if __name__ == "__main__":
+    main()

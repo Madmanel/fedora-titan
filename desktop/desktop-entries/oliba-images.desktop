@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Visor de imágenes
+Comment=Visor de imágenes
+Exec=/usr/bin/oliba-images %U
+Icon=oliba-images
+Terminal=false
+Categories=Graphics;Viewer;RasterGraphics;
+Keywords=imagenes;fotos;visor;galeria;
+StartupNotify=true
+MimeType=image/png;image/jpeg;image/webp;image/gif;image/bmp;image/tiff;image/svg+xml;
+StartupWMClass=oliba-images

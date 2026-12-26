@@ -4,6 +4,7 @@
 Crea archivos temporales, los conecta como discos y los borra al acabar. El motor se envuelve para
 que se niegue a usar cualquier ruta que no sea uno de esos discos."""
 import hashlib
+import json
 import os
 import random
 import re
@@ -15,7 +16,7 @@ import traceback
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "desktop", "bin"))
-import titan_particiones as tp  # noqa: E402
+import oliba_particiones as tp  # noqa: E402
 
 T = tempfile.mkdtemp(prefix="prueba-particiones-")
 tp.ESTADO = os.path.join(T, "estado")
@@ -45,7 +46,7 @@ def disco(mib, sector=512):
         fh.truncate(mib * MIB)
     dev = sh("losetup", "-f", "--show", "-P", "-b", str(sector), f)
     LOOPS.append(dev)
-    motor().aplicar([{"op": "tabla", "disco": dev}], {dev: ver(dev)["huella"]})
+    motor().aplicar([{"op": "tabla", "disco": dev}], {dev: huella_ventana(dev)})
     return dev
 
 
@@ -57,9 +58,32 @@ def ver(dev):
     return next(d for d in tp.leer_discos(True) if d["ruta"] == dev)
 
 
+def como_udev(args, *a, **k):
+    """lsblk sin permisos saca los datos de la tabla de udev, y udev de blkid. Aquí puede no haber udev."""
+    r = _orden(args, *a, **k)
+    if args[0] == "lsblk":
+        datos = json.loads(r.stdout)
+        for d in datos["blockdevices"]:
+            if d["path"] in LOOPS:
+                b = subprocess.run(["blkid", "-p", "-o", "export", d["path"]], capture_output=True, text=True).stdout
+                b = dict(x.split("=", 1) for x in b.splitlines() if "=" in x)
+                d["pttype"], d["ptuuid"] = b.get("PTTYPE"), b.get("PTUUID")
+        r.stdout = json.dumps(datos)
+    return r
+
+
+def huella_ventana(dev):
+    """La huella tal como la calcula la ventana, que lee los discos sin permisos de administrador."""
+    antes, os.geteuid, tp.orden = (os.geteuid, tp.orden), lambda: 1000, como_udev
+    try:
+        return ver(dev)["huella"]
+    finally:
+        os.geteuid, tp.orden = antes
+
+
 def hacer(dev, *ops, avisos=None):
     ops = [dict(o, disco=o.get("disco", dev)) for o in ops]
-    h = {x: ver(x)["huella"] for x in {o["disco"] for o in ops} | {o["origen_disco"] for o in ops if "origen_disco" in o}}
+    h = {x: huella_ventana(x) for x in {o["disco"] for o in ops} | {o["origen_disco"] for o in ops if "origen_disco" in o}}
     motor(avisos).aplicar(ops, h)
 
 
@@ -281,6 +305,20 @@ def vecinas():
     assert suma(parte(dev, 2)["ruta"], "btrfs") == antes
 
 
+def huecos_en_la_lista():
+    """Borrar una de en medio deja un hueco en los números; el núcleo tiene que seguir viendo las últimas."""
+    dev = disco(400)
+    for i in range(7):
+        hacer(dev, {"op": "crear", "disco": dev, "inicio": MIB + i * 50 * MIB, "tamano": 50 * MIB, "fs": "ext4",
+                    "nombre": f"P{i + 1}", "ref": "n"})
+    hacer(dev, {"op": "borrar", "disco": dev, "parte": 3})
+    assert [p["num"] for p in ver(dev)["partes"]] == [1, 2, 4, 5, 6, 7]
+    # udev también relee la tabla cuando alguien la escribe, y a veces el núcleo se queda sin la última
+    sh("partx", "-d", "--nr", "7", dev)
+    motor().releer(dev)
+    assert [p["num"] for p in ver(dev)["partes"]] == [1, 2, 4, 5, 6, 7]
+
+
 def rechazos():
     dev = disco(1200)
     hacer(dev, {"op": "crear", "fs": "ext4", "nombre": "a", "inicio": MIB, "tamano": 400 * MIB, "ref": "a"},
@@ -325,7 +363,7 @@ def main():
     pruebas = [("crear, borrar, formatear, renombrar", crear_todos)]
     pruebas += [(f"redimensionar y mover {f}", tamanos(f)) for f in ("ext4", "btrfs", "xfs", "ntfs", "vfat", "swap", "exfat")]
     pruebas += [(f"copiar {f}", copiar(f)) for f in ("ext4", "btrfs", "xfs", "ntfs", "vfat", "exfat", "swap")]
-    pruebas += [("cortes de luz al mover", cortes), ("vecina montada", vecinas), ("rechazos", rechazos), ("MBR", mbr)]
+    pruebas += [("cortes de luz al mover", cortes), ("vecina montada", vecinas), ("huecos en la lista", huecos_en_la_lista), ("rechazos", rechazos), ("MBR", mbr)]
     filtro = sys.argv[1] if len(sys.argv) > 1 else ""
     mal = 0
     try:

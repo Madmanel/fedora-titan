@@ -1,5 +1,5 @@
 #!/bin/bash
-# Construye una versión de Fedora Titan, genera el repositorio dnf y la publica
+# Construye una versión de Oliba, genera el repositorio dnf y la publica
 # en el NAS (y en GitHub si hay remoto configurado).
 #
 # Uso: packaging/release.sh [VERSION] [--iso] [--nas] [--push]
@@ -10,14 +10,14 @@
 set -euo pipefail
 
 REPO_DIR=$(cd "$(dirname "$0")/.." && pwd)
-TITAN_GITHUB_USER="${TITAN_GITHUB_USER:-Madmanel}"
-TITAN_GITHUB_REPO="${TITAN_GITHUB_REPO:-fedora-titan}"
-BUILD_DIR="${TITAN_BUILD_DIR:-$(dirname "$REPO_DIR")/fedora-titan-build}"
-export TITAN_BUILD_DIR="$BUILD_DIR"
-RELEASE="${TITAN_RELEASE:-1}"
+OLIBA_GITHUB_USER="${OLIBA_GITHUB_USER:-Madmanel}"
+OLIBA_GITHUB_REPO="${OLIBA_GITHUB_REPO:-fedora-titan}"
+BUILD_DIR="${OLIBA_BUILD_DIR:-$(dirname "$REPO_DIR")/fedora-titan-build}"
+export OLIBA_BUILD_DIR="$BUILD_DIR"
+RELEASE="${OLIBA_RELEASE:-1}"
 DIST="$REPO_DIR/dist"
-NAS_ROOT="${TITAN_NAS_ROOT:-/mnt/nube/Fedora Titan}"
-ISO_NAME="Fedora-Titan-45-x86_64.iso"
+NAS_ROOT="${OLIBA_NAS_ROOT:-/mnt/nube/Fedora Titan}"
+ISO_NAME="Oliba-45-x86_64.iso"
 
 if [ $# -ge 1 ] && [ "${1#--}" = "$1" ]; then
     VERSION="${1#v}"
@@ -35,21 +35,21 @@ for a in "$@"; do
     esac
 done
 
-echo "==> Fedora Titan $VERSION"
+echo "==> Oliba $VERSION"
 echo "$VERSION" > "$REPO_DIR/VERSION"
 
 # 1. Payload y RPM ----------------------------------------------------------
 python3 "$REPO_DIR/packaging/build_payload.py" >/dev/null
 # Las rutas con espacios (p. ej. capturas de pantalla) van entre comillas para rpmbuild
 find "$BUILD_DIR/payload" \( -type f -o -type l \) | sed "s|^$BUILD_DIR/payload||" \
-    | grep -v '^/etc/sddm.conf.d/titan.conf$' | sort \
+    | grep -v '^/etc/sddm.conf.d/oliba.conf$' | sort \
     | sed '/[[:space:]]/s/.*/"&"/' > "$BUILD_DIR/rpmbuild/SOURCES/files.list"
 
 rpmbuild --define "_topdir $BUILD_DIR/rpmbuild" \
-         --define "titan_version $VERSION" --define "titan_release $RELEASE" \
-         --define "titan_build_dir $BUILD_DIR" \
-         -bb "$REPO_DIR/packaging/titan-desktop.spec" > "$BUILD_DIR/rpmbuild.log" 2>&1
-RPM=$(ls "$BUILD_DIR"/rpmbuild/RPMS/x86_64/titan-desktop-"$VERSION"-"$RELEASE".fc45.x86_64.rpm)
+         --define "oliba_version $VERSION" --define "oliba_release $RELEASE" \
+         --define "oliba_build_dir $BUILD_DIR" \
+         -bb "$REPO_DIR/packaging/oliba-desktop.spec" > "$BUILD_DIR/rpmbuild.log" 2>&1
+RPM=$(ls "$BUILD_DIR"/rpmbuild/RPMS/x86_64/oliba-desktop-"$VERSION"-"$RELEASE".fc45.x86_64.rpm)
 echo "    RPM: $RPM"
 
 # 2. Repositorio dnf --------------------------------------------------------
@@ -58,15 +58,15 @@ mkdir -p "$DIST/repo"
 cp -f "$RPM" "$DIST/repo/"
 createrepo_c "$DIST/repo" >/dev/null
 
-REPO_URLS="${TITAN_REPO_URL:-https://${TITAN_GITHUB_USER}.github.io/${TITAN_GITHUB_REPO}/repo/}
+REPO_URLS="${OLIBA_REPO_URL:-https://${OLIBA_GITHUB_USER}.github.io/${OLIBA_GITHUB_REPO}/repo/}
 file:///mnt/nube/Fedora%20Titan/repo"
-if [ -n "${TITAN_GITHUB_USER:-}" ] && [ -n "${TITAN_GITHUB_REPO:-}" ]; then
+if [ -n "${OLIBA_GITHUB_USER:-}" ] && [ -n "${OLIBA_GITHUB_REPO:-}" ]; then
     REPO_URLS="$REPO_URLS
-        https://${TITAN_GITHUB_USER}.github.io/${TITAN_GITHUB_REPO}/repo/"
+        https://${OLIBA_GITHUB_USER}.github.io/${OLIBA_GITHUB_REPO}/repo/"
 fi
-cat > "$DIST/titan.repo" <<EOF
-[titan]
-name=Fedora Titan (escritorio)
+cat > "$DIST/oliba.repo" <<EOF
+[oliba]
+name=Oliba (escritorio)
 baseurl=$REPO_URLS
 enabled=1
 gpgcheck=0
@@ -88,7 +88,7 @@ if [ "$DO_NAS" = 1 ]; then
     mkdir -p "$NAS_ROOT/repo"
     rsync -a --delete "$DIST/repo/" "$NAS_ROOT/repo/"
     cp -f "$RPM" "$NAS_ROOT/"
-    cp -f "$DIST/titan.repo" "$NAS_ROOT/"
+    cp -f "$DIST/oliba.repo" "$NAS_ROOT/"
     if [ "$DO_ISO" = 1 ]; then
         cp -f "$BUILD_DIR/$ISO_NAME" "$NAS_ROOT/"
         ( cd "$BUILD_DIR" && sha256sum "$ISO_NAME" > "$NAS_ROOT/$ISO_NAME.sha256" )
@@ -104,7 +104,7 @@ if [ "$DO_PUSH" = 1 ]; then
     cd "$REPO_DIR"
     git add -A
     if ! git diff --cached --quiet; then
-        git commit -q -m "Fedora Titan $VERSION"
+        git commit -q -m "Oliba $VERSION"
     fi
     if git rev-parse --verify "refs/tags/v$VERSION" >/dev/null 2>&1; then
         git tag -f "v$VERSION"
@@ -124,9 +124,9 @@ if [ "$DO_PUSH" = 1 ]; then
             rm -rf "$TMP/repo" "$TMP/index.html"
             mkdir -p "$TMP/repo"
             cp -a "$DIST/repo/." "$TMP/repo/"
-            cp -a "$DIST/titan.repo" "$TMP/titan.repo"
-            printf '<!doctype html><meta charset="utf-8"><title>Fedora Titan</title><h1>Fedora Titan</h1><p>Repositorio dnf: <a href="repo/">repo/</a></p>\n' > "$TMP/index.html"
-            ( cd "$TMP" && git add -A && git commit -q -m "Repo dnf Fedora Titan $VERSION" || true && git push -q -f origin gh-pages )
+            cp -a "$DIST/oliba.repo" "$TMP/oliba.repo"
+            printf '<!doctype html><meta charset="utf-8"><title>Oliba</title><h1>Oliba</h1><p>Repositorio dnf: <a href="repo/">repo/</a></p>\n' > "$TMP/index.html"
+            ( cd "$TMP" && git add -A && git commit -q -m "Repo dnf Oliba $VERSION" || true && git push -q -f origin gh-pages )
             git worktree remove --force "$TMP" 2>/dev/null || rm -rf "$TMP"
         fi
     else
@@ -135,4 +135,4 @@ if [ "$DO_PUSH" = 1 ]; then
     echo "    Git: $(git log --oneline -1)"
 fi
 
-echo "==> Listo Fedora Titan $VERSION"
+echo "==> Listo Oliba $VERSION"

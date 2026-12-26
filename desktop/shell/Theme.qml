@@ -7,6 +7,7 @@ import Quickshell.Io
 Singleton {
     id: root
     property var data: ({})
+    property bool loaded: false
     function pick(key, fallback) { return data[key] || fallback }
     function val(key, fallback) { return data[key] === undefined || data[key] === null ? fallback : data[key] }
 
@@ -14,7 +15,7 @@ Singleton {
     readonly property color card: dark ? "#26262a" : pick("window_bg", "#ffffff")
     readonly property color panel: dark ? "#f01c1c1f" : pick("panel_color", "#e6fafafc")
     readonly property color text: dark ? "#f5f5f7" : pick("panel_text", "#1d1d1f")
-    readonly property string wallpaper: pick("wallpaper", Quickshell.env("HOME") + "/.local/share/backgrounds/Cupertino-Light.png")
+    readonly property string wallpaper: pick("wallpaper", Quickshell.env("HOME") + "/.local/share/backgrounds/oliba-valle-claro.jpg")
     // "mode": lo cambia «qt-shell-labwc modo»
     readonly property bool dark: data.mode === "dark"
     readonly property string wallpaperPath: dark ? pick("wallpaper_dark", wallpaper) : wallpaper
@@ -32,7 +33,7 @@ Singleton {
     // Configuración de la barra superior (la escribe «Apariencia y escritorio»)
     // Transparencia del fondo del menú de aplicaciones (0-60 %), desde el Centro de control
     readonly property int launcherTransparency: Math.max(0, Math.min(60, Number(val("launcher_transparency", 20)) || 0))
-    readonly property bool barVisible: false   // Titan no tiene barra: el menú se abre con la línea superior o Super
+    readonly property bool barVisible: false   // Oliba no tiene barra: el menú se abre con la línea superior o Super
     readonly property int topInset: barVisible ? barHeight : 0
     readonly property string panelPosition: String(pick("panel_position", "top"))
     readonly property bool panelBottom: panelPosition === "bottom"
@@ -47,8 +48,10 @@ Singleton {
         watchChanges: true
         printErrors: false
         onFileChanged: reload()
+        onLoadFailed: root.loaded = true
         onLoaded: {
             try { root.data = JSON.parse(text()) } catch (e) { console.warn("theme.json no válido:", e) }
+            root.loaded = true
         }
     }
 }

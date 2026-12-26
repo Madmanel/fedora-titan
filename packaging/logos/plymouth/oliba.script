@@ -1,0 +1,160 @@
+# Arranque de Oliba: la lechuza duerme en la rama, abre un ojo, luego el otro, y parpadea.
+# Solo cambian los dos ojos, que son imágenes pequeñas; el resto se pinta una vez.
+
+Window.SetBackgroundTopColor(0.059, 0.059, 0.075);
+Window.SetBackgroundBottomColor(0.059, 0.059, 0.075);
+
+lechuza = Sprite();
+letras = Sprite();
+ojo_izq = Sprite();
+ojo_der = Sprite();
+aviso = Sprite();
+campo = Sprite();
+campo_img = Image("campo.png");
+punto_img = Image("punto.png");
+
+ancho = 0;
+alto = 0;
+juego = "";
+paso = 0;
+izq = -1;       # qué imagen enseña cada ojo: de 0 (cerrado) a 3 (abierto)
+der = -1;
+texto_visible = "";
+puntos_visibles = -1;   # -1: no se está pidiendo la contraseña
+
+# Calcula tamaño y posición de todo. Al arrancar, la pantalla empieza con la resolución
+# del firmware y cambia cuando entra el controlador gráfico: se llama cada vez que cambia.
+fun colocar()
+  {
+    global.ancho = Window.GetWidth();
+    global.alto = Window.GetHeight();
+
+    # Un juego de imágenes por tamaño de pantalla, para no reescalar nada.
+    if (alto < 900)       { j = "a"; global.k = 0.34; }
+    else if (alto < 1300) { j = "b"; global.k = 0.46; }
+    else if (alto < 1800) { j = "c"; global.k = 0.62; }
+    else                  { j = "d"; global.k = 0.92; }
+    if (j != juego)
+      {
+        global.juego = j;
+        lechuza.SetImage(Image("lechuza-" + j + ".png"));
+        global.letras_img = Image("letras-" + j + ".png");
+        letras.SetImage(letras_img);
+        for (i = 0; i < 4; i++) global.ojos[i] = Image("ojo-" + i + "-" + j + ".png");
+        global.izq = -1;
+        global.der = -1;
+      }
+
+    # Dibujo de 600x861, centrado en la pantalla: la lechuza (600x600) y debajo las letras.
+    # Los ojos son de 60x60 y van centrados en 252,201 y 336,201.
+    global.centro = Window.GetX() + ancho / 2;
+    ox = Math.Int(centro - 300 * k);
+    oy = Math.Int(Window.GetY() + alto / 2 - 430 * k);
+    lechuza.SetPosition(ox, oy, 1);
+    letras.SetPosition(Math.Int(centro - letras_img.GetWidth() / 2), Math.Int(oy + 687 * k), 1);
+    ojo_izq.SetPosition(Math.Int(ox + 222 * k + 0.5), Math.Int(oy + 171 * k + 0.5), 2);
+    ojo_der.SetPosition(Math.Int(ox + 306 * k + 0.5), Math.Int(oy + 171 * k + 0.5), 2);
+
+    global.base = Math.Int(oy + 861 * k + alto * 0.05);
+    if (puntos_visibles >= 0) contrasena(texto_visible, puntos_visibles);
+    else if (texto_visible != "") escribir(texto_visible);
+  }
+
+# Cuánto está abierto un ojo que empieza a abrirse en el paso t: dos pasos por imagen.
+fun abrir(t)
+  {
+    n = Math.Int((paso - t) / 2);
+    if (n < 0) return 0;
+    if (n > 3) return 3;
+    return n;
+  }
+
+# Un parpadeo que empieza en el paso t: se cierra, espera un instante y se abre.
+fun parpadeo(t)
+  {
+    n = paso - t;
+    if (n < 0 || n > 13) return 3;
+    if (n < 4) return 2 - Math.Int(n / 2);
+    if (n < 9) return 0;
+    return Math.Int((n - 7) / 2);
+  }
+
+# 50 pasos por segundo. A los 0,8 s abre un ojo y a los 1,5 s el otro. Después, cada 6 s
+# parpadea dos veces y guiña un ojo.
+fun mover()
+  {
+    # 0 un instante, mientras se cambia de controlador gráfico
+    if (Window.GetWidth() == 0) return;
+    if (Window.GetWidth() != ancho || Window.GetHeight() != alto) colocar();
+    if (paso < 100)
+      {
+        i = abrir(40);
+        d = abrir(75);
+      }
+    else
+      {
+        i = parpadeo(170);
+        if (i == 3) i = parpadeo(290);
+        d = i;
+        if (i == 3) d = parpadeo(380);
+      }
+    if (i != izq) { ojo_izq.SetImage(ojos[i]); global.izq = i; }
+    if (d != der) { ojo_der.SetImage(ojos[d]); global.der = d; }
+    global.paso = paso + 1;
+    if (paso == 400) global.paso = 100;
+  }
+
+# ---- Textos: contraseña del disco, avisos y actualizaciones ----
+fun escribir(texto)
+  {
+    global.texto_visible = texto;
+    img = Image.Text(texto, 0.984, 0.933, 0.859);
+    aviso.SetImage(img);
+    aviso.SetPosition(Math.Int(centro - img.GetWidth() / 2), base, 10);
+    aviso.SetOpacity(1);
+  }
+
+fun quitar_texto()
+  {
+    global.texto_visible = "";
+    aviso.SetOpacity(0);
+  }
+
+fun contrasena(texto, puntos)
+  {
+    global.puntos_visibles = puntos;
+    escribir(texto);
+    x = Math.Int(centro - campo_img.GetWidth() / 2);
+    campo.SetImage(campo_img);
+    campo.SetPosition(x, base + 32, 10);
+    campo.SetOpacity(1);
+    for (i = 0; i < 21; i++)
+      {
+        if (i < puntos && !global.punto[i]) global.punto[i] = Sprite(punto_img);
+        if (global.punto[i])
+          {
+            global.punto[i].SetPosition(x + 12 + i * 14, base + 47, 11);
+            if (i < puntos) global.punto[i].SetOpacity(1); else global.punto[i].SetOpacity(0);
+          }
+      }
+  }
+
+fun normal()
+  {
+    global.puntos_visibles = -1;
+    quitar_texto();
+    campo.SetOpacity(0);
+    for (i = 0; i < 21; i++) if (global.punto[i]) global.punto[i].SetOpacity(0);
+  }
+
+fun mensaje(texto) { escribir(texto); }
+fun quitar_mensaje(texto) { quitar_texto(); }
+fun actualizar(tanto) { escribir("Actualizando el sistema: " + tanto + " %"); }
+
+mover();
+Plymouth.SetRefreshFunction(mover);
+Plymouth.SetDisplayPasswordFunction(contrasena);
+Plymouth.SetDisplayNormalFunction(normal);
+Plymouth.SetDisplayMessageFunction(mensaje);
+Plymouth.SetHideMessageFunction(quitar_mensaje);
+Plymouth.SetSystemUpdateFunction(actualizar);

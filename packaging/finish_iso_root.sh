@@ -1,17 +1,17 @@
 #!/bin/bash
-# Actualiza titan-desktop a 1.1 en el rootfs ya personalizado y genera new-squashfs.img (lz4)
+# Actualiza oliba-desktop a 1.1 en el rootfs ya personalizado y genera new-squashfs.img (lz4)
 set -uo pipefail
 # Ejecutar en un espacio de nombres de montajes privado para no tocar la sesión del escritorio
-if [ "${TITAN_ISO_NS:-}" != "1" ]; then
-    exec env TITAN_ISO_NS=1 unshare -m --propagation private "$0" "$@"
+if [ "${OLIBA_ISO_NS:-}" != "1" ]; then
+    exec env OLIBA_ISO_NS=1 unshare -m --propagation private "$0" "$@"
 fi
-W="${TITAN_BUILD_DIR:-$(cd "$(dirname "$0")/../.." && pwd)/fedora-titan-build}"
+W="${OLIBA_BUILD_DIR:-$(cd "$(dirname "$0")/../.." && pwd)/fedora-titan-build}"
 R=$W/rootfs
 L=$W/ero-k
 U=$W/ov-upper
 K=$W/ov-work
 LOG=$W/finish-iso.log
-RPM=$W/rpmbuild/RPMS/x86_64/titan-desktop-1.2-1.fc45.x86_64.rpm
+RPM=$W/rpmbuild/RPMS/x86_64/oliba-desktop-1.2-1.fc45.x86_64.rpm
 log() { echo "== $(date '+%H:%M:%S') $*" | tee -a "$LOG"; }
 : > "$LOG"
 
@@ -35,16 +35,16 @@ mount --rbind /proc "$R/proc"
 mount --rbind /sys "$R/sys"
 mount --rbind /dev "$R/dev"
 
-log "instalando titan-desktop 1.2 en el rootfs"
-cp -f "$RPM" "$R/var/tmp/titan-desktop-1.2.rpm"
-chroot "$R" /usr/bin/dnf install -y --nogpgcheck /var/tmp/titan-desktop-1.2.rpm > "$W/finish-dnf.log" 2>&1
+log "instalando oliba-desktop 1.2 en el rootfs"
+cp -f "$RPM" "$R/var/tmp/oliba-desktop-1.2.rpm"
+chroot "$R" /usr/bin/dnf install -y --nogpgcheck /var/tmp/oliba-desktop-1.2.rpm > "$W/finish-dnf.log" 2>&1
 RC=$?
 log "dnf rc=$RC"
 if [ $RC -ne 0 ]; then tail -12 "$W/finish-dnf.log" | tee -a "$LOG"; exit 1; fi
-rm -f "$R/var/tmp/titan-desktop-1.2.rpm"
+rm -f "$R/var/tmp/oliba-desktop-1.2.rpm"
 
 log "re-etiquetando SELinux"
-chroot "$R" /usr/sbin/restorecon -RF /usr/bin /usr/lib/titan /usr/lib64/titan /usr/lib/sysctl.d /usr/share/titan /usr/share/applications /usr/share/wayland-sessions /usr/share/icons/hicolor/scalable/apps /usr/share/sddm/themes/titan /usr/src/titan /etc/sddm.conf.d /usr/share/lxstore /usr/share/backgrounds >> "$W/finish-selinux.log" 2>&1 || true
+chroot "$R" /usr/sbin/restorecon -RF /usr/bin /usr/lib/oliba /usr/lib64/oliba /usr/lib/sysctl.d /usr/share/oliba /usr/share/applications /usr/share/wayland-sessions /usr/share/icons/hicolor/scalable/apps /usr/share/sddm/themes/oliba /usr/src/oliba /etc/sddm.conf.d /usr/share/lxstore /usr/share/backgrounds >> "$W/finish-selinux.log" 2>&1 || true
 
 log "limpiando"
 chroot "$R" /usr/bin/dnf clean all >> "$W/finish-dnf.log" 2>&1 || true
@@ -57,7 +57,7 @@ rm -f "$R/etc/resolv.conf"
 
 log "generando new-squashfs.img (EROFS lz4 rapido)"
 rm -f "$W/new-squashfs.img"
-mkfs.erofs -zlz4 --preserve-mtime -L "Fedora-Titan-45" "$W/new-squashfs.img" "$R" > "$W/mkfs-erofs.log" 2>&1
+mkfs.erofs -zlz4 --preserve-mtime -L "Oliba-45" "$W/new-squashfs.img" "$R" > "$W/mkfs-erofs.log" 2>&1
 RC=$?
 log "mkfs.erofs rc=$RC"
 if [ $RC -ne 0 ]; then tail -10 "$W/mkfs-erofs.log" | tee -a "$LOG"; exit 1; fi

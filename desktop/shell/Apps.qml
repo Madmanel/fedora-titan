@@ -82,33 +82,45 @@ Singleton {
         return i < 0
     }
     // Dependen de lxqt-session o de X11; aquí los sustituyen los ajustes rápidos y rc.xml
-    readonly property var hidden: ["lxqt-logout", "lxqt-leave", "lxqt-lockscreen", "lxqt-config-globalkeyshortcuts", "lxqt-config-session", "lxqt-panel", "qt-shell-test", "lxqt-config-appearance", "firewall-config", "nm-connection-editor", "org.mageia.dnfdragora", "org.mageia.dnfdragora-localinstall", "org.mageia.dnfdragora-updater"]
+    readonly property var hidden: ["lxqt-logout", "lxqt-leave", "lxqt-lockscreen", "lxqt-config-globalkeyshortcuts", "lxqt-config-session", "lxqt-panel", "qt-shell-test", "lxqt-config-appearance", "firewall-config", "nm-connection-editor", "org.mageia.dnfdragora", "org.mageia.dnfdragora-localinstall", "org.mageia.dnfdragora-updater", "xfce4-mail-reader",
+        "org.gnome.Nautilus"]   // sale como oliba-files, que es quien lo abre
     readonly property var groups: [
-        ["Internet", ["Network"]], ["Oficina", ["Office"]], ["Gráficos", ["Graphics"]],
-        ["Sonido y vídeo", ["AudioVideo", "Audio", "Video"]], ["Juegos", ["Game"]],
-        ["Programación", ["Development"]], ["Educación", ["Education", "Science"]],
-        ["Accesorios", ["Utility"]], ["Sistema", ["System", "Settings"]]]
-    function configuredCat(app, name) {
-        var c = root.menuCats.find(x => x.name === name)
-        return !!c && c.apps.indexOf(app.id) >= 0
-    }
-    function inAnyConfiguredCat(app) {
-        return root.menuCats.some(c => c.apps.indexOf(app.id) >= 0)
+        ["Internet", ["Network"]], ["Oficina", ["Office"]], ["Gráficos", ["Graphics"]],  // traducir al mostrar
+        ["Sonido y vídeo", ["AudioVideo", "Audio", "Video"]], ["Juegos", ["Game"]],  // traducir al mostrar
+        ["Programación", ["Development"]], ["Educación", ["Education", "Science"]],  // traducir al mostrar
+        ["Accesorios", ["Utility"]], ["Sistema", ["System", "Settings"]]]  // traducir al mostrar
+    // Categorías de menu.json. Las apps que aún no están en ninguna (recién instaladas) van a su
+    // grupo por defecto, igual que en Ajustes → Menú de aplicaciones; lo ya ordenado no se mueve.
+    readonly property var configured: {
+        var cats = root.menuCats.map(c => ({ name: c.name, apps: c.apps.slice() }))
+        var placed = {}
+        cats.forEach(c => c.apps.forEach(id => placed[id] = true))
+        all.forEach(a => {
+            if (placed[a.id]) return
+            var g = groups.find(x => inGroup(a, x))
+            var name = g ? g[0] : "Otras"  // traducir al mostrar
+            var c = cats.find(x => x.name === name)
+            if (!c) {
+                c = { name: name, apps: [] }
+                var i = cats.findIndex(x => x.name === "Otras")  // traducir al mostrar
+                cats.splice(name === "Otras" || i < 0 ? cats.length : i, 0, c)  // traducir al mostrar
+            }
+            c.apps.push(a.id)
+        })
+        return cats
     }
     readonly property var categories: {
         if (root.menuCats.length > 0) {
             var names = []
-            for (var i = 0; i < root.menuCats.length; ++i) {
-                var c = root.menuCats[i]
+            for (var i = 0; i < configured.length; ++i) {
+                var c = configured[i]
                 if (names.indexOf(c.name) < 0 && all.some(a => c.apps.indexOf(a.id) >= 0))
                     names.push(c.name)
             }
-            if (all.some(a => !inAnyConfiguredCat(a)) && names.indexOf("Otras") < 0)
-                names.push("Otras")
             return names
         }
         return groups.filter(g => all.some(a => inGroup(a, g))).map(g => g[0]).concat(
-            all.some(a => ungrouped(a)) ? ["Otras"] : [])
+            all.some(a => ungrouped(a)) ? ["Otras"] : [])  // traducir al mostrar
     }
 
     function inGroup(app, g) { return (app.categories || []).some(c => g[1].indexOf(c) >= 0) }
@@ -128,20 +140,54 @@ Singleton {
                 .sort((x, y) => x.s - y.s || x.a.name.localeCompare(y.a.name)).map(x => x.a)
         }
         if (root.menuCats.length > 0) {
-            if (category === "Otras")
-                return all.filter(a => configuredCat(a, "Otras") || !inAnyConfiguredCat(a))
-            var c = root.menuCats.find(x => x.name === category)
+            var c = configured.find(x => x.name === category)
             return c ? all.filter(a => c.apps.indexOf(a.id) >= 0) : []
         }
-        if (category === "Otras") return all.filter(a => ungrouped(a))
+        if (category === "Otras") return all.filter(a => ungrouped(a))  // traducir al mostrar
         var g = groups.find(x => x[0] === category)
         return g ? all.filter(a => inGroup(a, g)) : all
     }
-    // En Titan cada aplicación se abre una sola vez: si ya tiene ventana, se activa esa.
+    // Ventanas para la lista de abiertas: las secundarias (diálogos y avisos) van con su principal
+    readonly property var windows: ToplevelManager.toplevels.values.filter(t => !t.parent)
+    // La ventana y sus secundarias, de abajo arriba
+    function family(win) {
+        var out = [win], tops = ToplevelManager.toplevels.values
+        for (var i = 0; i < out.length; i++)
+            out = out.concat(tops.filter(t => t.parent === out[i] && out.indexOf(t) < 0))
+        return out
+    }
+    // Se activa la última secundaria: si espera respuesta, la principal no atiende
+    function show(win) {
+        var f = family(win)
+        f.forEach(t => { if (t.minimized) t.minimized = false })
+        f[f.length - 1].activate()
+    }
+    // Identifica a la aplicación de una ventana, para agrupar las que son de la misma
+    function appKey(win) {
+        var e = DesktopEntries.heuristicLookup(win.appId)
+        return e ? e.id : String(win.appId || "")
+    }
+    function iconOf(win) {
+        var e = DesktopEntries.heuristicLookup(win.appId)
+        return Quickshell.iconPath(e ? e.icon : win.appId, "application-x-executable")
+    }
+    function nameOf(win) {
+        var e = DesktopEntries.heuristicLookup(win.appId)
+        return e ? e.name : win.appId
+    }
+    function titleOf(win) { return win.title || nameOf(win) }
+    function isActive(win) { return family(win).some(t => t.activated) }
+    // Clic en una ventana de la lista: la muestra o, si ya es la activa, la minimiza
+    function toggle(win) { if (isActive(win)) minimize(win); else show(win) }
+    function closeWindow(win) { var f = family(win); f[f.length - 1].close() }
+    function minimize(win) { family(win).reverse().forEach(t => t.minimized = true) }
+
+    // En Oliba cada aplicación se abre una sola vez: si ya tiene ventana, se activa esa.
     function windowOf(appId) {
         if (!appId) return null
         var id = String(appId).toLowerCase().replace(/\.desktop$/, "")
-        var tops = ToplevelManager.toplevels.values
+        if (id === "oliba-files") id = "org.gnome.nautilus"
+        var tops = root.windows
         for (var i = 0; i < tops.length; i++) {
             var t = tops[i]
             var tid = String(t.appId || "").toLowerCase()
@@ -154,14 +200,14 @@ Singleton {
     }
     function activate(appId) {
         var t = windowOf(appId)
-        if (t) { t.activate(); return true }
+        if (t) { show(t); return true }
         return false
     }
     function launch(app) {
         if (!app.runInTerminal && activate(app.id)) return
         if (app.runInTerminal) {
             // app.command ya viene separado en argumentos
-            Quickshell.execDetached([Quickshell.env("HOME") + "/.local/share/qt-desktop/bin/titan-terminal", "-e"].concat(app.command))
+            Quickshell.execDetached([Quickshell.env("HOME") + "/.local/share/qt-desktop/bin/oliba-terminal", "-e"].concat(app.command))
         } else {
             app.execute()
         }

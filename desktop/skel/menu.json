@@ -4,8 +4,11 @@
     {
       "name": "Internet",
       "apps": [
+        "org.mozilla.firefox",
         "google-chrome",
-        "titan-mail",
+        "oliba-mail",
+        "oliba-movil",
+        "oliba-remote",
         "qt-net",
         "chat",
         "torrent"
@@ -21,9 +24,8 @@
         "org.libreoffice.LibreOffice.impress",
         "org.libreoffice.LibreOffice.math",
         "org.libreoffice.LibreOffice.writer",
-        "titan-pdf",
+        "oliba-pdf",
         "agenda",
-        "mail",
         "pdfparade",
         "taskora"
       ]
@@ -31,9 +33,9 @@
     {
       "name": "Gráficos",
       "apps": [
-        "titan-screenshot",
+        "oliba-screenshot",
         "visorstl",
-        "visor-imagenes"
+        "oliba-images"
       ]
     },
     {
@@ -43,7 +45,8 @@
         "radio",
         "podcast",
         "tube",
-        "medianas"
+        "oliba-videos",
+        "medianas-cliente"
       ]
     },
     {
@@ -64,22 +67,23 @@
     {
       "name": "Accesorios",
       "apps": [
-        "titan-files",
-        "titan-calculator",
-        "titan-notes"
+        "oliba-files",
+        "oliba-calculator",
+        "oliba-notes"
       ]
     },
     {
       "name": "Sistema",
       "apps": [
-        "titan-bluetooth",
-        "titan-control",
+        "oliba-bluetooth",
+        "oliba-control",
         "qt-firewall",
         "org.fedoraproject.MediaWriter",
-        "titan-monitor",
-        "titan-terminal",
+        "oliba-usb",
+        "oliba-monitor",
+        "oliba-terminal",
         "sddm_conf",
-        "titan-store"
+        "oliba-store"
       ]
     },
     {

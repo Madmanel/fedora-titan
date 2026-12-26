@@ -1,0 +1,18 @@
+shader niebla(closure color S = 0, float dens = 0.02, float alto = 3, float base = 0, color fria = color(.5,.6,.7), color calida = color(1,.8,.5),
+  vector sol = vector(0,1,0), float foco = 6, float suelo = 0, float sueloalto = .5, float suelodesde = 0, output closure color C = 0)
+{
+  float l = 0; getattribute("path:ray_length", l);
+  if (!(raytype("camera") || raytype("glossy") || raytype("transparent"))) { C = S; return; }
+  point O = P - I*l; vector D = normalize(I);
+  float z0 = O[2]-base, z1 = P[2]-base, dz = z1-z0;
+  if (abs(dz) < 1e-3) dz = 1e-3;
+  float t = dens*l*alto*(exp(-z0/alto)-exp(-z1/alto))/dz;
+  if (suelo > 0) {   /* bancos bajos con huecos */
+    float a = max(z0,0.), b = max(z1,0.); float d2 = b-a; if (abs(d2)<1e-3) d2=1e-3;
+    float n = noise("perlin", P*.09)*.5+.5; n = smoothstep(.3,.75,n+.25*noise("perlin",P*.31));
+    t += suelo*max(0.,l-suelodesde)*sueloalto*(exp(-a/sueloalto)-exp(-b/sueloalto))/d2*n;
+  }
+  float f = 1-exp(-t);
+  float k = pow(max(0.,dot(D,normalize(sol))*.5+.5), foco);
+  C = S*(1-f) + emission()*(mix(fria,calida,k)*f);
+}

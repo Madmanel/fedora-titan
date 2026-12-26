@@ -50,5 +50,5 @@ rm -rf %{buildroot}%{_datadir}/applications
 %{_mandir}/man1/scrcpy.1*
 
 %changelog
-* Thu Dec 24 2026 Titan <titan@localhost> - 5.2-1
+* Thu Dec 24 2026 Oliba <oliba@localhost> - 5.2-1
 - Primer paquete para la app «Móvil»

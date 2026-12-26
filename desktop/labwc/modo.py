@@ -1,9 +1,9 @@
-#!/usr/bin/python3
+#!/usr/bin/python3 -s
 """Modo claro u oscuro en todo el escritorio: panel, ventanas, apps Qt, GTK y web.
 
 Uso: modo.py claro | oscuro | alternar | actual
 «actual» vuelve a aplicar el modo en uso (lo llama el Centro de control).
-Titan solo tiene dos modos y ambos son fijos: iconos Titan / Titan-Dark, paletas de
+Oliba solo tiene dos modos y ambos son fijos: iconos Oliba / Oliba-Dark, paletas de
 abajo y GTK Adwaita / Adwaita-dark. Solo el color de acento viene de theme.json.
 """
 import configparser, json, os, subprocess, sys, time
@@ -14,7 +14,10 @@ BASE = os.path.dirname(os.path.abspath(__file__))
 THEME = os.path.join(CONF, "qt-shell/theme.json")
 LXQT = os.path.join(CONF, "lxqt/lxqt.conf")
 GTK = [os.path.join(CONF, d, "settings.ini") for d in ("gtk-3.0", "gtk-4.0")]
-OVERRIDE = os.path.join(BASE, "config/themerc-override")
+# Colores de las barras en la sesión labwc de respaldo: copia de la configuración que prepara
+# qt-shell-labwc para cada sesión (la instalada en /usr es de solo lectura). En Wayfire no existe.
+LABWC_CONF = os.path.join(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"), "oliba-labwc")
+OVERRIDE = os.path.join(LABWC_CONF, "themerc-override")
 IFACE = "org.gnome.desktop.interface"
 
 LIGHT_PALETTE = {
@@ -49,6 +52,18 @@ def mix(a, b, t=0.5):
     return "#" + "".join(f"{round(p + (q - p) * t):02x}" for p, q in zip(x, y))
 
 
+def pareja_fondo(ruta):
+    """Los fondos de serie van por parejas, uno de día y otro de noche: se elija el que se elija,
+    cada modo usa el suyo. Devuelve (día, noche), o (ruta, None) si la imagen no tiene pareja."""
+    for dia, noche in (("-claro.jpg", "-oscuro.jpg"), ("-claro.png", "-oscuro.png"), ("Cupertino-Light.png", "Cupertino-Dark.png")):
+        for fin in (dia, noche):
+            if ruta.endswith(fin):
+                base = ruta[:-len(fin)]
+                if os.path.exists(base + dia) and os.path.exists(base + noche):
+                    return base + dia, base + noche
+    return ruta, None
+
+
 def light_windows(theme):
     """Barras de título con los colores elegidos en «Apariencia»."""
     def get(key, default):
@@ -66,6 +81,8 @@ window.inactive.label.text.color: {get("title_text_inactive", "#8e8e93")}
 
 
 def apply_windows(theme, dark):
+    if not os.path.isdir(LABWC_CONF):
+        return
     write(OVERRIDE, DARK_WINDOWS if dark else light_windows(theme))
     if os.environ.get("LABWC_PID"):
         subprocess.run(["labwc", "--reconfigure"], check=False)
@@ -104,9 +121,9 @@ def gset(key, value):
     subprocess.run(["gsettings", "set", IFACE, key, value], check=False)
 
 
-def aplicar_gtk_titan():
+def aplicar_gtk_oliba():
     """Regenera gtk.css de GTK 3/4 y sincroniza gsettings con theme.json."""
-    for cmd in (os.path.join(HOME, ".local/share/qt-desktop/bin/titan-gtk-theme"), "titan-gtk-theme"):
+    for cmd in (os.path.join(HOME, ".local/share/qt-desktop/bin/oliba-gtk-theme"), "oliba-gtk-theme"):
         if os.path.isabs(cmd) and not os.path.isfile(cmd):
             continue
         try:
@@ -152,7 +169,7 @@ def main():
     if not (acento.startswith("#") and len(acento) in (7, 9)):
         acento = "#007aff"
     acento = "#" + acento.lstrip("#")[-6:]
-    icons = "Titan-Dark" if dark else "Titan"
+    icons = "Oliba-Dark" if dark else "Oliba"
 
     # Apps Qt (lxqt.conf: paleta, iconos y tema)
     lx = ini(LXQT)
@@ -188,13 +205,13 @@ def main():
 
     theme = load(THEME)
     theme["mode"] = "dark" if dark else "light"
-    night = os.path.join(HOME, ".local/share/backgrounds/Cupertino-Dark.png")
-    if theme.get("wallpaper", "").endswith("Cupertino-Light.png") and os.path.exists(night):
-        theme["wallpaper_dark"] = night
+    dia, noche = pareja_fondo(theme.get("wallpaper") or "")
+    if noche:
+        theme["wallpaper"], theme["wallpaper_dark"] = dia, noche
     else:
         theme.pop("wallpaper_dark", None)
     write(THEME, json.dumps(theme, indent=2, ensure_ascii=False))
-    aplicar_gtk_titan()
+    aplicar_gtk_oliba()
     aplicar_pantalla_inicio()
 
 

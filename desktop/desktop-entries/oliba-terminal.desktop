@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Terminal
+Comment=Terminal
+Exec=/usr/bin/oliba-terminal %U
+Icon=oliba-terminal
+Terminal=false
+Categories=System;TerminalEmulator;
+Keywords=terminal;consola;shell;comandos;
+StartupNotify=true
+StartupWMClass=oliba-terminal

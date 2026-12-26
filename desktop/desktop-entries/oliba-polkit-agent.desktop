@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Autenticación requerida
+Comment=Diálogo de autenticación de Oliba
+NoDisplay=true
+Exec=/home/manel/.local/share/qt-desktop/bin/oliba-polkit-agent
+Icon=oliba-polkit-agent
+Terminal=false
+StartupNotify=false
+StartupWMClass=oliba-polkit-agent

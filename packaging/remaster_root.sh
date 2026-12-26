@@ -2,11 +2,11 @@
 # Personaliza el rootfs EROFS de Fedora LXQt 45 y genera new-squashfs.img (ejecutar como root)
 set -uo pipefail
 # Espacio de nombres de montajes privado: nunca tocar los montajes de la sesión
-if [ "${TITAN_ISO_NS:-}" != "1" ]; then
-    exec env TITAN_ISO_NS=1 unshare -m --propagation private "$0" "$@"
+if [ "${OLIBA_ISO_NS:-}" != "1" ]; then
+    exec env OLIBA_ISO_NS=1 unshare -m --propagation private "$0" "$@"
 fi
 
-W="${TITAN_BUILD_DIR:-$(cd "$(dirname "$0")/../.." && pwd)/fedora-titan-build}"
+W="${OLIBA_BUILD_DIR:-$(cd "$(dirname "$0")/../.." && pwd)/fedora-titan-build}"
 R=$W/rootfs
 L=$W/ero-k
 U=$W/ov-upper
@@ -47,7 +47,7 @@ mount --rbind /sys "$R/sys"
 mount --rbind /dev "$R/dev"
 
 log "instalando dependencias con dnf (chroot)"
-PKGS="quickshell wayfire labwc python3-pyside6 python3-psutil papirus-icon-theme adwaita-sans-fonts adwaita-mono-fonts grim slurp wl-clipboard swayidle wlopm 7zip swaylock python3-dbus-next lxqt-qtplugin xdg-desktop-portal-wlr xdg-desktop-portal-gtk libnotify xdg-user-dirs xdg-utils python3-dbus python3-gobject flatpak dnf5daemon-server glibc-langpack-es firewalld udisks2"
+PKGS="quickshell wayfire labwc python3-pyside6 python3-psutil papirus-icon-theme adwaita-sans-fonts adwaita-mono-fonts grim slurp wl-clipboard swayidle wlopm 7zip swaylock python3-dbus-next lxqt-qtplugin xdg-desktop-portal-wlr xdg-desktop-portal-gtk libnotify xdg-user-dirs xdg-utils python3-dbus python3-gobject flatpak dnf5daemon-server glibc-langpack-es glibc-langpack-ca glibc-langpack-en firewalld udisks2"
 chroot "$R" /usr/bin/dnf install -y --setopt=install_weak_deps=False $PKGS >> "$W/rootfs-dnf.log" 2>&1
 RC=$?
 log "dnf dependencias rc=$RC"
@@ -57,36 +57,36 @@ if [ $RC -ne 0 ]; then
     exit 1
 fi
 
-log "instalando titan-desktop.rpm"
-mkdir -p "$R/var/tmp/titan-rpms"
-cp "$W/rpmbuild/RPMS/x86_64/titan-desktop-1.0-1.fc45.x86_64.rpm" "$R/var/tmp/titan-rpms/"
-chroot "$R" /usr/bin/dnf install -y --nogpgcheck /var/tmp/titan-rpms/titan-desktop-1.0-1.fc45.x86_64.rpm >> "$W/rootfs-dnf.log" 2>&1
+log "instalando oliba-desktop.rpm"
+mkdir -p "$R/var/tmp/oliba-rpms"
+cp "$W/rpmbuild/RPMS/x86_64/oliba-desktop-1.0-1.fc45.x86_64.rpm" "$R/var/tmp/oliba-rpms/"
+chroot "$R" /usr/bin/dnf install -y --nogpgcheck /var/tmp/oliba-rpms/oliba-desktop-1.0-1.fc45.x86_64.rpm >> "$W/rootfs-dnf.log" 2>&1
 RC=$?
-log "dnf titan-desktop rc=$RC"
+log "dnf oliba-desktop rc=$RC"
 if [ $RC -ne 0 ]; then
-    log "ERROR instalando titan-desktop; últimas líneas:"
+    log "ERROR instalando oliba-desktop; últimas líneas:"
     tail -20 "$W/rootfs-dnf.log" | tee -a "$LOG"
     exit 1
 fi
-rm -rf "$R/var/tmp/titan-rpms"
+rm -rf "$R/var/tmp/oliba-rpms"
 
 log "etiquetas SELinux de ejemplo tras dnf:"
 getfattr -n security.selinux "$R/usr/bin/quickshell" 2>&1 | tail -2 | tee -a "$LOG"
 
 # ---------------------------------------------------------------- identidad
-log "escribiendo identidad Fedora Titan"
+log "escribiendo identidad Oliba"
 cat > "$R/usr/lib/os-release" <<'EOF'
-NAME="Fedora Titan"
+NAME="Oliba"
 VERSION="45"
 RELEASE_TYPE=stable
 ID=fedora
 VERSION_ID=45
 VERSION_CODENAME=""
-PRETTY_NAME="Fedora Titan 45"
+PRETTY_NAME="Oliba 45"
 ANSI_COLOR="0;38;2;60;110;180"
 LOGO=fedora-logo-icon
 CPE_NAME="cpe:/o:fedoraproject:fedora:45"
-DEFAULT_HOSTNAME="fedora"
+DEFAULT_HOSTNAME="oliba"
 HOME_URL="https://fedoraproject.org/"
 DOCUMENTATION_URL="https://docs.fedoraproject.org/en-US/fedora/f45/"
 SUPPORT_URL="https://ask.fedoraproject.org/"
@@ -96,20 +96,20 @@ REDHAT_BUGZILLA_PRODUCT_VERSION=45
 REDHAT_SUPPORT_PRODUCT="Fedora"
 REDHAT_SUPPORT_PRODUCT_VERSION=45
 SUPPORT_END=2027-12-08
-VARIANT="Titan"
-VARIANT_ID=titan
+VARIANT="Oliba"
+VARIANT_ID=oliba
 EOF
 
-cat > "$R/etc/anaconda/profile.d/fedora-titan.conf" <<'EOF'
-# Anaconda configuration file for Fedora Titan.
+cat > "$R/etc/anaconda/profile.d/fedora-oliba.conf" <<'EOF'
+# Anaconda configuration file for Oliba.
 
 [Profile]
-profile_id = fedora-titan
+profile_id = fedora-oliba
 base_profile = fedora
 
 [Profile Detection]
 os_id = fedora
-variant_id = titan
+variant_id = oliba
 
 [User Interface]
 # Live spin default browser for the Web UI.
@@ -117,13 +117,13 @@ webui_web_engine = slitherer
 EOF
 
 # ---------------------------------------------------------------- live setup
-log "configurando livesys para Titan"
-cat > "$R/usr/libexec/livesys/sessions.d/livesys-titan" <<'EOF'
+log "configurando livesys para Oliba"
+cat > "$R/usr/libexec/livesys/sessions.d/livesys-oliba" <<'EOF'
 #!/usr/bin/sh
 #
-# live-titan: Titan specific setup for livesys
+# live-oliba: Oliba specific setup for livesys
 #
-DEFAULT_DESKTOP="titan.desktop"
+DEFAULT_DESKTOP="oliba.desktop"
 
 # set up autologin for user liveuser
 if [ -f /etc/sddm.conf ]; then
@@ -147,12 +147,12 @@ fi
 # no updater applet in live environment
 rm -f /etc/xdg/autostart/org.mageia.dnfdragora-updater.desktop
 EOF
-chmod 755 "$R/usr/libexec/livesys/sessions.d/livesys-titan"
-printf 'livesys_session="titan"\n' > "$R/etc/sysconfig/livesys"
+chmod 755 "$R/usr/libexec/livesys/sessions.d/livesys-oliba"
+printf 'livesys_session="oliba"\n' > "$R/etc/sysconfig/livesys"
 
-# ---------------------------------------------------------------- solo Titan
+# ---------------------------------------------------------------- solo Oliba
 log "eliminando sesiones y autostart ajenos"
-find "$R/usr/share/wayland-sessions" -maxdepth 1 -type f -name '*.desktop' ! -name 'titan.desktop' -delete 2>/dev/null || true
+find "$R/usr/share/wayland-sessions" -maxdepth 1 -type f -name '*.desktop' ! -name 'oliba.desktop' -delete 2>/dev/null || true
 find "$R/usr/share/xsessions" -maxdepth 1 -type f -name '*.desktop' -delete 2>/dev/null || true
 rm -f "$R"/etc/xdg/autostart/lxqt-*.desktop \
       "$R"/etc/xdg/autostart/xscreensaver-autostart.desktop \
@@ -165,20 +165,20 @@ rm -f "$R"/etc/xdg/autostart/lxqt-*.desktop \
 log "re-etiquetando archivos nuevos (SELinux)"
 chroot "$R" /usr/sbin/restorecon -RF \
     /usr/bin \
-    /usr/lib/titan \
-    /usr/lib64/titan \
+    /usr/lib/oliba \
+    /usr/lib64/oliba \
     /usr/libexec/livesys \
     /usr/lib/python3.15/site-packages \
     /usr/lib/os-release \
     /usr/lib/sysctl.d \
-    /usr/share/titan \
+    /usr/share/oliba \
     /usr/share/lxstore \
     /usr/share/backgrounds \
-    /usr/share/sddm/themes/titan \
+    /usr/share/sddm/themes/oliba \
     /usr/share/applications \
     /usr/share/wayland-sessions \
     /usr/share/icons/hicolor/scalable/apps \
-    /usr/src/titan \
+    /usr/src/oliba \
     /etc/sddm.conf.d \
     /etc/sysconfig \
     /etc/anaconda \
@@ -200,7 +200,7 @@ rm -f "$R/etc/resolv.conf"
 log "creando new-squashfs.img (EROFS lzma)"
 OUT=$W/new-squashfs.img
 rm -f "$OUT"
-mkfs.erofs -zlzma --preserve-mtime -L "Fedora-Titan-45" "$OUT" "$R" > "$W/mkfs-erofs.log" 2>&1
+mkfs.erofs -zlzma --preserve-mtime -L "Oliba-45" "$OUT" "$R" > "$W/mkfs-erofs.log" 2>&1
 RC=$?
 log "mkfs.erofs rc=$RC"
 if [ $RC -ne 0 ]; then

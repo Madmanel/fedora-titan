@@ -1,5 +1,5 @@
-#!/usr/bin/python3
-"""Red de Titan — conexiones Wi-Fi, cableadas y VPN (NetworkManager / nmcli)."""
+#!/usr/bin/python3 -s
+"""Red de Oliba — conexiones Wi-Fi, cableadas y VPN (NetworkManager / nmcli)."""
 import os
 import shutil
 import socket
@@ -16,7 +16,7 @@ from PySide6.QtWidgets import (
     QProgressBar, QSizePolicy,
 )
 
-from titan_common import accent, init_app, is_dark, theme_icon, seguir_modo, Pestanas
+from oliba_common import accent, init_app, is_dark, theme_icon, seguir_modo, Pestanas
 
 APP_NAME = "qt-net-tray"
 SERVER_NAME = f"{APP_NAME}-{os.getuid()}"
@@ -515,7 +515,7 @@ class NetworkWindow(QWidget):
     def __init__(self, app):
         super().__init__()
         self.app = app
-        self.settings = QSettings("Titan", "Network")
+        self.settings = QSettings("Oliba", "Network")
         self.setWindowTitle("Red")
         self.setWindowIcon(theme_icon("qt-net", "network-wireless"))
         self.setMinimumSize(540, 500)
@@ -648,13 +648,10 @@ class NetworkWindow(QWidget):
 
         header = QHBoxLayout()
         header.setContentsMargins(0, 0, 0, 0)
-        title = QLabel("Red", self)
-        title.setObjectName("title")
-        header.addWidget(title)
-        header.addStretch(1)
         self.wifi_check = QCheckBox("Wi-Fi", self)
         self.wifi_check.toggled.connect(self.toggle_wifi)
         header.addWidget(self.wifi_check)
+        header.addStretch(1)
         self.btn_refresh = self._button("Actualizar", "", "view-refresh", c["fg"])
         self.btn_refresh.setToolTip("Buscar redes Wi-Fi de nuevo")
         self.btn_refresh.clicked.connect(lambda: self.refresh_async(True, manual=True))

@@ -1,6 +1,6 @@
 #!/usr/bin/python3
 import os, re, glob
-S = "/tmp/opencode/titan-suite-stage/usr/share/titan/suite/Sistema"
+from rutas import SISTEMA as S
 files = glob.glob(os.path.join(S, "Apps", "**", "*.py"), recursive=True) + glob.glob(os.path.join(S, "Python", "**", "*.py"), recursive=True)
 changed = 0
 for f in files:
@@ -9,7 +9,7 @@ for f in files:
     except Exception:
         continue
     o = t
-    # pesos de fuente en hojas de estilo -> normal (Titan no usa negritas con Adwaita Sans)
+    # pesos de fuente en hojas de estilo -> normal (Oliba no usa negritas con Adwaita Sans)
     t = re.sub(r'font-weight:\s*(?:500|600|700|800|900|bold|bolder|semibold|demibold)\b', 'font-weight: 400', t)
     # QFont::setBold(True) -> False
     t = re.sub(r'\.setBold\(\s*True\s*\)', '.setBold(False)', t)

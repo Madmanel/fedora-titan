@@ -32,6 +32,39 @@ Sheet {
         return u.length ? u.charAt(0).toUpperCase() + u.slice(1) : "Usuario"
     }
 
+    onOpenChanged: if (!open) { winMenu.close(); closeMenu.close(); tipBox.close() }
+    // Como pulsar la X de cada ventana. Si alguna sigue abierta (pregunta si se guarda), se enseña:
+    // el menú la taparía
+    function closeWindows(wins) {
+        closing.wins = wins.slice()
+        closing.restart()
+        closing.wins.forEach(w => Apps.closeWindow(w))
+    }
+    Timer {
+        id: closing
+        property var wins: []
+        interval: 1200
+        onTriggered: {
+            var left = wins.filter(w => w && Apps.windows.indexOf(w) >= 0)
+            wins = []
+            if (left.length === 0 || !root.open) return
+            Apps.show(left[0])
+            root.open = false
+        }
+    }
+    // Esc cierra primero el menú pequeño que haya abierto. Si cada uno pusiera su propio atajo de Esc,
+    // chocaría con el de Sheet y no haría nada
+    function goBack() {
+        var menu = [closeMenu, winMenu, ctxMenu].find(m => m.visible)
+        if (menu) menu.close()
+        else open = false
+    }
+    onQuickRequested: winMenu.close()
+    onPowerRequested: winMenu.close()
+    function showTip(item, text, on) {
+        if (on) { tipBox.parent = item; tipBox.text = text; tipBox.open() }
+        else if (tipBox.parent === item) tipBox.close()
+    }
     onOpened: {
         search.text = ""
         category = Apps.pinnedApps.length ? "Favoritos" : "Todas"
@@ -47,15 +80,15 @@ Sheet {
         case "Favoritos": return "starred-symbolic"
         case "Todas": return "view-app-grid-symbolic"
         case "Internet": return "web-browser-symbolic"
-        case "Oficina": return "x-office-document-symbolic"
-        case "Gráficos": return "applications-graphics-symbolic"
-        case "Sonido y vídeo": return "applications-multimedia-symbolic"
-        case "Juegos": return "applications-games-symbolic"
-        case "Programación": return "applications-engineering-symbolic"
-        case "Educación": return "applications-science-symbolic"
-        case "Accesorios": return "applications-utilities-symbolic"
-        case "Sistema": return "applications-system-symbolic"
-        case "Otras": return "view-more-symbolic"
+        case "Oficina": return "x-office-document-symbolic"  // traducir al mostrar
+        case "Gráficos": return "applications-graphics-symbolic"  // traducir al mostrar
+        case "Sonido y vídeo": return "applications-multimedia-symbolic"  // traducir al mostrar
+        case "Juegos": return "applications-games-symbolic"  // traducir al mostrar
+        case "Programación": return "applications-engineering-symbolic"  // traducir al mostrar
+        case "Educación": return "applications-science-symbolic"  // traducir al mostrar
+        case "Accesorios": return "applications-utilities-symbolic"  // traducir al mostrar
+        case "Sistema": return "applications-system-symbolic"  // traducir al mostrar
+        case "Otras": return "view-more-symbolic"  // traducir al mostrar
         }
         return "folder-symbolic"
     }
@@ -148,7 +181,7 @@ Sheet {
                     }
                     Txt {
                         anchors.verticalCenter: parent.verticalCenter
-                        text: chip.modelData
+                        text: Idioma.t(chip.modelData)
                         font.pixelSize: 13
                         font.weight: chip.on ? Font.DemiBold : Font.Normal
                         color: chip.on ? "#ffffff" : Theme.cardText
@@ -206,7 +239,7 @@ Sheet {
             height: 26
             Txt {
                 anchors.verticalCenter: parent.verticalCenter
-                text: root.searching ? "Resultados" : root.category
+                text: root.searching ? "Resultados" : Idioma.t(root.category)
                 font.pixelSize: 16
                 font.weight: Font.DemiBold
             }
@@ -351,9 +384,32 @@ Sheet {
             acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
             onClicked: e => rb.clicked(e)
         }
-        ToolTip.visible: tip.length > 0 && area.containsMouse
-        ToolTip.delay: 600
-        ToolTip.text: tip
+        readonly property bool tipOn: tip.length > 0 && area.containsMouse
+        onTipOnChanged: root.showTip(rb, tip, tipOn)
+    }
+
+    // Botón de una o varias ventanas: marcado si alguna es la activa, apagado si todas están minimizadas
+    component WinBtn: Rectangle {
+        id: wb
+        property var windows: []
+        property string tip
+        readonly property bool active: windows.some(w => Apps.isActive(w))
+        signal clicked(var event)
+        radius: 10
+        color: active ? Theme.selected : (wbMouse.containsMouse ? Theme.hover : "transparent")
+        border.width: 1
+        border.color: active ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.6) : Theme.line
+        opacity: windows.length > 0 && windows.every(w => w.minimized) ? 0.55 : 1
+        Behavior on color { ColorAnimation { duration: 110 } }
+        MouseArea {
+            id: wbMouse
+            anchors.fill: parent
+            hoverEnabled: true
+            acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
+            onClicked: e => wb.clicked(e)
+        }
+        readonly property bool tipOn: tip.length > 0 && wbMouse.containsMouse
+        onTipOnChanged: root.showTip(wb, tip, tipOn)
     }
 
     Rectangle {
@@ -362,6 +418,7 @@ Sheet {
         height: 54
         radius: 14
         color: Theme.dark ? Qt.rgba(1, 1, 1, 0.045) : Qt.rgba(0, 0, 0, 0.035)
+        MouseArea { anchors.fill: parent; onClicked: winMenu.close() }
 
         // Usuario
         Row {
@@ -388,56 +445,108 @@ Sheet {
             }
         }
 
-        // Ventanas abiertas (con la barra oculta es la forma de cambiar de ventana)
+        // Ventanas abiertas (con la barra oculta es la forma de cambiar de ventana). Siempre se llega a todas:
+        // si no caben, se estrechan; si aun así no caben, van juntas las de la misma aplicación (al pulsar
+        // sale la lista); después quedan solo los iconos, y los que sobran van a la lista del botón «+N».
         ListView {
             id: openList
+            readonly property int minNamed: 96   // más estrecho no se lee el título
+            readonly property int minIcon: 34
+            readonly property var windows: Apps.windows
+            // Una ventana por aplicación, la primera que se abrió
+            readonly property var leaders: {
+                var seen = {}
+                return windows.filter(w => { var k = Apps.appKey(w); return seen[k] ? false : (seen[k] = true) })
+            }
+            readonly property bool grouped: !fitNamed(windows.length)
+            readonly property var entries: grouped ? leaders : windows
+            readonly property bool compact: !fitNamed(entries.length)   // solo iconos
+            // Ancho máximo con título: recorta solo las más largas, lo justo para que quepan todas
+            readonly property real namedWidth: {
+                if (compact) return 0
+                var left = entries.length, free = width - spacing * (left - 1)
+                var sizes = entries.map(w => naturalWidth(w)).sort((a, b) => a - b)
+                for (var i = 0; i < sizes.length; i++, left--) {
+                    if (sizes[i] * left > free) return Math.floor(free / left)
+                    free -= sizes[i]
+                }
+                return 190
+            }
+            readonly property int iconSlots: Math.max(1, Math.floor((width + spacing) / (minIcon + spacing)))
+            readonly property bool overflow: compact && entries.length > iconSlots
+            readonly property var shown: overflow ? entries.slice(0, iconSlots - 1) : entries
+            readonly property var rest: {
+                if (!overflow) return []
+                var keys = shown.map(w => Apps.appKey(w))
+                return windows.filter(w => keys.indexOf(Apps.appKey(w)) < 0)
+            }
+            readonly property real iconWidth: {
+                var n = shown.length + (overflow ? 1 : 0)
+                return Math.max(minIcon, Math.min(44, Math.floor((width + spacing) / Math.max(1, n)) - spacing))
+            }
+            // Algo por encima de lo que ocupa de verdad: solo sirve para saber si caben
+            function naturalWidth(win) { return Math.min(190, Math.ceil(labelMetrics.advanceWidth(labelOf(win))) + 48) }
+            function labelOf(win) { return grouped && sameApp(win).length > 1 ? Apps.nameOf(win) : Apps.titleOf(win) }
+            function fitNamed(n) { return n * (minNamed + spacing) - spacing <= width }
+            function sameApp(win) { var k = Apps.appKey(win); return windows.filter(w => Apps.appKey(w) === k) }
+
             anchors { left: who.right; leftMargin: 18; right: actions.left; rightMargin: 12; top: parent.top; bottom: parent.bottom; topMargin: 9; bottomMargin: 9 }
             orientation: ListView.Horizontal
             spacing: 6
             clip: true
-            boundsBehavior: Flickable.StopAtBounds
-            model: ToplevelManager.toplevels
-            delegate: Rectangle {
+            interactive: false   // cabe siempre
+            model: ScriptModel { values: openList.shown }
+            FontMetrics { id: labelMetrics; font.family: Theme.font; font.pixelSize: 12 }
+            delegate: WinBtn {
                 id: winChip
                 required property var modelData
-                readonly property var entry: DesktopEntries.heuristicLookup(modelData.appId)
-                width: Math.min(190, winLabel.implicitWidth + 48)
+                windows: openList.grouped ? openList.sameApp(modelData) : [modelData]
+                width: openList.compact ? openList.iconWidth : Math.min(openList.namedWidth, fullLabel.implicitWidth + 48)
                 height: openList.height
-                radius: 10
-                color: modelData.activated ? Theme.selected : (winMouse.containsMouse ? Theme.hover : "transparent")
-                border.width: 1
-                border.color: modelData.activated ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.6) : Theme.line
-                opacity: modelData.minimized ? 0.55 : 1
-                Behavior on color { ColorAnimation { duration: 110 } }
-                MouseArea {
-                    id: winMouse
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    acceptedButtons: Qt.LeftButton | Qt.MiddleButton
-                    onClicked: e => {
-                        if (e.button === Qt.MiddleButton) {
-                            winChip.modelData.close()
-                        } else {
-                            if (winChip.modelData.activated) winChip.modelData.minimized = true
-                            else { winChip.modelData.minimized = false; winChip.modelData.activate() }
-                            root.open = false
-                        }
-                    }
+                tip: windows.length === 1 && (openList.compact || winLabel.truncated) ? Apps.titleOf(modelData)
+                   : openList.compact ? Apps.nameOf(modelData) : ""
+                onClicked: e => {
+                    if (windows.length > 1) winMenu.toggle(winChip, Apps.appKey(modelData), e.button === Qt.RightButton)
+                    else if (e.button === Qt.RightButton) closeMenu.show(modelData, winChip, e.x, -14)
+                    else if (e.button === Qt.MiddleButton) root.closeWindows([modelData])
+                    else { Apps.toggle(modelData); root.open = false }
                 }
                 IconImage {
                     id: winIcon
-                    x: 8; anchors.verticalCenter: parent.verticalCenter
+                    x: openList.compact ? Math.round((parent.width - width) / 2) : 8
+                    anchors.verticalCenter: parent.verticalCenter
                     implicitSize: 22
-                    source: Quickshell.iconPath(winChip.entry ? winChip.entry.icon : winChip.modelData.appId, "application-x-executable")
+                    source: Apps.iconOf(winChip.modelData)
                 }
                 Txt {
                     id: winLabel
+                    visible: !openList.compact
                     anchors { left: winIcon.right; leftMargin: 8; right: parent.right; rightMargin: 10; verticalCenter: parent.verticalCenter }
-                    text: winChip.modelData.title || (winChip.entry ? winChip.entry.name : winChip.modelData.appId)
+                    text: openList.labelOf(winChip.modelData)
                     font.pixelSize: 12
-                    elide: Text.ElideRight
+                }
+                Txt { id: fullLabel; visible: false; elide: Text.ElideNone; text: winLabel.text; font.pixelSize: 12 }   // da el ancho sin recortar
+                Row {   // un punto por ventana, hasta tres
+                    visible: winChip.windows.length > 1
+                    anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 2 }
+                    spacing: 2
+                    Repeater {
+                        model: Math.min(3, winChip.windows.length)
+                        Rectangle { width: 4; height: 4; radius: 2; color: Theme.accent }
+                    }
                 }
             }
+        }
+        WinBtn {
+            id: moreBtn
+            visible: openList.overflow
+            windows: openList.rest
+            x: openList.x + openList.shown.length * (width + openList.spacing)
+            y: openList.y
+            width: openList.iconWidth
+            height: openList.height
+            onClicked: winMenu.toggle(moreBtn, "", false)
+            Txt { anchors.centerIn: parent; text: "+" + openList.rest.length; font.pixelSize: 12; font.weight: Font.DemiBold }
         }
         Txt {
             anchors { left: openList.left; verticalCenter: parent.verticalCenter }
@@ -490,7 +599,7 @@ Sheet {
             }
             RoundBtn {
                 tip: "Centro de control"
-                onClicked: { Quickshell.execDetached(["titan-control"]); root.open = false }
+                onClicked: { Quickshell.execDetached(["oliba-control"]); root.open = false }
                 Glyph { anchors.centerIn: parent; name: "emblem-system-symbolic"; implicitSize: 18 }
             }
             RoundBtn {
@@ -505,6 +614,138 @@ Sheet {
     Item {
         id: ctxHost
         anchors.fill: parent
+        // Nombre al pasar el ratón por los botones del pie
+        ToolTip {
+            id: tipBox
+            closePolicy: Popup.NoAutoClose
+            delay: 600
+            padding: 6
+            leftPadding: 10
+            rightPadding: 10
+            background: Rectangle { color: Theme.card; radius: 8; border.color: Theme.line; border.width: 1 }
+            contentItem: Txt { text: tipBox.text; font.pixelSize: 12 }
+        }
+        // Lista de ventanas de una aplicación, o de las que no caben en el pie
+        Popup {
+            id: winMenu
+            property string appKey   // vacío: las que no caben
+            readonly property var windows: !visible ? [] : appKey ? openList.windows.filter(w => Apps.appKey(w) === appKey) : openList.rest
+            property bool offerCloseAll: false   // con el botón derecho
+            function toggle(button, key, closeAll) {
+                if (visible && appKey === key && offerCloseAll === closeAll) { close(); return }
+                offerCloseAll = closeAll
+                tipBox.close()
+                var p = button.mapToItem(footer, button.width / 2, 0)
+                appKey = key
+                x = Math.round(Math.max(0, Math.min(p.x - width / 2, footer.width - width)))
+                open()
+            }
+            onWindowsChanged: if (opened && windows.length === 0) close()
+            parent: footer   // los clics en el pie no la cierran solos: el mismo botón la abre y la cierra
+            y: -height - 5
+            width: 300
+            padding: 6
+            modal: false
+            closePolicy: Popup.CloseOnPressOutsideParent
+            background: Rectangle {
+                color: Theme.card
+                radius: 14
+                border.color: Theme.line
+                border.width: 1
+            }
+            contentItem: Column {
+                spacing: 2
+                ListView {
+                    id: winRows
+                    width: parent.width
+                    height: Math.min(contentHeight, 8.5 * 38)   // media fila: se nota que hay más
+                    clip: true
+                    spacing: 2
+                    boundsBehavior: Flickable.StopAtBounds
+                    model: ScriptModel { values: winMenu.windows }
+                    ScrollBar.vertical: ScrollBar { policy: winRows.contentHeight > winRows.height ? ScrollBar.AlwaysOn : ScrollBar.AsNeeded }
+                    delegate: WinBtn {
+                        id: winRow
+                        required property var modelData
+                        windows: [modelData]
+                        width: winRows.width
+                        height: 36
+                        border.width: 0
+                        tip: rowLabel.truncated ? Apps.titleOf(modelData) : ""
+                        onClicked: e => {
+                            if (e.button === Qt.RightButton) { closeMenu.show(modelData, winRow, e.x, e.y); return }
+                            if (e.button === Qt.MiddleButton) { root.closeWindows([modelData]); return }
+                            winMenu.close()
+                            Apps.toggle(modelData)
+                            root.open = false
+                        }
+                        IconImage {
+                            id: rowIcon
+                            x: 8; anchors.verticalCenter: parent.verticalCenter
+                            implicitSize: 22
+                            source: Apps.iconOf(winRow.modelData)
+                        }
+                        Txt {
+                            id: rowLabel
+                            anchors { left: rowIcon.right; leftMargin: 10; right: rowClose.left; rightMargin: 4; verticalCenter: parent.verticalCenter }
+                            text: Apps.titleOf(winRow.modelData)
+                        }
+                        Rectangle {
+                            id: rowClose
+                            anchors { right: parent.right; rightMargin: 12; verticalCenter: parent.verticalCenter }
+                            width: 24; height: 24; radius: 12
+                            color: rowCloseMouse.containsMouse ? Theme.hover : "transparent"
+                            Glyph { anchors.centerIn: parent; name: "window-close-symbolic"; implicitSize: 14; tint: Theme.dim }
+                            MouseArea {
+                                id: rowCloseMouse
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                onClicked: root.closeWindows([winRow.modelData])
+                            }
+                        }
+                    }
+                }
+                Rectangle { visible: winMenu.offerCloseAll; width: parent.width; height: 1; color: Theme.line }
+                MenuRow {
+                    visible: winMenu.offerCloseAll
+                    icon: "window-close-symbolic"
+                    text: "Cerrar todas"
+                    onTriggered: { var all = winMenu.windows; winMenu.close(); root.closeWindows(all) }
+                }
+            }
+        }
+        // Botón derecho sobre una ventana
+        Popup {
+            id: closeMenu
+            property var win: null
+            property real bottomY: 0
+            function show(w, item, px, py) {   // sale justo encima de ese punto
+                var p = item.mapToItem(ctxHost, px, py)
+                win = w
+                tipBox.close()
+                x = Math.max(0, Math.min(p.x, ctxHost.width - width))
+                bottomY = p.y
+                open()
+            }
+            y: Math.max(0, bottomY - height)
+            width: 160
+            padding: 6
+            modal: false
+            closePolicy: Popup.CloseOnPressOutside
+            background: Rectangle {
+                color: Theme.card
+                radius: 14
+                border.color: Theme.line
+                border.width: 1
+            }
+            contentItem: Column {
+                MenuRow {
+                    icon: "window-close-symbolic"
+                    text: "Cerrar"
+                    onTriggered: { var w = closeMenu.win; closeMenu.close(); if (w) root.closeWindows([w]) }
+                }
+            }
+        }
         // Con el estilo del escritorio (como el menú de sesión o los ajustes rápidos)
         Popup {
             id: ctxMenu
@@ -513,7 +754,7 @@ Sheet {
             width: 230
             padding: 6
             modal: false
-            closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+            closePolicy: Popup.CloseOnPressOutside
             background: Rectangle {
                 color: Theme.card
                 radius: 14
@@ -542,7 +783,7 @@ Sheet {
                     onTriggered: {
                         if (ctxMenu.targetApp) {
                             var appId = ctxMenu.targetApp.id
-                            Quickshell.execDetached([Quickshell.env("HOME") + "/.local/share/qt-desktop/bin/titan-app-remove", appId])
+                            Quickshell.execDetached([Quickshell.env("HOME") + "/.local/share/qt-desktop/bin/oliba-app-remove", appId])
                         }
                         ctxMenu.close()
                     }

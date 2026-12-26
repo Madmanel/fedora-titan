@@ -12,7 +12,7 @@ from string import Template
 from PySide6.QtGui import QColor, QLinearGradient, QPalette
 from PySide6.QtWidgets import QApplication
 
-from titan_common import color_tira
+from oliba_common import color_tira
 
 
 def blend(a: QColor | str, b: QColor | str, t: float) -> QColor:
@@ -354,7 +354,7 @@ QCheckBox::indicator:checked { background: $accent; border-color: $accent; }
 
 QFrame#Separator { background: $border; max-height: 1px; min-height: 1px; border: none; }
 
-/* ---------- Diálogos estándar de Qt con el estilo de Titan ---------- */
+/* ---------- Diálogos estándar de Qt con el estilo de Oliba ---------- */
 QMessageBox, QInputDialog, QFileDialog, QColorDialog, QErrorMessage, QProgressDialog {
     background: $bg; color: $text; font-family: "$font_family"; font-weight: 400;
 }

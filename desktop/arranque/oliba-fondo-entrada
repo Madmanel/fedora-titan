@@ -1,0 +1,24 @@
+#!/usr/bin/python3 -IS
+"""Pone el color de la animación de fondo en Xorg, que si no enseña una pantalla negra hasta que dibuja la de entrada.
+Lo llama SDDM (DisplayCommand) con Xorg ya en marcha; después sigue con la orden que traía de serie."""
+import ctypes
+import os
+
+try:
+    x = ctypes.CDLL("libX11.so.6")
+    x.XOpenDisplay.restype = ctypes.c_void_p
+    x.XDefaultRootWindow.restype = ctypes.c_ulong
+    x.XDefaultRootWindow.argtypes = x.XCloseDisplay.argtypes = [ctypes.c_void_p]
+    x.XSetWindowBackground.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_ulong]
+    x.XClearWindow.argtypes = [ctypes.c_void_p, ctypes.c_ulong]
+    pantalla = x.XOpenDisplay(None)
+    if pantalla:
+        raiz = x.XDefaultRootWindow(pantalla)
+        x.XSetWindowBackground(pantalla, raiz, 0x0F0F13)
+        x.XClearWindow(pantalla, raiz)
+        x.XCloseDisplay(pantalla)
+except (OSError, AttributeError):
+    pass
+for orden in ("/etc/sddm/Xsetup", "/usr/share/sddm/scripts/Xsetup"):      # Fedora y Debian
+    if os.access(orden, os.X_OK):
+        os.execv(orden, [orden])
