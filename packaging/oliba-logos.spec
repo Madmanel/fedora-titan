@@ -12,6 +12,7 @@ BuildRequires:  libicns-utils
 Provides:       system-logos = %{version}-%{release}
 Provides:       redhat-logos = %{version}-%{release}
 Provides:       gnome-logos = %{version}-%{release}
+# Antes se llamaba titan-logos
 Obsoletes:      titan-logos < 46.1.0-5
 Conflicts:      fedora-logos
 Conflicts:      generic-logos
