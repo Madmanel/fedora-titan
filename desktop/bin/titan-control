@@ -2015,7 +2015,7 @@ class AppearanceWindow(QMainWindow):
         self.chk_widget_date = QCheckBox("Mostrar la fecha")
         self.chk_widget_date.setChecked(bool(cfg.get("show_date", True)))
         form2.addRow("", self.chk_widget_date)
-        self.chk_widget_title = QCheckBox("Mostrar el título TITAN")
+        self.chk_widget_title = QCheckBox("Mostrar el título OLIBA")
         self.chk_widget_title.setChecked(bool(cfg.get("show_title", True)))
         form2.addRow("", self.chk_widget_title)
         self.cmb_widget_time_format = QComboBox()

@@ -7,6 +7,6 @@ Exec=/usr/bin/titan-control
 Icon=titan-control
 Terminal=false
 Categories=Settings;DesktopSettings;Qt;
-Keywords=centro;control;ajustes;apariencia;tema;color;fondo;iconos;fuente;panel;barra;menu;categorias;sistema;titan;
+Keywords=centro;control;ajustes;apariencia;tema;color;fondo;iconos;fuente;panel;barra;menu;categorias;sistema;
 StartupNotify=true
 StartupWMClass=titan-control

@@ -26,12 +26,12 @@ def _titan_colores():
         base = _tema("#171922", "#222633", "#222633", "#343a4a", "#f2f5fb", "#9aa5b8", acento,
                      acento, "#ffffff", "#2c303d", "#2c3a52", "#111318", "#e6e8ef", "#30d158",
                      "#ff9f0a", "#ff453a", "#7e8aa0", "#1b1e28")
-        nombre = "Titan oscuro"
+        nombre = "Oscuro"
     else:
         base = _tema("#f3f5fa", "#ffffff", "#ffffff", "#dce2ec", "#1d1d1f", "#6d7582", acento,
                      acento, "#ffffff", "#eef3fb", "#d8e7ff", "#ffffff", "#1d1d1f", "#2e7d32",
                      "#b25000", "#c62828", "#858899", "#ffffff")
-        nombre = "Titan claro"
+        nombre = "Claro"
     return _con_apariencia(_copiar(base, nombre, modo == "dark"))
 
 

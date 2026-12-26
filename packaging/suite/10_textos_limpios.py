@@ -17,6 +17,7 @@ rep = [
     ("en BóvedaKey o Mail", "en Mail o Agenda"),
     ("que BóvedaKey, Mail y Git", "que Mail y Git"),
     ("en BóvedaKey, Mail o Git", "en Mail o Git"),
+    ("Ese archivo no es una bóveda de Titan.", "Ese archivo no es una bóveda de credenciales."),
     ("Elige la frase maestra de Titan:", "Elige la frase maestra:"),
     ("pensado para Titan: sin anuncios", "sin anuncios"),
     ("Music · Reproductor de música local para Titan. Lee", "Music · Reproductor de música local. Lee"),

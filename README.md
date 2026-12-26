@@ -50,7 +50,7 @@ La imagen parte de `Fedora-LXQt-Live-45-1.4.x86_64.iso` (Fedora Linux 45 oficial
 2. `remaster_root.sh` (como root) monta la EROFS original con overlayfs, instala las
    dependencias desde los repositorios de Fedora (`wayfire`, `labwc`, `quickshell`,
    `python3-pyside6`, `papirus-icon-theme`…), instala `titan-desktop.rpm`, configura
-   SDDM con el tema Brisa y autologin `liveuser → Titan`, deja solo la sesión Titan,
+   SDDM con el tema Brisa y autologin `liveuser → Oliba`, deja solo la sesión de Oliba,
    ajusta identidad (`Oliba 45`) y reetiqueta SELinux.
 3. Regenera `LiveOS/squashfs.img` en EROFS (lzma) y reconstruye la ISO con xorriso.
 
