@@ -37,6 +37,14 @@ for r in "$@"; do
     dep=${DEPENDE[$nombre]:?no sé qué necesita en Debian: añádelo a la tabla}
     # las de la suite comparten módulos
     [ "$(rpm -qp --requires "$r" | grep -c '^suitekey-comun')" = 0 ] || dep="suitekey-comun (>= 1.0-8), $dep"
+    # y las anteriores a la 1.0-8 buscan esos módulos en /usr/share/titan
+    rompe=
+    if [ "$nombre" = suitekey-comun ]; then
+        for x in agendakey gitkey musickey pdfparade podcastkey pythonkey radiokey torrentkey visorstl; do
+            rompe+="${rompe:+, }$x (<< 1.0-8)"
+        done
+        rompe=$'\n'"Breaks: $rompe"
+    fi
     a="$T/$nombre"
     mkdir "$a"
     (cd "$a" && rpm2cpio "$r" | cpio -idm --quiet)
@@ -54,7 +62,7 @@ Maintainer: Oliba <oliba@localhost>
 Installed-Size: $kib
 Section: misc
 Priority: optional
-Depends: $dep
+Depends: $dep$rompe
 Description: $resumen
 C
     dpkg-deb --root-owner-group -Zxz --build "$a" "$destino/"
