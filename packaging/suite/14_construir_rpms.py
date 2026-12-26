@@ -66,6 +66,10 @@ gtk-update-icon-cache -q -t -f /usr/share/icons/hicolor 2>/dev/null || :
     print("OK", name)
 
 PUBLICACION = "8"
+PROPIAS = {"pdfparade": "9"}       # las que van por su cuenta
+# Las bibliotecas que PdfParade lleva dentro son solo suyas: ni se ofrecen a otros programas ni se piden al sistema
+SOLO_SUYAS = """%global __provides_exclude_from ^%{_datadir}/oliba/suite/Sistema/Apps/PdfParade/_internal/.*$
+%global __requires_exclude_from ^%{_datadir}/oliba/suite/Sistema/Apps/PdfParade/_internal/.*$"""
 # El primer oliba-desktop cuyo oliba_common trae BarraPestanas y Pestanas (de ahí salen las pestañas)
 ESCRITORIO = "oliba-desktop >= 1.3-49"
 build(COMUN, "1.0", PUBLICACION, "Módulos comunes de las aplicaciones de la suite",
@@ -103,9 +107,9 @@ for slug, name, src, req in APPS:
         for f in os.listdir(d) if os.path.isdir(d) else []:
             if f.startswith(f"{pkg}."):
                 install += f"install -m 644 {d}/{f} %{{buildroot}}/usr/share/icons/hicolor/{base.split('/hicolor/',1)[1]}/\n"
-    build(pkg, "1.0", PUBLICACION, f"{name}",
+    build(pkg, "1.0", PROPIAS.get(slug, PUBLICACION), f"{name}",
           f"{name} — aplicación de la suite adaptada al escritorio (decoración y tema claro/oscuro).",
-          "\n".join(files), install, requires=reqs)
+          "\n".join(files), install, requires=reqs, extra=SOLO_SUYAS if slug == "pdfparade" else "")
 # Copia para la ISO; se quitan las versiones anteriores del mismo paquete
 os.makedirs(LOCALES, exist_ok=True)
 for raiz, _d, ficheros in os.walk(RPMS):
