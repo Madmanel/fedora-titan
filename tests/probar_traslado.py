@@ -128,6 +128,14 @@ def probar_vuelta():
     cola = os.listdir(os.path.join(CASA, ".local/share/titan-mail/salida"))
     assert len(cola) == 1 and not os.listdir(os.path.join(CASA, ".local/share/oliba-mail/salida"))
     assert leer(".local/share/titan-mail/salida/" + cola[0]).startswith("X-Titan-Cuenta: ")
+    # El aviso de correo puede saltar antes de que se cambie el paquete: no repite el traslado. Al actualizar otra vez, sí
+    abrir = [sys.executable, "-c", "import oliba_idioma"]
+    subprocess.run(abrir, env=ENT, check=True)
+    assert leer(".config/wayfire.ini") == w and "titan-terminal" in leer(".config/qt-shell/pinned.json")
+    poner(f"{RAIZ}/var/lib/oliba/traslado", "333\n")
+    if os.geteuid():
+        subprocess.run(abrir, env=ENT, check=True)
+        assert "oliba-terminal" in leer(".config/qt-shell/pinned.json")
     time.sleep(0.02)
     poner(CASA + "/.config/Titan/Terminal.conf", "[General]\nfuente=9\n")
     traslado("hacer")

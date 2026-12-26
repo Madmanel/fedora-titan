@@ -19,13 +19,18 @@ def actual():
 
 def _trasladar():
     """Quien acaba de actualizar desde las versiones con los nombres antiguos y abre una app sin haber vuelto a entrar."""
-    if not os.path.exists(os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"),
-                                       "oliba/traslado")):
-        try:
-            import oliba_traslado
-        except ImportError:          # al construir el paquete o en las pruebas
-            return
-        oliba_traslado.desde_app()
+    try:
+        with open(os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"),
+                               "oliba/traslado"), encoding="utf-8") as fh:
+            if not fh.read(7).startswith("vuelto "):
+                return
+    except OSError:
+        pass
+    try:
+        import oliba_traslado
+    except ImportError:              # al construir el paquete o en las pruebas
+        return
+    oliba_traslado.desde_app()
 
 
 _trasladar()
