@@ -1,5 +1,5 @@
 #!/bin/bash
-# Pone la pantalla de inicio de Titan (SDDM) con el modo, el acento y el fondo actuales.
+# Pone la pantalla de inicio de Oliba (SDDM) con el modo, el acento y el fondo actuales.
 #   pantalla-inicio.sh [claro|oscuro]     sin nada: el modo que tengas puesto
 #   pantalla-inicio.sh quitar             vuelve a la anterior
 set -e
@@ -49,4 +49,4 @@ printf '[General]\nmodo=%s\nacento=%s\n' "$modo" "$acento" | $SUDO tee "$DEST/th
 printf '[Theme]\nCurrent=titan\n' | $SUDO tee "$CONF" >/dev/null
 $SUDO rm -f /etc/sddm.conf.d/brisa.conf
 $SUDO restorecon -R "$DEST" "$CONF" 2>/dev/null || true
-echo "Listo: pantalla de inicio de Titan en modo $modo. Se verá al cerrar sesión o reiniciar."
+echo "Listo: pantalla de inicio de Oliba en modo $modo. Se verá al cerrar sesión o reiniciar."

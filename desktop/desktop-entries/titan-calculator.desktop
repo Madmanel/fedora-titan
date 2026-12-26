@@ -7,5 +7,5 @@ Exec=/usr/bin/titan-calculator
 Icon=titan-calculator
 Terminal=false
 Categories=Utility;Calculator;
-Keywords=calculadora;cuentas;matematicas;titan;
+Keywords=calculadora;cuentas;matematicas;
 StartupNotify=true

@@ -8,7 +8,6 @@ Version:        %{?titan_version}%{!?titan_version:1.0}
 Release:        %{?titan_release}%{!?titan_release:1}%{?dist}
 Summary:        Escritorio de Oliba para Fedora (Wayfire + Quickshell)
 License:        MIT
-URL:            https://titan.local/
 BuildArch:      x86_64
 Requires:       quickshell
 # QtQuick.Effects, que usan la pantalla de entrada, la de bloqueo y el widget
@@ -42,6 +41,8 @@ Requires:       libnotify
 Requires:       nautilus
 Requires:       gvfs-mtp
 Requires:       gvfs-smb
+# Sin él, nuestras apps no pueden abrir un archivo de una carpeta de red
+Requires:       gvfs-fuse
 # sysctl: titan-reserva.service
 Requires:       procps-ng
 Requires:       iproute
@@ -131,5 +132,5 @@ update-desktop-database -q /usr/share/applications 2>/dev/null || :
 %config(noreplace) /etc/sddm.conf.d/titan.conf
 
 %changelog
-* Tue Dec 22 2026 Titan <titan@localhost> - 1.0-1
-- Primera versión del escritorio Titan
+* Tue Dec 22 2026 Oliba <oliba@localhost> - 1.0-1
+- Primera versión del escritorio

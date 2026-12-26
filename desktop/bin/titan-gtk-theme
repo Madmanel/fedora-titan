@@ -56,7 +56,7 @@ def colores(tema: dict) -> dict:
 
 
 def css(c: dict) -> str:
-    return f"""/* Titan: generado por titan-gtk-theme desde theme.json */
+    return f"""/* Oliba: generado desde theme.json */
 @define-color theme_bg_color {c['bg']};
 @define-color theme_base_color {c['base']};
 @define-color theme_fg_color {c['fg']};
@@ -247,7 +247,7 @@ def css4(c: dict) -> str:
             else f"color-mix(in srgb, {c['accent']} 18%, {fondo})")
     sel = f"color-mix(in srgb, {c['accent']} {28 if c['oscuro'] else 16}%, transparent)"
     variables = "\n".join(f"    --{k}: {x};" for k, x in v.items())
-    return f"""/* Titan: generado por titan-gtk-theme desde theme.json */
+    return f"""/* Oliba: generado desde theme.json */
 :root {{
 {variables}
 }}

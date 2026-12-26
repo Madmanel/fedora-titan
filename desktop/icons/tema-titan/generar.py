@@ -77,7 +77,7 @@ def main():
         os.makedirs(apps, exist_ok=True)
         shutil.copyfile(os.path.join(HERE, "..", "titan-files.svg"), os.path.join(apps, "org.gnome.Nautilus.svg"))
         with open(os.path.join(base, "index.theme"), "w", encoding="utf-8") as fh:
-            fh.write(f"[Icon Theme]\nName={nombre}\nComment=Iconos de Titan (carpetas propias; el resto, de {padre})\n"
+            fh.write(f"[Icon Theme]\nName={nombre.replace('Titan', 'Oliba')}\nComment=Iconos de Oliba (carpetas propias; el resto, de {padre})\n"
                      f"Inherits={padre},Adwaita,hicolor\nDirectories=places/scalable,apps/scalable\n\n"
                      "[places/scalable]\nContext=Places\nSize=64\nMinSize=16\nMaxSize=512\nType=Scalable\n\n"
                      "[apps/scalable]\nContext=Applications\nSize=64\nMinSize=16\nMaxSize=512\nType=Scalable\n")

@@ -35,9 +35,10 @@ PanelWindow {
     WlrLayershell.layer: WlrLayer.Overlay
     WlrLayershell.keyboardFocus: open ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
     onOpenChanged: if (open) opened()
+    function goBack() { open = false }
 
     MouseArea { anchors.fill: parent; onClicked: win.open = false }
-    Shortcut { sequence: "Escape"; enabled: win.open; onActivated: win.open = false }
+    Shortcut { sequence: "Escape"; enabled: win.open; onActivated: win.goBack() }
 
     Repeater {   // sombra suave sin efectos de GPU
         model: 8

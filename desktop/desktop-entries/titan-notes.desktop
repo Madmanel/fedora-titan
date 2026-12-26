@@ -7,6 +7,6 @@ Exec=/usr/bin/titan-notes %F
 Icon=titan-notes
 Terminal=false
 Categories=Utility;TextEditor;
-Keywords=notas;bloc;editor;texto;apuntes;titan;
+Keywords=notas;bloc;editor;texto;apuntes;
 MimeType=text/plain;
 StartupNotify=true

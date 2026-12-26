@@ -51,14 +51,14 @@ plymouth-set-default-theme linux-titan -R
 %{_datadir}/grub/themes/linux-titan/
 
 %changelog
-* Fri Dec 25 2026 Oliba <titan@localhost> - 46.1.0-4
+* Fri Dec 25 2026 Oliba <oliba@localhost> - 46.1.0-4
 - Logo nuevo, la lechuza con la luna, y animación de arranque en la que abre los ojos.
 
-* Fri Dec 25 2026 Linux Titan <titan@localhost> - 46.1.0-3
+* Fri Dec 25 2026 Oliba <oliba@localhost> - 46.1.0-3
 - Menú de arranque con el logo y el mismo fondo que la animación.
 
-* Thu Dec 24 2026 Linux Titan <titan@localhost> - 46.1.0-2
+* Thu Dec 24 2026 Oliba <oliba@localhost> - 46.1.0-2
 - La animación se vuelve a centrar y ajusta su tamaño si cambia la resolución durante el arranque.
 
-* Thu Dec 24 2026 Linux Titan <titan@localhost> - 46.1.0-1
+* Thu Dec 24 2026 Oliba <oliba@localhost> - 46.1.0-1
 - Primera versión, con el logo aprobado y la animación de arranque.

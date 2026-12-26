@@ -21,9 +21,11 @@ WAYFIRE_LIBS = [x for x in (os.environ.get("TITAN_WAYFIRE_LIBS"), os.path.join(B
                             "/usr/lib64/titan/wayfire") if x]
 PY_SITE = "/usr/lib/python3.15/site-packages"
 # Fedora: /usr/lib64/nautilus/extensions-4; Debian: /usr/lib/x86_64-linux-gnu/nautilus/extensions-4
-NAUTILUS_EXTENSIONES = os.path.join(subprocess.run(
+# Si la extensión ya está compilada en otro sitio (un contenedor), $TITAN_NAUTILUS_HECHA dice en qué carpeta.
+NAUTILUS_HECHA = os.environ.get("TITAN_NAUTILUS_HECHA")
+NAUTILUS_EXTENSIONES = "/usr/lib64/nautilus/extensions-4" if NAUTILUS_HECHA else subprocess.run(
     ["pkg-config", "--variable=extensiondir", "libnautilus-extension-4"],
-    capture_output=True, text=True, check=True).stdout.strip())
+    capture_output=True, text=True, check=True).stdout.strip()
 WAYFIRE_PLUGINS = "/usr/lib64/titan/wayfire"
 WAYFIRE_META = "/usr/share/titan/wayfire/metadata"
 
@@ -94,8 +96,11 @@ for name in ("titan-archive", "titan-calculator", "titan-control",
 # Explorador de archivos: Nautilus, el de la distribución. Nuestra app Archivos (desktop/bin/titan-files) sigue en
 # el repositorio, pero no se instala; «titan-files» es ahora la orden que abre Nautilus.
 copy_file(os.path.join(SRC, "bin", "titan-nautilus"), "usr/bin/titan-files", 0o755)
-subprocess.run(["bash", os.path.join(SRC, "src/nautilus/compilar.sh"),
-                d(NAUTILUS_EXTENSIONES)], check=True)
+if NAUTILUS_HECHA:
+    copy_file(os.path.join(NAUTILUS_HECHA, "libtitan-nautilus.so"),
+              os.path.join(NAUTILUS_EXTENSIONES, "libtitan-nautilus.so").lstrip("/"), 0o755)
+else:
+    subprocess.run(["bash", os.path.join(SRC, "src/nautilus/compilar.sh"), d(NAUTILUS_EXTENSIONES)], check=True)
 # El indexador que trae Nautilus leería todos los archivos y se quedaría en memoria: sin él busca igual por nombre
 os.makedirs(d("etc/systemd/user"), exist_ok=True)
 for _u in ("localsearch-3", "localsearch-control-3", "localsearch-writeback-3"):
@@ -811,7 +816,7 @@ except Exception:
 # Swappiness baja por decisión de diseño: las aplicaciones se quedan en la RAM y abren antes.
 # Prefijo 40: systemd ordena por nombre de archivo sin mirar la carpeta, así que cualquier
 # archivo posterior de /etc/sysctl.d (p. ej. 99-swappiness.conf) manda sobre este.
-write("usr/lib/sysctl.d/40-titan.conf", """# Titan: valores del núcleo por defecto.
+write("usr/lib/sysctl.d/40-titan.conf", """# Oliba: valores del núcleo por defecto.
 # Para cambiarlos, no edites este archivo: crea /etc/sysctl.d/99-local.conf
 vm.swappiness = 10
 """)

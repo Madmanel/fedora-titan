@@ -102,7 +102,9 @@ static gboolean aspecto(gpointer datos)
     g_autofree char *ruta = g_build_filename(g_get_user_config_dir(), "gtk-4.0", "gtk.css", NULL);
     g_autoptr(GFile) archivo = g_file_new_for_path(ruta);
     (void) datos;
-    if (!pantalla) return G_SOURCE_REMOVE;
+    const char *escritorio = g_getenv("XDG_CURRENT_DESKTOP");
+    /* En una sesión de GNOME del mismo equipo nadie más pone la barra: ahí Nautilus se queda como es */
+    if (!pantalla || (escritorio && strstr(escritorio, "GNOME"))) return G_SOURCE_REMOVE;
     /* Sin cabecera de GTK, los diálogos (la contraseña de una carpeta de red) llevan sus botones abajo */
     g_object_set(gtk_settings_get_for_display(pantalla), "gtk-decoration-layout", ":",
                  "gtk-dialogs-use-header", FALSE, NULL);
