@@ -664,7 +664,11 @@ export WAYFIRE_PLUGIN_PATH="/usr/lib64/oliba/wayfire${WAYFIRE_PLUGIN_PATH:+:$WAY
 export WAYFIRE_PLUGIN_XML_PATH="/usr/share/oliba/wayfire/metadata${WAYFIRE_PLUGIN_XML_PATH:+:$WAYFIRE_PLUGIN_XML_PATH}"
 
 # Valores por defecto para el usuario (solo crea lo que falte)
-/usr/bin/oliba-setup-user >"$HOME/.cache/oliba-entrada.log" 2>&1 || true
+# En una cuenta nueva aún no existe ~/.cache. Sin poder abrir el registro, el shell no ejecutaría la orden
+REGISTRO="$HOME/.cache/oliba-entrada.log"
+mkdir -p "$HOME/.cache" 2>/dev/null
+true 2>/dev/null >"$REGISTRO" || REGISTRO=/dev/null
+/usr/bin/oliba-setup-user >"$REGISTRO" 2>&1 || true
 
 LAYOUT="$(localectl status 2>/dev/null | sed -n 's/^ *X11 Layout: *//p')"
 VARIANT="$(localectl status 2>/dev/null | sed -n 's/^ *X11 Variant: *//p')"
