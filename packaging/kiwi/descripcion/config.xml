@@ -67,6 +67,7 @@
 		<package name="dnf5-plugins"/>
 		<package name="sudo"/>
 		<package name="passwd"/>
+		<package name="cracklib-dicts"/> <!-- sin el diccionario, passwd rechaza cualquier contraseña nueva -->
 		<package name="shadow-utils"/>
 		<package name="util-linux"/>
 		<package name="procps-ng"/>
