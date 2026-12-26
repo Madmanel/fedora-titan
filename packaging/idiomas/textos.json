@@ -15,10 +15,6 @@
   "\n\nNo s'ha canviat res al disc.",
   "\n\nNothing has been changed on the disk."
  ],
- "\n\n{0} te pedirá tu contraseña para confirmarlo.": [
-  "\n\n{0} us demanarà la contrasenya per confirmar-ho.",
-  "\n\n{0} will ask for your password to confirm."
- ],
  "\nDesmontado": [
   "\nDesmuntat",
   "\nNot mounted"
@@ -34,14 +30,6 @@
  "\nTambién se quitarán {0} paquetes que dependen de ellos: {1}.": [
   "\nTambé es trauran {0} paquets que en depenen: {1}.",
   "\n{0} packages that depend on them will also be removed: {1}."
- ],
- "\nTambién se quitarán: ": [
-  "\nTambé es trauran: ",
-  "\nThese will also be removed: "
- ],
- "\n{0} puede pedirte autorización.": [
-  "\n{0} us pot demanar autorització.",
-  "\n{0} may ask you for authorization."
  ],
  "\n… y {0} errores más": [
   "\n… i {0} errors més",
@@ -198,10 +186,6 @@
  " y {0} más": [
   " i {0} més",
   " and {0} more"
- ],
- " y {0} más.": [
-  " i {0} més.",
-  " and {0} more."
  ],
  " · Mayúsculas activadas": [
   " · Majúscules activades",
@@ -723,29 +707,13 @@
   "S'està actualitzant el microprogramari",
   "Updating the firmware"
  ],
- "Actualizando el sistema {0}": [
-  "S'està actualitzant el sistema {0}",
-  "Updating the {0} system"
- ],
  "Actualizando el sistema…": [
   "S'està actualitzant el sistema…",
   "Updating the system…"
  ],
- "Actualizando las listas de paquetes de Debian…": [
-  "S'estan actualitzant les llistes de paquets de Debian…",
-  "Updating the Debian package lists…"
- ],
  "Actualizando los metadatos de Flatpak…": [
   "S'estan actualitzant les metadades de Flatpak…",
   "Updating the Flatpak metadata…"
- ],
- "Actualizando los metadatos de los repositorios de {0}…": [
-  "S'estan actualitzant les metadades dels repositoris de {0}…",
-  "Updating the {0} repository metadata…"
- ],
- "Actualizando los metadatos de {0}…": [
-  "S'estan actualitzant les metadades de {0}…",
-  "Updating the {0} metadata…"
  ],
  "Actualizando metadatos de los repositorios de Fedora…": [
   "S'estan actualitzant les metadades dels repositoris de Fedora…",
@@ -754,10 +722,6 @@
  "Actualizando paquetes…": [
   "S'estan actualitzant paquets…",
   "Updating packages…"
- ],
- "Actualizando repositorios de {0}": [
-  "S'estan actualitzant els repositoris de {0}",
-  "Refreshing the {0} repositories"
  ],
  "Actualizando {0}": [
   "S'està actualitzant {0}",
@@ -783,21 +747,9 @@
   "Actualitza el catàleg",
   "Refresh catalog"
  ],
- "Actualizar el sistema": [
-  "Actualitza el sistema",
-  "Update the system"
- ],
- "Actualizar las listas de paquetes": [
-  "Actualitza les llistes de paquets",
-  "Update the package lists"
- ],
  "Actualizar paquetes": [
   "Actualitza els paquets",
   "Update packages"
- ],
- "Actualizar programas": [
-  "Actualitza programes",
-  "Update programs"
  ],
  "Actualizar repositorios": [
   "Actualitza els repositoris",
@@ -1094,10 +1046,6 @@
  "Aplicaciones actualizadas recientemente": [
   "Aplicacions actualitzades recentment",
   "Recently updated applications"
- ],
- "Aplicaciones de {0}": [
-  "Aplicacions de {0}",
-  "{0} applications"
  ],
  "Aplicaciones en el catálogo": [
   "Aplicacions al catàleg",
@@ -1706,10 +1654,6 @@
  "Buscando": [
   "S'està cercant",
   "Searching"
- ],
- "Buscando actualizaciones de paquetes de {0}…": [
-  "S'estan cercant actualitzacions de paquets de {0}…",
-  "Checking for {0} package updates…"
  ],
  "Buscando actualizaciones…": [
   "S'estan cercant actualitzacions…",
@@ -2603,10 +2547,6 @@
   "S'està consultant CUPS…",
   "Querying CUPS…"
  ],
- "Consultando Flatpak y los repositorios de {0}.": [
-  "S'estan consultant Flatpak i els repositoris de {0}.",
-  "Querying Flatpak and the {0} repositories."
- ],
  "Consultando…": [
   "S'està consultant…",
   "Querying…"
@@ -2658,10 +2598,6 @@
  "Conversación movida": [
   "Conversa moguda",
   "Conversation moved"
- ],
- "Conéctate a Internet para poder instalar{0}.": [
-  "Connecteu-vos a Internet per poder instal·lar-{0}.",
-  "Connect to the Internet to install {0}."
  ],
  "Copiado:": [
   "Copiat:",
@@ -3054,10 +2990,6 @@
  "Desarrollo": [
   "Programació",
   "Development"
- ],
- "Descarga los metadatos más recientes de los repositorios de {0}": [
-  "Baixa les metadades més recents dels repositoris de {0}",
-  "Downloads the latest metadata from the {0} repositories"
  ],
  "Descarga: {0}": [
   "Baixada: {0}",
@@ -3783,17 +3715,9 @@
   "L'equip no té un permís vàlid per a {0}.\nEl compte es treu i l'afegiu una altra vegada. Els vostres missatges no s'esborren.",
   "The computer does not have a valid permission for {0}.\nThe account is removed and you add it again. Your messages are not deleted."
  ],
- "El gestor de paquetes se ha cerrado sin terminar.": [
-  "El gestor de paquets s'ha tancat sense acabar.",
-  "The package manager closed before finishing."
- ],
  "El gestor de paquetes terminó con código {0}.": [
   "El gestor de paquets ha acabat amb el codi {0}.",
   "The package manager finished with code {0}."
- ],
- "El historial de {0} no devolvió datos válidos.": [
-  "L'historial de {0} no ha retornat dades vàlides.",
-  "The {0} history did not return valid data."
  ],
  "El hueco es más pequeño que la partición.": [
   "El forat és més petit que la partició.",
@@ -3907,10 +3831,6 @@
   "L'altre equip ha tallat la connexió.",
   "The other computer closed the connection."
  ],
- "El paquete no está instalado.": [
-  "El paquet no està instal·lat.",
-  "The package is not installed."
- ],
  "El paquete ya está instalado.": [
   "El paquet ja està instal·lat.",
   "The package is already installed."
@@ -3938,10 +3858,6 @@
  "El remitente": [
   "El remitent",
   "The sender"
- ],
- "El repositorio no está firmado o su clave no es de confianza.": [
-  "El repositori no està signat o la seva clau no és de confiança.",
-  "The repository is not signed or its key is not trusted."
  ],
  "El servicio Bluetooth está detenido.": [
   "El servei Bluetooth està aturat.",
@@ -3994,10 +3910,6 @@
  "El sistema ya usa el nombre «{0}». Elige otro usuario.": [
   "El sistema ja fa servir el nom «{0}». Trieu un altre usuari.",
   "The system already uses the name “{0}”. Choose another user name."
- ],
- "El sistema {0} se ha actualizado.": [
-  "El sistema {0} s'ha actualitzat.",
-  "The {0} system was updated."
  ],
  "El tamaño elegido no es válido.": [
   "La mida triada no és vàlida.",
@@ -4363,14 +4275,6 @@
   "Error de baixada: {0}",
   "Download error: {0}"
  ],
- "Error de descarga: {0}: {1}": [
-  "Error de baixada: {0}: {1}",
-  "Download error: {0}: {1}"
- ],
- "Error del ayudante de {0}": [
-  "Error de l'ajudant de {0}",
-  "{0} helper error"
- ],
  "Error del disco: {0}.": [
   "Error del disc: {0}.",
   "Disk error: {0}."
@@ -4386,10 +4290,6 @@
  "Error en scriptlet de {0} (código {1})": [
   "Error a l'script de {0} (codi {1})",
   "Error in the scriptlet of {0} (code {1})"
- ],
- "Error en {0}: {1}": [
-  "Error a {0}: {1}",
-  "Error in {0}: {1}"
  ],
  "Error inesperado: {0}": [
   "Error inesperat: {0}",
@@ -4443,10 +4343,6 @@
   "Escriviu el nom de la xarxa.",
   "Enter the network name."
  ],
- "Escribe en el cuadro de búsqueda para encontrar aplicaciones en Flathub, Fedora Flatpak y los repositorios de {0}.": [
-  "Escriviu al quadre de cerca per trobar aplicacions a Flathub, Fedora Flatpak i els repositoris de {0}.",
-  "Type in the search box to find applications in Flathub, Fedora Flatpak and the {0} repositories."
- ],
  "Escribe la contraseña de la red.": [
   "Escriviu la contrasenya de la xarxa.",
   "Enter the network password."
@@ -4458,10 +4354,6 @@
  "Escribe tu contraseña": [
   "Escriviu la contrasenya",
   "Enter your password"
- ],
- "Escribe un nombre (o parte) y pulsa Intro o «Buscar» para consultar todos los paquetes de los repositorios de {0}.": [
-  "Escriviu un nom (o una part) i premeu Retorn o «Cerca» per consultar tots els paquets dels repositoris de {0}.",
-  "Type a name (or part of one) and press Enter or “Search” to query all the packages in the {0} repositories."
  ],
  "Escribe un número, o el nombre de un contacto con un solo teléfono.": [
   "Escriviu un número, o el nom d'un contacte amb un sol telèfon.",
@@ -4571,10 +4463,6 @@
   "S'està esperant la contrasenya…",
   "Waiting for the password…"
  ],
- "Esperando tu autorización…": [
-  "S'espera la vostra autorització…",
-  "Waiting for your authorization…"
- ],
  "Esperando tu confirmación de la clave del repositorio…": [
   "S'està esperant que confirmeu la clau del repositori…",
   "Waiting for you to confirm the repository key…"
@@ -4602,14 +4490,6 @@
  "Esquinas redondeadas": [
   "Cantonades arrodonides",
   "Rounded corners"
- ],
- "Esta aplicación no pertenece a ningún paquete de {0}; no se puede desinstalar desde la tienda.": [
-  "Aquesta aplicació no pertany a cap paquet de {0}; no es pot desinstal·lar des de la botiga.",
-  "This application does not belong to any {0} package; it cannot be uninstalled from the store."
- ],
- "Esta aplicación no tiene un paquete de {0} asociado.": [
-  "Aquesta aplicació no té cap paquet de {0} associat.",
-  "This application has no associated {0} package."
  ],
  "Esta carpeta no tiene archivos. Arrastra elementos aquí o crea una carpeta nueva.": [
   "Aquesta carpeta no té fitxers. Arrossegueu-hi elements o creeu una carpeta nova.",
@@ -4654,10 +4534,6 @@
  "Esta semana": [
   "Aquesta setmana",
   "This week"
- ],
- "Esta transacción no se puede revertir.": [
-  "Aquesta transacció no es pot revertir.",
-  "This transaction cannot be reverted."
  ],
  "Esta versión de Windows no arranca en equipos UEFI y aquí no se admite.": [
   "Aquesta versió de Windows no arrenca en equips UEFI i aquí no s'admet.",
@@ -4762,10 +4638,6 @@
  "Estos ajustes se guardan en ~/.config/wayfire.ini (sección [input]) y Wayfire los aplica al momento.": [
   "Aquesta configuració es desa a ~/.config/wayfire.ini (secció [input]) i Wayfire l'aplica a l'instant.",
   "These settings are saved in ~/.config/wayfire.ini ([input] section) and Wayfire applies them immediately."
- ],
- "Está en un formato que el sistema no sabe leer ({0}).": [
-  "Està en un format que el sistema no sap llegir ({0}).",
-  "It is in a format the system cannot read ({0})."
  ],
  "Está en uso (puede formar parte de un RAID).": [
   "Està en ús (pot formar part d'un RAID).",
@@ -5487,10 +5359,6 @@
   "Fet. Si no es veuen, reinicieu el mòbil.",
   "Done. If they do not show, restart the phone."
  ],
- "Herramienta avanzada para administrar los paquetes {0} de {1} ({2}): buscar, instalar, desinstalar, actualizar y revisar el historial.": [
-  "Eina avançada per administrar els paquets {0} de {1} ({2}): cercar, instal·lar, desinstal·lar, actualitzar i revisar l'historial.",
-  "Advanced tool to manage {1} {0} packages ({2}): search, install, uninstall, update and review the history."
- ],
  "Herramientas de accesibilidad": [
   "Eines d'accessibilitat",
   "Accessibility tools"
@@ -5510,10 +5378,6 @@
  "Historial (scrollback):": [
   "Historial (scrollback):",
   "History (scrollback):"
- ],
- "Historial de {0}": [
-  "Historial de {0}",
-  "{0} history"
  ],
  "Hola, {0} · {1} · {2} + Wayfire + Quickshell": [
   "Hola, {0} · {1} · {2} + Wayfire + Quickshell",
@@ -5687,10 +5551,6 @@
   "Instal·lació",
   "Installation"
  ],
- "Instalación de {0}": [
-  "Instal·lació de {0}",
-  "{0} installation"
- ],
  "Instalada": [
   "Instal·lada",
   "Installed"
@@ -5751,10 +5611,6 @@
   "Instal·la controladors i microprogramari",
   "Install drivers and firmware"
  ],
- "Instalar el navegador de Google.": [
-  "Instal·la el navegador de Google.",
-  "Install Google's browser."
- ],
  "Instalar el sistema en este equipo": [
   "Instal·la el sistema en aquest equip",
   "Install the system on this computer"
@@ -5782,10 +5638,6 @@
  "Instalar paquetes": [
   "Instal·la els paquets",
   "Install packages"
- ],
- "Instalar programas": [
-  "Instal·la programes",
-  "Install programs"
  ],
  "Instalar seleccionados": [
   "Instal·la els seleccionats",
@@ -5871,30 +5723,6 @@
   "dl dt dc dj dv ds dg",
   "M T W T F S S"
  ],
- "La Tienda necesita permiso para actualizar el sistema": [
-  "La Botiga necessita permís per actualitzar el sistema",
-  "The Store needs permission to update the system"
- ],
- "La Tienda necesita permiso para actualizar programas": [
-  "La Botiga necessita permís per actualitzar programes",
-  "The Store needs permission to update programs"
- ],
- "La Tienda necesita permiso para buscar novedades en los repositorios": [
-  "La Botiga necessita permís per cercar novetats als repositoris",
-  "The Store needs permission to check the repositories for updates"
- ],
- "La Tienda necesita permiso para instalar programas": [
-  "La Botiga necessita permís per instal·lar programes",
-  "The Store needs permission to install programs"
- ],
- "La Tienda necesita permiso para quitar programas": [
-  "La Botiga necessita permís per treure programes",
-  "The Store needs permission to remove programs"
- ],
- "La Tienda necesita permiso para revertir una instalación": [
-  "La Botiga necessita permís per revertir una instal·lació",
-  "The Store needs permission to undo an installation"
- ],
  "La aplicación no tiene un identificador de escritorio.": [
   "L'aplicació no té cap identificador d'escriptori.",
   "The application has no desktop identifier."
@@ -5918,10 +5746,6 @@
  "La categoría «Otras» no se puede quitar mientras tenga aplicaciones.\nMueve primero sus aplicaciones a otra categoría.": [
   "La categoria «Altres» no es pot treure mentre tingui aplicacions.\nMoveu-ne primer les aplicacions a una altra categoria.",
   "The “Other” category cannot be removed while it contains applications.\nMove its applications to another category first."
- ],
- "La clave de Google no es válida. Vuelve a intentarlo más tarde.": [
-  "La clau de Google no és vàlida. Torneu-ho a provar més tard.",
-  "Google's key is not valid. Try again later."
  ],
  "La comprobación se hace en segundo plano usando los metadatos locales de Flatpak y DNF.": [
   "La comprovació es fa en segon pla amb les metadades locals de Flatpak i DNF.",
@@ -6087,10 +5911,6 @@
   "La finestra s'ha tancat sola.",
   "The window closed by itself."
  ],
- "La versión anterior de «{0}» ya no está en los repositorios.": [
-  "La versió anterior de «{0}» ja no és als repositoris.",
-  "The previous version of “{0}” is no longer in the repositories."
- ],
  "La zona horaria no es válida.": [
   "La zona horària no és vàlida.",
   "The time zone is not valid."
@@ -6151,10 +5971,6 @@
   "Lletra més petita",
   "Smaller text"
  ],
- "Leyendo catálogo de {0}{1}…": [
-  "S'està llegint el catàleg de {0}{1}…",
-  "Reading the {0} catalog{1}…"
- ],
  "Leyendo catálogo de {0}…": [
   "S'està llegint el catàleg de {0}…",
   "Reading the {0} catalog…"
@@ -6211,10 +6027,6 @@
   "Llista i lectura",
   "List and reading"
  ],
- "Listas de paquetes de Debian actualizadas": [
-  "Llistes de paquets de Debian actualitzades",
-  "Debian package lists updated"
- ],
  "Listo": [
   "Fet",
   "Done"
@@ -6258,10 +6070,6 @@
  "Lo más sencillo. Borra todo lo que hay en él.": [
   "El més senzill. Esborra tot el que hi ha.",
   "The simplest. Erases everything on it."
- ],
- "Lo necesita el propio sistema: ": [
-  "El necessita el propi sistema: ",
-  "The system itself needs it: "
  ],
  "Lo necesitan otros programas instalados: ": [
   "El necessiten altres programes instal·lats: ",
@@ -6362,10 +6170,6 @@
  "Mantener pantalla completa al mover al lado": [
   "Mantén la pantalla completa en moure al costat",
   "Keep full screen when moving to the side"
- ],
- "Mantén al día tus aplicaciones Flatpak y los paquetes de {0}.": [
-  "Mantingueu al dia les aplicacions Flatpak i els paquets de {0}.",
-  "Keep your Flatpak applications and {0} packages up to date."
  ],
  "Marcar como leído": [
   "Marca com a llegit",
@@ -6503,10 +6307,6 @@
   "Metadades de Fedora actualitzades",
   "Fedora metadata updated"
  ],
- "Metadatos de los repositorios de {0} actualizados.": [
-  "Metadades dels repositoris de {0} actualitzades.",
-  "{0} repository metadata updated."
- ],
  "Microsoft usa otro sistema que Correo aún no entiende.": [
   "Microsoft fa servir un altre sistema que el Correu encara no entén.",
   "Microsoft uses a different system that Mail does not support yet."
@@ -6642,10 +6442,6 @@
  "Mostrar el texto original": [
   "Mostra el text original",
   "Show the original text"
- ],
- "Mostrar el título OLIBA": [
-  "Mostra el títol OLIBA",
-  "Show the OLIBA title"
  ],
  "Mostrar el widget de escritorio": [
   "Mostra el giny d'escriptori",
@@ -6971,10 +6767,6 @@
   "No ha anat bé. S'està deixant com estava…",
   "Something went wrong. Putting it back as it was…"
  ],
- "No hay actualizaciones pendientes de paquetes {0}. Pulsa «Comprobar actualizaciones» para volver a consultar.": [
-  "No hi ha actualitzacions pendents de paquets {0}. Premeu «Comprova si hi ha actualitzacions» per tornar a consultar.",
-  "There are no pending {0} package updates. Press “Check for updates” to query again."
- ],
  "No hay actualizaciones pendientes en Flatpak.": [
   "No hi ha actualitzacions pendents a Flatpak.",
   "There are no pending Flatpak updates."
@@ -7111,10 +6903,6 @@
   "No hi ha notificacions.",
   "No notifications."
  ],
- "No hay paquetes de {0} ({1}) que coincidan con «{2}».": [
-  "No hi ha paquets de {0} ({1}) que coincideixin amb «{2}».",
-  "No {0} packages ({1}) match “{2}”."
- ],
  "No hay paquetes instalados.": [
   "No hi ha paquets instal·lats.",
   "No installed packages."
@@ -7186,10 +6974,6 @@
  "No parece una imagen de arranque.": [
   "No sembla una imatge d'arrencada.",
   "It does not look like a bootable image."
- ],
- "No pertenece a un paquete {0} ni Flatpak; se quitará su acceso directo del menú.": [
-  "No pertany a cap paquet {0} ni Flatpak; se'n traurà la drecera del menú.",
-  "It does not belong to any {0} or Flatpak package; its menu shortcut will be removed."
  ],
  "No queda bastante espacio libre: hacen falta 25 GB, y dejar algo de sitio al otro sistema.": [
   "No queda prou espai lliure: calen 25 GB, i deixar una mica de lloc a l'altre sistema.",
@@ -7483,10 +7267,6 @@
   "No s'ha pogut preparar l'arrencada.",
   "The boot setup could not be prepared."
  ],
- "No se ha podido preparar el idioma.": [
-  "No s'ha pogut preparar l'idioma.",
-  "The language could not be set up."
- ],
  "No se ha podido quitar el driver de NVIDIA. Vuelve a intentarlo.": [
   "No s'ha pogut treure el controlador de NVIDIA. Torneu-ho a provar.",
   "The NVIDIA driver could not be removed. Try again."
@@ -7542,10 +7322,6 @@
  "No se pudieron comprobar las actualizaciones: {0}": [
   "No s'han pogut comprovar les actualitzacions: {0}",
   "The updates could not be checked: {0}"
- ],
- "No se pudieron descargar los paquetes. Comprueba la conexión a internet.": [
-  "No s'han pogut baixar els paquets. Comproveu la connexió a internet.",
-  "The packages could not be downloaded. Check the internet connection."
  ],
  "No se pudieron extraer algunos archivos:\n\n": [
   "No s'han pogut extreure alguns fitxers:\n\n",
@@ -7671,10 +7447,6 @@
   "No s'ha pogut consultar CUPS.",
   "Could not query CUPS."
  ],
- "No se pudo consultar a {0}.": [
-  "No s'ha pogut consultar a {0}.",
-  "{0} could not be queried."
- ],
  "No se pudo consultar firewalld: {0}": [
   "No s'ha pogut consultar firewalld: {0}",
   "Could not query firewalld: {0}"
@@ -7751,10 +7523,6 @@
   "No s'ha pogut desar: {0}",
   "Could not save: {0}"
  ],
- "No se pudo identificar el paquete {0} de la aplicación.": [
-  "No s'ha pogut identificar el paquet {0} de l'aplicació.",
-  "Could not identify the application's {0} package."
- ],
  "No se pudo imprimir:\n{0}": [
   "No s'ha pogut imprimir:\n{0}",
   "Could not print:\n{0}"
@@ -7782,10 +7550,6 @@
  "No se pudo leer el estado del sistema: {0}": [
   "No s'ha pogut llegir l'estat del sistema: {0}",
   "The system status could not be read: {0}"
- ],
- "No se pudo leer el historial de {0}.": [
-  "No s'ha pogut llegir l'historial de {0}.",
-  "The {0} history could not be read."
  ],
  "No se pudo leer el historial: {0}": [
   "No s'ha pogut llegir l'historial: {0}",
@@ -7830,10 +7594,6 @@
  "No se pudo olvidar la red.": [
   "No s'ha pogut oblidar la xarxa.",
   "Could not forget the network."
- ],
- "No se pudo pedir autorización: {0}": [
-  "No s'ha pogut demanar autorització: {0}",
-  "Authorization could not be requested: {0}"
  ],
  "No se pudo preparar el inicio de sesión (otra ventana de cuentas está abierta).": [
   "No s'ha pogut preparar l'inici de sessió (hi ha una altra finestra de comptes oberta).",
@@ -7903,10 +7663,6 @@
   "No es pot desinstal·lar «{0}».",
   "“{0}” cannot be uninstalled."
  ],
- "No se puede desinstalar «{0}».\n\n{1}": [
-  "No es pot desinstal·lar «{0}».\n\n{1}",
-  "“{0}” cannot be uninstalled.\n\n{1}"
- ],
  "No se puede desmontar": [
   "No es pot desmuntar",
   "Cannot unmount"
@@ -7914,14 +7670,6 @@
  "No se puede dividir entre 0": [
   "No es pot dividir entre 0",
   "Cannot divide by 0"
- ],
- "No se puede hacer: hay dependencias que no se pueden cumplir.": [
-  "No es pot fer: hi ha dependències que no es poden complir.",
-  "This cannot be done: some dependencies cannot be met."
- ],
- "No se puede hacer: hay dependencias que no se pueden cumplir.\n": [
-  "No es pot fer: hi ha dependències que no es poden complir.\n",
-  "This cannot be done: some dependencies cannot be met.\n"
  ],
  "No se puede instalar en este disco.": [
   "No es pot instal·lar en aquest disc.",
@@ -7962,10 +7710,6 @@
  "No se puede usar la partición elegida para tus archivos.": [
   "No es pot fer servir la partició triada per als vostres fitxers.",
   "The partition chosen for your files cannot be used."
- ],
- "No se puede ver este vídeo": [
-  "No es pot veure aquest vídeo",
-  "This video cannot be played"
  ],
  "No se pueden desinstalar los paquetes seleccionados.": [
   "No es poden desinstal·lar els paquets seleccionats.",
@@ -8279,10 +8023,6 @@
   "Altres",
   "Other"
  ],
- "Otro gestor de paquetes está trabajando en este momento. Inténtalo de nuevo en unos minutos.": [
-  "Un altre gestor de paquets està treballant en aquest moment. Torneu-ho a provar d'aquí a uns minuts.",
-  "Another package manager is working right now. Try again in a few minutes."
- ],
  "Otro gestor de paquetes está usando los repositorios en este momento. Inténtalo de nuevo en unos segundos.": [
   "Un altre gestor de paquets està fent servir els repositoris en aquest moment. Torneu-ho a provar d'aquí a uns segons.",
   "Another package manager is using the repositories right now. Try again in a few seconds."
@@ -8383,10 +8123,6 @@
   "Paperera buidada",
   "Trash emptied"
  ],
- "Paquete {0} de {1}": [
-  "Paquet {0} de {1}",
-  "{1} {0} package"
- ],
  "Paquetes actualizados": [
   "Paquets actualitzats",
   "Packages updated"
@@ -8394,14 +8130,6 @@
  "Paquetes afectados: {0}": [
   "Paquets afectats: {0}",
   "Affected packages: {0}"
- ],
- "Paquetes de {0} ({1})": [
-  "Paquets de {0} ({1})",
-  "{0} packages ({1})"
- ],
- "Paquetes de {0} que no son aplicaciones de escritorio. Se actualizan junto con el sistema.": [
-  "Paquets de {0} que no són aplicacions d'escriptori. S'actualitzen juntament amb el sistema.",
-  "{0} packages that are not desktop applications. They are updated together with the system."
  ],
  "Paquetes del sistema": [
   "Paquets del sistema",
@@ -8419,25 +8147,9 @@
   "Paquets instal·lats",
   "Installed packages"
  ],
- "Paquetes {0} de los repositorios de {1}": [
-  "Paquets {0} dels repositoris de {1}",
-  "{0} packages from the {1} repositories"
- ],
- "Paquetes {0} · repositorios de {1} configurados en el sistema ({2})": [
-  "Paquets {0} · repositoris de {1} configurats al sistema ({2})",
-  "{0} packages · {1} repositories configured on the system ({2})"
- ],
  "Paquetes: {0}.": [
   "Paquets: {0}.",
   "Packages: {0}."
- ],
- "Paquetes: {0}.\nSe descargarán e instalarán con sus dependencias. {1} puede pedirte autorización.": [
-  "Paquets: {0}.\nEs baixaran i s'instal·laran amb les seves dependències. {1} us pot demanar autorització.",
-  "Packages: {0}.\nThey will be downloaded and installed with their dependencies. {1} may ask you for authorization."
- ],
- "Paquetes: {0}.\n{1} puede pedirte autorización.": [
-  "Paquets: {0}.\n{1} us pot demanar autorització.",
-  "Packages: {0}.\n{1} may ask you for authorization."
  ],
  "Para": [
   "Per a",
@@ -8462,10 +8174,6 @@
  "Para esto hace falta conectar el móvil con el cable y activar la depuración USB.": [
   "Per a això cal connectar el mòbil amb el cable i activar la depuració USB.",
   "This requires connecting the phone with the cable and turning on USB debugging."
- ],
- "Para hacerlo habría que quitar otros programas: ": [
-  "Per fer-ho caldria treure altres programes: ",
-  "Doing this would require removing other programs: "
  ],
  "Para medir la escritura hace falta una partición montada con 2 GB libres.": [
   "Per mesurar l'escriptura cal una partició muntada amb 2 GB lliures.",
@@ -8615,10 +8323,6 @@
   "Pestanya següent",
   "Next tab"
  ],
- "Petición no válida.": [
-  "Petició no vàlida.",
-  "Invalid request."
- ],
  "Pintura digital para ilustración y cómic": [
   "Pintura digital per a il·lustració i còmic",
   "Digital painting for illustration and comics"
@@ -8666,10 +8370,6 @@
  "Por ejemplo: facturas@": [
   "Per exemple: factures@",
   "For example: invoices@"
- ],
- "Por su licencia no puede venir de serie. Se instala ahora y luego se actualiza con el sistema.": [
-  "Per la seva llicència no pot venir de sèrie. S'instal·la ara i després s'actualitza amb el sistema.",
-  "Its license does not allow it to come preinstalled. It is installed now and then updated with the system."
  ],
  "Por sus licencias no pueden venir de serie. Se instalan ahora y luego se actualizan con el sistema.": [
   "Per les seves llicències no poden venir de sèrie. S'instal·len ara i després s'actualitzen amb el sistema.",
@@ -9015,10 +8715,6 @@
   "Treu de la llista",
   "Remove from list"
  ],
- "Quitar programas": [
-  "Treu programes",
-  "Remove programs"
- ],
  "Quitar puerto": [
   "Treu el port",
   "Remove port"
@@ -9283,10 +8979,6 @@
   "Repositoris",
   "Repositories"
  ],
- "Repositorios de {0}": [
-  "Repositoris de {0}",
-  "{0} repositories"
- ],
  "Reproduce casi cualquier vídeo o música": [
   "Reprodueix gairebé qualsevol vídeo o música",
   "Plays almost any video or music"
@@ -9383,17 +9075,9 @@
   "Retard de repetició:",
   "Repeat delay:"
  ],
- "Revertir cambios de programas": [
-  "Reverteix canvis de programes",
-  "Undo program changes"
- ],
  "Revirtiendo la transacción {0}…": [
   "S'està revertint la transacció {0}…",
   "Reverting transaction {0}…"
- ],
- "Revirtiendo la transacción…": [
-  "S'està revertint la transacció…",
-  "Reverting the transaction…"
  ],
  "Revirtiendo transacción {0}": [
   "S'està revertint la transacció {0}",
@@ -9487,10 +9171,6 @@
   "S'obrirà al navegador la pàgina de {0} per deixar de rebre els seus missatges.\n\n",
   "The page of {0} will open in the browser so you can stop receiving their messages.\n\n"
  ],
- "Se actualizarán todos los paquetes con actualizaciones disponibles en los repositorios de {0}. {1} puede pedirte autorización.": [
-  "S'actualitzaran tots els paquets amb actualitzacions disponibles als repositoris de {0}. {1} us pot demanar autorització.",
-  "All packages with updates available in the {0} repositories will be updated. {1} may ask you for authorization."
- ],
  "Se aplicará a la configuración permanente y se recargará firewalld.": [
   "S'aplicarà a la configuració permanent i es recarregarà firewalld.",
   "This will be applied to the permanent configuration and firewalld will be reloaded."
@@ -9542,14 +9222,6 @@
  "Se cortó el movimiento de una partición y sus datos están a medias.": [
   "S'ha tallat el moviment d'una partició i les seves dades estan a mitges.",
   "A partition move was cut short and its data is half moved."
- ],
- "Se desharán estos cambios: {0} ({1} paquetes).\nOrden original: {2}\n{3} puede pedirte autorización. Esta operación también quedará en el historial.": [
-  "Es desfaran aquests canvis: {0} ({1} paquets).\nOrdre original: {2}\n{3} us pot demanar autorització. Aquesta operació també quedarà a l'historial.",
-  "These changes will be undone: {0} ({1} packages).\nOriginal command: {2}\n{3} may ask you for authorization. This operation will also be kept in the history."
- ],
- "Se desinstalará el paquete {0} «{1}».": [
-  "Es desinstal·larà el paquet {0} «{1}».",
-  "The {0} package “{1}” will be uninstalled."
  ],
  "Se desinstalará la aplicación Flatpak «{0}».": [
   "Es desinstal·larà l'aplicació Flatpak «{0}».",
@@ -9931,10 +9603,6 @@
   "Sense taula de particions. Per preparar-lo, useu «Més → Buida el disc sencer» (esborra el que tingui).",
   "No partition table. To prepare it, use “More → Erase the entire disk” (deletes whatever it has)."
  ],
- "Sin terminar": [
-  "Sense acabar",
-  "Unfinished"
- ],
  "Sin título": [
   "Sense títol",
   "Untitled"
@@ -9978,10 +9646,6 @@
  "Sistema de archivos raíz (/)": [
   "Arrel del sistema de fitxers (/)",
   "File system root (/)"
- ],
- "Sistema {0}": [
-  "Sistema {0}",
-  "{0} system"
  ],
  "Sistema:": [
   "Sistema:",
@@ -10295,10 +9959,6 @@
   "Temps de CPU",
   "CPU time"
  ],
- "Tiempo de espera agotado al consultar los repositorios de {0}.": [
-  "S'ha esgotat el temps d'espera en consultar els repositoris de {0}.",
-  "Querying the {0} repositories timed out."
- ],
  "Tiempo de respuesta: {0} ms.": [
   "Temps de resposta: {0} ms.",
   "Response time: {0} ms."
@@ -10366,10 +10026,6 @@
  "Todavía no hay ninguna. Un mensaje puede llevar varias, y al archivarlo las conserva.": [
   "Encara no n'hi ha cap. Un missatge en pot portar unes quantes, i en arxivar-lo les conserva.",
   "There are none yet. A message can have several, and keeps them when archived."
- ],
- "Todavía no hay transacciones en el historial de {0}.": [
-  "Encara no hi ha transaccions a l'historial de {0}.",
-  "There are no transactions in the {0} history yet."
  ],
  "Todo": [
   "Tot",
@@ -10442,10 +10098,6 @@
  "Transacción #{0}": [
   "Transacció #{0}",
   "Transaction #{0}"
- ],
- "Transacción revertida": [
-  "Transacció revertida",
-  "Transaction reverted"
  ],
  "Transacción {0}": [
   "Transacció {0}",
@@ -10603,13 +10255,13 @@
   "Ús: dnf_helper <ordre> [arguments]",
   "Usage: dnf_helper <command> [arguments]"
  ],
- "Uso: oliba-app-remove <id-aplicación>": [
-  "Ús: oliba-app-remove <id-aplicació>",
-  "Usage: oliba-app-remove <application-id>"
- ],
  "Uso: pty_run <programa> [argumentos…]\n": [
   "Ús: pty_run <programa> [arguments…]\n",
   "Usage: pty_run <program> [arguments…]\n"
+ ],
+ "Uso: oliba-app-remove <id-aplicación>": [
+  "Ús: oliba-app-remove <id-aplicació>",
+  "Usage: oliba-app-remove <application-id>"
  ],
  "Usuario": [
   "Usuari",
@@ -11119,10 +10771,6 @@
   "android;telèfon;mòbil;sms;whatsapp;kdeconnect;scrcpy;pantalla;",
   "android;phone;mobile;sms;whatsapp;kdeconnect;scrcpy;screen;"
  ],
- "apt (con autorización de PolicyKit)": [
-  "apt (amb autorització de PolicyKit)",
-  "apt (with PolicyKit authorization)"
- ],
  "archivos;ficheros;explorador;carpetas;file manager;": [
   "fitxers;arxius;explorador;carpetes;file manager;",
   "files;explorer;folders;file manager;"
@@ -11323,14 +10971,6 @@
   "lectura o escriptura incompleta",
   "incomplete read or write"
  ],
- "lo": [
-  "lo",
-  "it"
- ],
- "los": [
-  "los",
-  "them"
- ],
  "los {0} cambios": [
   "els {0} canvis",
   "the {0} changes"
@@ -11379,10 +11019,6 @@
   "no s'ha pogut determinar la sessió d'usuari",
   "the user session could not be determined"
  ],
- "no se pudo leer {0}": [
-  "no s'ha pogut llegir {0}",
-  "could not read {0}"
- ],
  "no se pudo montar Google Drive": [
   "no s'ha pogut muntar Google Drive",
   "Google Drive could not be mounted"
@@ -11390,10 +11026,6 @@
  "notas;bloc;editor;texto;apuntes;": [
   "notes;bloc;editor;text;apunts;",
   "notes;notepad;editor;text;"
- ],
- "oliba-terminal: no se encuentra la orden: {0}": [
-  "oliba-terminal: no es troba l'ordre: {0}",
-  "oliba-terminal: command not found: {0}"
  ],
  "otro sistema": [
   "un altre sistema",
@@ -11531,6 +11163,10 @@
   "terminal;consola;shell;ordres;",
   "terminal;console;shell;commands;"
  ],
+ "oliba-terminal: no se encuentra la orden: {0}": [
+  "oliba-terminal: no es troba l'ordre: {0}",
+  "oliba-terminal: command not found: {0}"
+ ],
  "tu Bluetooth": [
   "el vostre Bluetooth",
   "your Bluetooth"
@@ -11634,10 +11270,6 @@
  "{0} activos": [
   "{0} actius",
   "{0} active"
- ],
- "{0} actualizaciones de paquetes {1} disponibles.": [
-  "{0} actualitzacions de paquets {1} disponibles.",
-  "{0} {1} package updates available."
  ],
  "{0} adjuntos guardados": [
   "{0} adjunts desats",
@@ -11759,10 +11391,6 @@
   "{0} errors de connexió (sol ser el cable)",
   "{0} connection errors (usually the cable)"
  ],
- "{0} está aplicando los cambios. Espera a que termine para cerrar.": [
-  "{0} està aplicant els canvis. Espereu que acabi per tancar.",
-  "{0} is applying the changes. Wait for it to finish before closing."
- ],
  "{0} está en uso. Desmóntala antes.": [
   "{0} està en ús. Desmunteu-la abans.",
   "{0} is in use. Unmount it first."
@@ -11835,10 +11463,6 @@
   "{0} paquets trobats per a «{1}».",
   "{0} packages found for “{1}”."
  ],
- "{0} paquetes {1} instalados.": [
-  "{0} paquets {1} instal·lats.",
-  "{0} {1} packages installed."
- ],
  "{0} particiones": [
   "{0} particions",
   "{0} partitions"
@@ -11867,10 +11491,6 @@
   "{0} s'identifica amb un certificat que no està comprovat, com fan gairebé tots els Windows. Si és el vostre equip i sou a la vostra xarxa, podeu continuar: es recordarà, i s'avisarà si canvia.",
   "{0} identifies itself with a certificate that is not verified, as almost every Windows computer does. If it is your computer and you are on your own network, you can continue: it will be remembered, and you will be warned if it changes."
  ],
- "{0} transacciones en el historial de {1}.": [
-  "{0} transaccions a l'historial de {1}.",
-  "{0} transactions in the {1} history."
- ],
  "{0} ventanas · {1}": [
   "{0} finestres · {1}",
   "{0} windows · {1}"
@@ -11878,10 +11498,6 @@
  "{0} y sus archivos se conservan": [
   "{0} i els seus fitxers es conserven",
   "{0} and its files are kept"
- ],
- "{0} ya está aplicando los cambios; hay que esperar a que termine.": [
-  "{0} ja està aplicant els canvis; cal esperar que acabi.",
-  "{0} is already applying the changes; wait for it to finish."
  ],
  "{0} ya está disponible en Oliba.": [
   "{0} ja està disponible a Oliba.",
@@ -12014,10 +11630,6 @@
  "¿Activar el modo pánico?": [
   "Voleu activar el mode de pànic?",
   "Turn on panic mode?"
- ],
- "¿Actualizar todos los paquetes {0} del sistema?": [
-  "Voleu actualitzar tots els paquets {0} del sistema?",
-  "Update all the system's {0} packages?"
  ],
  "¿Actualizar {0} paquetes?": [
   "Voleu actualitzar {0} paquets?",
@@ -12238,5 +11850,393 @@
  "Última comprobación: {0}": [
   "Última comprovació: {0}",
   "Last check: {0}"
+ ],
+ "Se desinstalará el paquete {0} «{1}».": [
+  "Es desinstal·larà el paquet {0} «{1}».",
+  "The {0} package “{1}” will be uninstalled."
+ ],
+ "No pertenece a un paquete {0} ni Flatpak; se quitará su acceso directo del menú.": [
+  "No pertany a cap paquet {0} ni Flatpak; se'n traurà la drecera del menú.",
+  "It does not belong to any {0} or Flatpak package; its menu shortcut will be removed."
+ ],
+ "No se pudo identificar el paquete {0} de la aplicación.": [
+  "No s'ha pogut identificar el paquet {0} de l'aplicació.",
+  "Could not identify the application's {0} package."
+ ],
+ "Paquetes de {0} ({1})": [
+  "Paquets de {0} ({1})",
+  "{0} packages ({1})"
+ ],
+ "Instalación de {0}": [
+  "Instal·lació de {0}",
+  "{0} installation"
+ ],
+ "Esta aplicación no pertenece a ningún paquete de {0}; no se puede desinstalar desde la tienda.": [
+  "Aquesta aplicació no pertany a cap paquet de {0}; no es pot desinstal·lar des de la botiga.",
+  "This application does not belong to any {0} package; it cannot be uninstalled from the store."
+ ],
+ "{0} está aplicando los cambios. Espera a que termine para cerrar.": [
+  "{0} està aplicant els canvis. Espereu que acabi per tancar.",
+  "{0} is applying the changes. Wait for it to finish before closing."
+ ],
+ "\n\n{0} te pedirá tu contraseña para confirmarlo.": [
+  "\n\n{0} us demanarà la contrasenya per confirmar-ho.",
+  "\n\n{0} will ask for your password to confirm."
+ ],
+ "Aplicaciones de {0}": [
+  "Aplicacions de {0}",
+  "{0} applications"
+ ],
+ "Paquetes {0} de los repositorios de {1}": [
+  "Paquets {0} dels repositoris de {1}",
+  "{0} packages from the {1} repositories"
+ ],
+ "Escribe en el cuadro de búsqueda para encontrar aplicaciones en Flathub, Fedora Flatpak y los repositorios de {0}.": [
+  "Escriviu al quadre de cerca per trobar aplicacions a Flathub, Fedora Flatpak i els repositoris de {0}.",
+  "Type in the search box to find applications in Flathub, Fedora Flatpak and the {0} repositories."
+ ],
+ "No hay paquetes de {0} ({1}) que coincidan con «{2}».": [
+  "No hi ha paquets de {0} ({1}) que coincideixin amb «{2}».",
+  "No {0} packages ({1}) match “{2}”."
+ ],
+ "Herramienta avanzada para administrar los paquetes {0} de {1} ({2}): buscar, instalar, desinstalar, actualizar y revisar el historial.": [
+  "Eina avançada per administrar els paquets {0} de {1} ({2}): cercar, instal·lar, desinstal·lar, actualitzar i revisar l'historial.",
+  "Advanced tool to manage {1} {0} packages ({2}): search, install, uninstall, update and review the history."
+ ],
+ "Descarga los metadatos más recientes de los repositorios de {0}": [
+  "Baixa les metadades més recents dels repositoris de {0}",
+  "Downloads the latest metadata from the {0} repositories"
+ ],
+ "Paquete {0} de {1}": [
+  "Paquet {0} de {1}",
+  "{1} {0} package"
+ ],
+ "Historial de {0}": [
+  "Historial de {0}",
+  "{0} history"
+ ],
+ "\n{0} puede pedirte autorización.": [
+  "\n{0} us pot demanar autorització.",
+  "\n{0} may ask you for authorization."
+ ],
+ "Buscando actualizaciones de paquetes de {0}…": [
+  "S'estan cercant actualitzacions de paquets de {0}…",
+  "Checking for {0} package updates…"
+ ],
+ "Actualizando los metadatos de los repositorios de {0}…": [
+  "S'estan actualitzant les metadades dels repositoris de {0}…",
+  "Updating the {0} repository metadata…"
+ ],
+ "Todavía no hay transacciones en el historial de {0}.": [
+  "Encara no hi ha transaccions a l'historial de {0}.",
+  "There are no transactions in the {0} history yet."
+ ],
+ "{0} transacciones en el historial de {1}.": [
+  "{0} transaccions a l'historial de {1}.",
+  "{0} transactions in the {1} history."
+ ],
+ "Escribe un nombre (o parte) y pulsa Intro o «Buscar» para consultar todos los paquetes de los repositorios de {0}.": [
+  "Escriviu un nom (o una part) i premeu Retorn o «Cerca» per consultar tots els paquets dels repositoris de {0}.",
+  "Type a name (or part of one) and press Enter or “Search” to query all the packages in the {0} repositories."
+ ],
+ "Paquetes: {0}.\nSe descargarán e instalarán con sus dependencias. {1} puede pedirte autorización.": [
+  "Paquets: {0}.\nEs baixaran i s'instal·laran amb les seves dependències. {1} us pot demanar autorització.",
+  "Packages: {0}.\nThey will be downloaded and installed with their dependencies. {1} may ask you for authorization."
+ ],
+ "Paquetes: {0}.\n{1} puede pedirte autorización.": [
+  "Paquets: {0}.\n{1} us pot demanar autorització.",
+  "Packages: {0}.\n{1} may ask you for authorization."
+ ],
+ "¿Actualizar todos los paquetes {0} del sistema?": [
+  "Voleu actualitzar tots els paquets {0} del sistema?",
+  "Update all the system's {0} packages?"
+ ],
+ "Se actualizarán todos los paquetes con actualizaciones disponibles en los repositorios de {0}. {1} puede pedirte autorización.": [
+  "S'actualitzaran tots els paquets amb actualitzacions disponibles als repositoris de {0}. {1} us pot demanar autorització.",
+  "All packages with updates available in the {0} repositories will be updated. {1} may ask you for authorization."
+ ],
+ "Se desharán estos cambios: {0} ({1} paquetes).\nOrden original: {2}\n{3} puede pedirte autorización. Esta operación también quedará en el historial.": [
+  "Es desfaran aquests canvis: {0} ({1} paquets).\nOrdre original: {2}\n{3} us pot demanar autorització. Aquesta operació també quedarà a l'historial.",
+  "These changes will be undone: {0} ({1} packages).\nOriginal command: {2}\n{3} may ask you for authorization. This operation will also be kept in the history."
+ ],
+ "{0} paquetes {1} instalados.": [
+  "{0} paquets {1} instal·lats.",
+  "{0} {1} packages installed."
+ ],
+ "No hay actualizaciones pendientes de paquetes {0}. Pulsa «Comprobar actualizaciones» para volver a consultar.": [
+  "No hi ha actualitzacions pendents de paquets {0}. Premeu «Comprova si hi ha actualitzacions» per tornar a consultar.",
+  "There are no pending {0} package updates. Press “Check for updates” to query again."
+ ],
+ "{0} actualizaciones de paquetes {1} disponibles.": [
+  "{0} actualitzacions de paquets {1} disponibles.",
+  "{0} {1} package updates available."
+ ],
+ "Mantén al día tus aplicaciones Flatpak y los paquetes de {0}.": [
+  "Mantingueu al dia les aplicacions Flatpak i els paquets de {0}.",
+  "Keep your Flatpak applications and {0} packages up to date."
+ ],
+ "Paquetes de {0} que no son aplicaciones de escritorio. Se actualizan junto con el sistema.": [
+  "Paquets de {0} que no són aplicacions d'escriptori. S'actualitzen juntament amb el sistema.",
+  "{0} packages that are not desktop applications. They are updated together with the system."
+ ],
+ "Consultando Flatpak y los repositorios de {0}.": [
+  "S'estan consultant Flatpak i els repositoris de {0}.",
+  "Querying Flatpak and the {0} repositories."
+ ],
+ "Paquetes {0} · repositorios de {1} configurados en el sistema ({2})": [
+  "Paquets {0} · repositoris de {1} configurats al sistema ({2})",
+  "{0} packages · {1} repositories configured on the system ({2})"
+ ],
+ "Tiempo de espera agotado al consultar los repositorios de {0}.": [
+  "S'ha esgotat el temps d'espera en consultar els repositoris de {0}.",
+  "Querying the {0} repositories timed out."
+ ],
+ "Actualizando los metadatos de {0}…": [
+  "S'estan actualitzant les metadades de {0}…",
+  "Updating the {0} metadata…"
+ ],
+ "Actualizando el sistema {0}": [
+  "S'està actualitzant el sistema {0}",
+  "Updating the {0} system"
+ ],
+ "Actualizando repositorios de {0}": [
+  "S'estan actualitzant els repositoris de {0}",
+  "Refreshing the {0} repositories"
+ ],
+ "Sistema {0}": [
+  "Sistema {0}",
+  "{0} system"
+ ],
+ "Repositorios de {0}": [
+  "Repositoris de {0}",
+  "{0} repositories"
+ ],
+ "Esta aplicación no tiene un paquete de {0} asociado.": [
+  "Aquesta aplicació no té cap paquet de {0} associat.",
+  "This application has no associated {0} package."
+ ],
+ "{0} ya está aplicando los cambios; hay que esperar a que termine.": [
+  "{0} ja està aplicant els canvis; cal esperar que acabi.",
+  "{0} is already applying the changes; wait for it to finish."
+ ],
+ "No se pudo consultar a {0}.": [
+  "No s'ha pogut consultar a {0}.",
+  "{0} could not be queried."
+ ],
+ "No se pudo leer el historial de {0}.": [
+  "No s'ha pogut llegir l'historial de {0}.",
+  "The {0} history could not be read."
+ ],
+ "El historial de {0} no devolvió datos válidos.": [
+  "L'historial de {0} no ha retornat dades vàlides.",
+  "The {0} history did not return valid data."
+ ],
+ "El sistema {0} se ha actualizado.": [
+  "El sistema {0} s'ha actualitzat.",
+  "The {0} system was updated."
+ ],
+ "Metadatos de los repositorios de {0} actualizados.": [
+  "Metadades dels repositoris de {0} actualitzades.",
+  "{0} repository metadata updated."
+ ],
+ "\nTambién se quitarán: ": [
+  "\nTambé es trauran: ",
+  "\nThese will also be removed: "
+ ],
+ " y {0} más.": [
+  " i {0} més.",
+  " and {0} more."
+ ],
+ "No se puede desinstalar «{0}».\n\n{1}": [
+  "No es pot desinstal·lar «{0}».\n\n{1}",
+  "“{0}” cannot be uninstalled.\n\n{1}"
+ ],
+ "Mostrar el título OLIBA": [
+  "Mostra el títol OLIBA",
+  "Show the OLIBA title"
+ ],
+ "Instalar el navegador de Google.": [
+  "Instal·la el navegador de Google.",
+  "Install Google's browser."
+ ],
+ "No se puede ver este vídeo": [
+  "No es pot veure aquest vídeo",
+  "This video cannot be played"
+ ],
+ "Está en un formato que el sistema no sabe leer ({0}).": [
+  "Està en un format que el sistema no sap llegir ({0}).",
+  "It is in a format the system cannot read ({0})."
+ ],
+ "Por su licencia no puede venir de serie. Se instala ahora y luego se actualiza con el sistema.": [
+  "Per la seva llicència no pot venir de sèrie. S'instal·la ara i després s'actualitza amb el sistema.",
+  "Its license does not allow it to come preinstalled. It is installed now and then updated with the system."
+ ],
+ "La clave de Google no es válida. Vuelve a intentarlo más tarde.": [
+  "La clau de Google no és vàlida. Torneu-ho a provar més tard.",
+  "Google's key is not valid. Try again later."
+ ],
+ "No se ha podido preparar el idioma.": [
+  "No s'ha pogut preparar l'idioma.",
+  "The language could not be set up."
+ ],
+ "Otro gestor de paquetes está trabajando en este momento. Inténtalo de nuevo en unos minutos.": [
+  "Un altre gestor de paquets està treballant en aquest moment. Torneu-ho a provar d'aquí a uns minuts.",
+  "Another package manager is working right now. Try again in a few minutes."
+ ],
+ "El repositorio no está firmado o su clave no es de confianza.": [
+  "El repositori no està signat o la seva clau no és de confiança.",
+  "The repository is not signed or its key is not trusted."
+ ],
+ "No se pudieron descargar los paquetes. Comprueba la conexión a internet.": [
+  "No s'han pogut baixar els paquets. Comproveu la connexió a internet.",
+  "The packages could not be downloaded. Check the internet connection."
+ ],
+ "Revirtiendo la transacción…": [
+  "S'està revertint la transacció…",
+  "Reverting the transaction…"
+ ],
+ "Transacción revertida": [
+  "Transacció revertida",
+  "Transaction reverted"
+ ],
+ "Esta transacción no se puede revertir.": [
+  "Aquesta transacció no es pot revertir.",
+  "This transaction cannot be reverted."
+ ],
+ "No se puede hacer: hay dependencias que no se pueden cumplir.": [
+  "No es pot fer: hi ha dependències que no es poden complir.",
+  "This cannot be done: some dependencies cannot be met."
+ ],
+ "No se puede hacer: hay dependencias que no se pueden cumplir.\n": [
+  "No es pot fer: hi ha dependències que no es poden complir.\n",
+  "This cannot be done: some dependencies cannot be met.\n"
+ ],
+ "El paquete no está instalado.": [
+  "El paquet no està instal·lat.",
+  "The package is not installed."
+ ],
+ "Esperando tu autorización…": [
+  "S'espera la vostra autorització…",
+  "Waiting for your authorization…"
+ ],
+ "Actualizando las listas de paquetes de Debian…": [
+  "S'estan actualitzant les llistes de paquets de Debian…",
+  "Updating the Debian package lists…"
+ ],
+ "Listas de paquetes de Debian actualizadas": [
+  "Llistes de paquets de Debian actualitzades",
+  "Debian package lists updated"
+ ],
+ "La versión anterior de «{0}» ya no está en los repositorios.": [
+  "La versió anterior de «{0}» ja no és als repositoris.",
+  "The previous version of “{0}” is no longer in the repositories."
+ ],
+ "No se pudo pedir autorización: {0}": [
+  "No s'ha pogut demanar autorització: {0}",
+  "Authorization could not be requested: {0}"
+ ],
+ "El gestor de paquetes se ha cerrado sin terminar.": [
+  "El gestor de paquets s'ha tancat sense acabar.",
+  "The package manager closed before finishing."
+ ],
+ "Petición no válida.": [
+  "Petició no vàlida.",
+  "Invalid request."
+ ],
+ "Lo necesita el propio sistema: ": [
+  "El necessita el propi sistema: ",
+  "The system itself needs it: "
+ ],
+ "Error en {0}: {1}": [
+  "Error a {0}: {1}",
+  "Error in {0}: {1}"
+ ],
+ "Sin terminar": [
+  "Sense acabar",
+  "Unfinished"
+ ],
+ "Para hacerlo habría que quitar otros programas: ": [
+  "Per fer-ho caldria treure altres programes: ",
+  "Doing this would require removing other programs: "
+ ],
+ "Error de descarga: {0}: {1}": [
+  "Error de baixada: {0}: {1}",
+  "Download error: {0}: {1}"
+ ],
+ "no se pudo leer {0}": [
+  "no s'ha pogut llegir {0}",
+  "could not read {0}"
+ ],
+ "apt (con autorización de PolicyKit)": [
+  "apt (amb autorització de PolicyKit)",
+  "apt (with PolicyKit authorization)"
+ ],
+ "Actualizar las listas de paquetes": [
+  "Actualitza les llistes de paquets",
+  "Update the package lists"
+ ],
+ "La Tienda necesita permiso para buscar novedades en los repositorios": [
+  "La Botiga necessita permís per cercar novetats als repositoris",
+  "The Store needs permission to check the repositories for updates"
+ ],
+ "La Tienda necesita permiso para instalar programas": [
+  "La Botiga necessita permís per instal·lar programes",
+  "The Store needs permission to install programs"
+ ],
+ "La Tienda necesita permiso para quitar programas": [
+  "La Botiga necessita permís per treure programes",
+  "The Store needs permission to remove programs"
+ ],
+ "La Tienda necesita permiso para actualizar programas": [
+  "La Botiga necessita permís per actualitzar programes",
+  "The Store needs permission to update programs"
+ ],
+ "Actualizar el sistema": [
+  "Actualitza el sistema",
+  "Update the system"
+ ],
+ "La Tienda necesita permiso para actualizar el sistema": [
+  "La Botiga necessita permís per actualitzar el sistema",
+  "The Store needs permission to update the system"
+ ],
+ "Revertir cambios de programas": [
+  "Reverteix canvis de programes",
+  "Undo program changes"
+ ],
+ "La Tienda necesita permiso para revertir una instalación": [
+  "La Botiga necessita permís per revertir una instal·lació",
+  "The Store needs permission to undo an installation"
+ ],
+ "Leyendo catálogo de {0}{1}…": [
+  "S'està llegint el catàleg de {0}{1}…",
+  "Reading the {0} catalog{1}…"
+ ],
+ "Error del ayudante de {0}": [
+  "Error de l'ajudant de {0}",
+  "{0} helper error"
+ ],
+ "lo": [
+  "lo",
+  "it"
+ ],
+ "los": [
+  "los",
+  "them"
+ ],
+ "Conéctate a Internet para poder instalar{0}.": [
+  "Connecteu-vos a Internet per poder instal·lar-{0}.",
+  "Connect to the Internet to install {0}."
+ ],
+ "Instalar programas": [
+  "Instal·la programes",
+  "Install programs"
+ ],
+ "Quitar programas": [
+  "Treu programes",
+  "Remove programs"
+ ],
+ "Actualizar programas": [
+  "Actualitza programes",
+  "Update programs"
  ]
 }
