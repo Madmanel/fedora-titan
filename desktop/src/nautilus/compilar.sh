@@ -7,4 +7,4 @@ aqui=$(cd "$(dirname "$0")" && pwd)
 mkdir -p "$destino"
 # shellcheck disable=SC2046
 ${CC:-gcc} -O2 -Wall -Wextra -fPIC -shared -D_FORTIFY_SOURCE=3 -fstack-protector-strong -Wl,-z,relro,-z,now -s \
-    -o "$destino/libtitan-nautilus.so" "$aqui/titan-nautilus.c" $(pkg-config --cflags --libs libnautilus-extension-4 gtk4)
+    -o "$destino/liboliba-nautilus.so" "$aqui/oliba-nautilus.c" $(pkg-config --cflags --libs libnautilus-extension-4 gtk4)

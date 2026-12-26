@@ -64,7 +64,7 @@ cambiar("connorai.py", [
 cambiar("connorai.py", [
     ('# Claves retiradas → tema actual más parecido', '''
 def _colores_escritorio() -> dict:
-    """«Como sistema» en el escritorio Titan: los mismos colores y acento que las demás apps."""
+    """«Como sistema» en el escritorio Oliba: los mismos colores y acento que las demás apps."""
     import json as _json
     try:
         with open(os.path.expanduser("~/.config/qt-shell/theme.json"), encoding="utf-8") as f:
@@ -80,7 +80,7 @@ def _colores_escritorio() -> dict:
 
 
 def _tema_inicial(ajustes: dict, tema) -> str:
-    """En Titan, el del escritorio: solo claro u oscuro y el acento."""
+    """En Oliba, el del escritorio: solo claro u oscuro y el acento."""
     if MARCO_SISTEMA:
         return "sistema"
     return tema if tema in TEMAS else "grafito"
@@ -216,7 +216,7 @@ AQUI = os.path.dirname(os.path.abspath(__file__))
 for png, lado in (("icono-512.png", 512), ("icono.png", 256), ("icono-64.png", 64)):
     subprocess.run([sys.executable, os.path.join(AQUI, "iconos/png.py"), os.path.join(AQUI, "iconos/connorai.svg"),
                     os.path.join(COPIA, "recursos", png), str(lado)], check=True)
-cambiar("packaging/rpm/connorai.spec", [("Requires:       xdg-utils\n", "Requires:       xdg-utils\nRequires:       titan-desktop >= 1.3-27\n", 1),
+cambiar("packaging/rpm/connorai.spec", [("Requires:       xdg-utils\n", "Requires:       xdg-utils\nRequires:       oliba-desktop >= 1.3-27\n", 1),
                                          ("Release:        1%{?dist}", f"Release:        {PUBLICACION}%{{?dist}}", 1)])
 # Siempre el Qt de Fedora: con -s, Python no mira lo instalado con pip en ~/.local. No afecta a lo que lanza ConnorAi
 cambiar("packaging/rpm/connorai-lanzador.sh", [('"$p" -c "import PySide6"', '"$p" -s -c "import PySide6"', 1),

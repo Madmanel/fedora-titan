@@ -11,7 +11,7 @@
 namespace rounded_corners
 {
     // Wayfire 0.11 usa coordenadas con decimales donde la 0.10 usaba enteros
-#ifdef TITAN_WAYFIRE_011
+#ifdef OLIBA_WAYFIRE_011
     using damage_region_t = wf::regionf_t;
 #else
     using damage_region_t = wf::region_t;
@@ -190,7 +190,7 @@ void main()
                         self->program.uniformMatrix4f("matrix", wf::gles::render_target_orthographic_projection(data.target));
                         GL_CALL(glEnable(GL_BLEND));
                         GL_CALL(glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA));
-#ifdef TITAN_WAYFIRE_011
+#ifdef OLIBA_WAYFIRE_011
                         wf::gles::for_each_scissor_rect(data.target, data.damage, [&]
                         {
                             GL_CALL(glDrawArrays(GL_TRIANGLE_FAN, 0, 4));

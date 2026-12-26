@@ -13,7 +13,7 @@ from PySide6.QtGui import QColor, QIcon
 from PySide6.QtWidgets import (QComboBox, QDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton, QScrollArea, QSizePolicy, QVBoxLayout,
                                QWidget)
 from proyectos_ui import Fila
-from titan_common import mezclar
+from oliba_common import mezclar
 
 PESTANAS = (("Inicio", "Desde aquí abres chats y proyectos. Cada uno tiene su pestaña, a la izquierda."),
             ("Historial", "Tus conversaciones guardadas. Se guardan solas."),

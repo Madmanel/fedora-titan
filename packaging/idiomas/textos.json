@@ -10255,9 +10255,9 @@
   "Ús: pty_run <programa> [arguments…]\n",
   "Usage: pty_run <program> [arguments…]\n"
  ],
- "Uso: titan-app-remove <id-aplicación>": [
-  "Ús: titan-app-remove <id-aplicació>",
-  "Usage: titan-app-remove <application-id>"
+ "Uso: oliba-app-remove <id-aplicación>": [
+  "Ús: oliba-app-remove <id-aplicació>",
+  "Usage: oliba-app-remove <application-id>"
  ],
  "Usuario": [
   "Usuari",
@@ -10783,7 +10783,7 @@
   "esborra totes les seves particions",
   "deletes all its partitions"
  ],
- "calculadora;cuentas;matematicas;titan;": [
+ "calculadora;cuentas;matematicas;oliba;": [
   "calculadora;comptes;matemàtiques;",
   "calculator;math;sums;"
  ],
@@ -10791,7 +10791,7 @@
   "captura;pantalla;screenshot;retall;",
   "capture;screen;screenshot;snip;"
  ],
- "centro;control;ajustes;apariencia;tema;color;fondo;iconos;fuente;panel;barra;menu;categorias;sistema;titan;": [
+ "centro;control;ajustes;apariencia;tema;color;fondo;iconos;fuente;panel;barra;menu;categorias;sistema;oliba;": [
   "centre;control;configuració;aparença;tema;color;fons;icones;lletra;tauler;barra;menú;categories;sistema;idioma;",
   "control;center;settings;appearance;theme;color;wallpaper;icons;font;panel;bar;menu;categories;system;language;"
  ],
@@ -11019,7 +11019,7 @@
   "no s'ha pogut muntar Google Drive",
   "Google Drive could not be mounted"
  ],
- "notas;bloc;editor;texto;apuntes;titan;": [
+ "notas;bloc;editor;texto;apuntes;oliba;": [
   "notes;bloc;editor;text;apunts;",
   "notes;notepad;editor;text;"
  ],
@@ -11159,9 +11159,9 @@
   "terminal;consola;shell;ordres;",
   "terminal;console;shell;commands;"
  ],
- "titan-terminal: no se encuentra la orden: {0}": [
-  "titan-terminal: no es troba l'ordre: {0}",
-  "titan-terminal: command not found: {0}"
+ "oliba-terminal: no se encuentra la orden: {0}": [
+  "oliba-terminal: no es troba l'ordre: {0}",
+  "oliba-terminal: command not found: {0}"
  ],
  "tu Bluetooth": [
   "el vostre Bluetooth",

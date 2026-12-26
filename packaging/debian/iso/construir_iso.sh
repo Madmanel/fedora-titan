@@ -1,7 +1,7 @@
 #!/bin/bash
 # Construye la ISO de Oliba sobre Debian 14: arranca en vivo, desde BIOS o UEFI (con Secure Boot), e instala.
 #   Uso: construir_iso.sh CARPETA_DE_DEBS CARPETA_DE_TRABAJO SALIDA.iso     (como administrador, en un Debian 14)
-#   CARPETA_DE_DEBS: titan-desktop, wayfire, libwf-config1, libwf-utils0t64, titan-release (../release),
+#   CARPETA_DE_DEBS: oliba-desktop, wayfire, libwf-config1, libwf-utils0t64, oliba-release (../release),
 #   kcd, scrcpy (../movil) y las apps (../apps).
 #   Ver ../LEEME.md.
 #   Necesita: mmdebstrap squashfs-tools xorriso mtools dosfstools apt-utils grub-common grub-pc-bin librsvg2-bin imagemagick icnsutils
@@ -31,10 +31,10 @@ paquetes=(
     # (son «recomendados» de otros paquetes, y mmdebstrap no los pone)
     wpasupplicant alsa-ucm-conf alsa-topology-conf pipewire-alsa systemd-timesyncd power-profiles-daemon usb-modeswitch
     fonts-noto-color-emoji unzip
-    # las aplicaciones aprobadas que no van dentro de titan-desktop. Chrome lo pone «Primeros pasos»
+    # las aplicaciones aprobadas que no van dentro de oliba-desktop. Chrome lo pone «Primeros pasos»
     libreoffice-writer libreoffice-calc libreoffice-impress libreoffice-gtk3 libreoffice-l10n-es libreoffice-l10n-ca
     hunspell-es hyphen-es mythes-es fonts-liberation fonts-crosextra-carlito fonts-crosextra-caladea
-    musickey radiokey podcastkey agendakey taskora torrentkey gitkey pythonkey visorstl pdfparade connorai chat-ligero kcd scrcpy titan-release
+    musickey radiokey podcastkey agendakey taskora torrentkey gitkey pythonkey visorstl pdfparade connorai chat-ligero kcd scrcpy oliba-release
     # firmware de Wi-Fi, Bluetooth, sonido y gráficas, y arreglos de los procesadores: sin él, en un equipo real no habría red
     firmware-iwlwifi firmware-atheros firmware-ath9k-htc firmware-brcm80211 firmware-realtek firmware-mediatek firmware-libertas
     firmware-amd-graphics firmware-intel-graphics firmware-nvidia-graphics firmware-sof-signed firmware-intel-sound firmware-cirrus
@@ -56,7 +56,7 @@ R
 # nuestros paquetes, en un repositorio local que solo se usa para construir
 (cd "$W/debs" && apt-ftparchive packages . >Packages && apt-ftparchive release . >"$W/Release" && mv "$W/Release" .)
 chmod -R a+rX "$W/debs"
-lista=$(IFS=,; echo "${paquetes[*]},titan-desktop")
+lista=$(IFS=,; echo "${paquetes[*]},oliba-desktop")
 mmdebstrap --mode=root --variant=important --include="$lista" \
     --essential-hook="chroot \"\$1\" debconf-set-selections <'$W/respuestas'" \
     forky "$R" \
@@ -66,23 +66,23 @@ mmdebstrap --mode=root --variant=important --include="$lista" \
 echo "== ajustes"
 chroot "$R" dpkg --purge vim-tiny vim-common >/dev/null     # Debian lo trae de serie y sale en el menú; queda nano
 "$repo/packaging/logos/construir.sh" "$W/logos" >/dev/null
-cp -a "$W/logos/usr/share/plymouth/themes/linux-titan" "$R/usr/share/plymouth/themes/"
-mkdir -p "$R/usr/share/grub/themes"; cp -a "$W/logos/usr/share/grub/themes/linux-titan" "$R/usr/share/grub/themes/"
+cp -a "$W/logos/usr/share/plymouth/themes/oliba" "$R/usr/share/plymouth/themes/"
+mkdir -p "$R/usr/share/grub/themes"; cp -a "$W/logos/usr/share/grub/themes/oliba" "$R/usr/share/grub/themes/"
 cp -an "$W/logos/usr/share/icons/hicolor/." "$R/usr/share/icons/hicolor/"
-chroot "$R" plymouth-set-default-theme linux-titan
+chroot "$R" plymouth-set-default-theme oliba
 printf '[zram0]\nzram-size = min(ram, 8192)\n' >"$R/etc/systemd/zram-generator.conf"
 # gzip, lo de serie, tarda varios minutos en equipos lentos cada vez que se actualiza el núcleo
 # Los drivers de gráficas se cargan ya desde el disco: con su firmware, el arranque pesaría 220 MB en vez de 70
-printf 'compress="zstd"\nomit_drivers+=" amdgpu radeon nouveau i915 xe "\n' >"$R/etc/dracut.conf.d/10-titan.conf"
+printf 'compress="zstd"\nomit_drivers+=" amdgpu radeon nouveau i915 xe "\n' >"$R/etc/dracut.conf.d/10-oliba.conf"
 printf 'Oliba 14 \\n \\l\n\n' >"$R/etc/issue"
 printf 'LANG=es_ES.UTF-8\n' >"$R/etc/locale.conf"
 printf 'XKBMODEL="pc105"\nXKBLAYOUT="es"\nXKBVARIANT=""\nXKBOPTIONS=""\n' >"$R/etc/default/keyboard"
 printf 'oliba\n' >"$R/etc/hostname"
 printf '127.0.0.1 localhost\n::1 localhost ip6-localhost ip6-loopback\n' >"$R/etc/hosts"
-install -Dm755 "$aqui/titan-vivo" "$R/usr/libexec/titan-vivo"
-install -Dm644 "$aqui/titan-vivo.service" "$R/etc/systemd/system/titan-vivo.service"
-chroot "$R" firewall-offline-cmd -q --zone=public --add-service=mdns    # firewalld se instala después de titan-desktop
-chroot "$R" systemctl enable -q titan-vivo.service sddm.service NetworkManager.service firewalld.service
+install -Dm755 "$aqui/oliba-vivo" "$R/usr/libexec/oliba-vivo"
+install -Dm644 "$aqui/oliba-vivo.service" "$R/etc/systemd/system/oliba-vivo.service"
+chroot "$R" firewall-offline-cmd -q --zone=public --add-service=mdns    # firewalld se instala después de oliba-desktop
+chroot "$R" systemctl enable -q oliba-vivo.service sddm.service NetworkManager.service firewalld.service
 chroot "$R" systemctl set-default -q graphical.target
 chroot "$R" passwd -l root >/dev/null
 : >"$R/etc/machine-id"
@@ -122,8 +122,8 @@ set gfxpayload=keep
 if loadfont unicode; then
     terminal_output gfxterm
     background_color "#0f0f13"
-    if [ -f /boot/grub/themes/linux-titan/theme.txt ]; then
-        set theme=/boot/grub/themes/linux-titan/theme.txt
+    if [ -f /boot/grub/themes/oliba/theme.txt ]; then
+        set theme=/boot/grub/themes/oliba/theme.txt
         # GRUB escribe «Booting…» al arrancar solo: en negro no se ve. Cada opción vuelve a encender el texto, por si hay un error
         set color_normal=black/black
     fi

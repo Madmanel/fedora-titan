@@ -14,7 +14,7 @@
 		<timezone>Europe/Madrid</timezone>
 		<release-version>45</release-version>
 		<rpm-excludedocs>true</rpm-excludedocs>
-		<bootloader-theme>linux-titan</bootloader-theme>
+		<bootloader-theme>oliba</bootloader-theme>
 		<type image="iso" publisher="Oliba" volid="Oliba-45" application_id="Oliba"
 			primary="true" flags="dmsquash" filesystem="erofs" erofscompression="zstd,level=12" mediacheck="true"
 			firmware="uefi" efiparttable="gpt" efifatimagesize="30" kernelcmdline="rhgb quiet loglevel=3 vt.global_cursor_default=0 vt.default_red=15 vt.default_grn=15 vt.default_blu=19"
@@ -32,15 +32,15 @@
 			<signing key="file:///usr/share/distribution-gpg-keys/fedora/RPM-GPG-KEY-fedora-$releasever-primary"/>
 		</source>
 	</repository>
-	<!-- titan-desktop (todavía sin firmar) -->
-	<repository type="rpm-md" alias="titan-local" package_gpgcheck="false" repository_gpgcheck="false">
+	<!-- oliba-desktop (todavía sin firmar) -->
+	<repository type="rpm-md" alias="oliba-local" package_gpgcheck="false" repository_gpgcheck="false">
 		<source path="dir:///work/repo-local"/>
 	</repository>
 
 	<packages type="bootstrap">
 		<package name="filesystem"/>
 		<package name="fedora-release"/>
-		<package name="titan-logos"/>
+		<package name="oliba-logos"/>
 		<package name="glibc-langpack-es"/>
 		<package name="glibc-langpack-ca"/>
 		<package name="glibc-langpack-en"/>
@@ -84,7 +84,7 @@
 		<package name="logrotate"/>
 		<package name="systemd-udev"/>
 		<package name="systemd-pam"/>
-		<package name="dbus-tools"/> <!-- dbus-update-activation-environment: lo usa titan-session y falta en sus Requires -->
+		<package name="dbus-tools"/> <!-- dbus-update-activation-environment: lo usa oliba-session y falta en sus Requires -->
 		<package name="systemd-resolved"/>
 		<package name="systemd-oomd-defaults"/>
 		<package name="zram-generator-defaults"/>
@@ -147,7 +147,7 @@
 		<package name="plymouth-plugin-script"/>
 		<package name="plymouth-plugin-label"/>
 		<package name="plymouth-scripts"/>
-		<package name="plymouth-theme-linux-titan"/>
+		<package name="plymouth-theme-oliba"/>
 		<!-- Energía -->
 		<package name="upower"/>
 		<!-- Portátiles: perfiles de energía (Centro de control) y temperatura en Intel -->
@@ -164,8 +164,8 @@
 		<package name="google-noto-color-emoji-fonts"/>
 		<!-- Webs en chino, japonés y coreano -->
 		<package name="google-noto-sans-cjk-vf-fonts"/>
-		<!-- Escritorio Titan -->
-		<package name="titan-desktop"/>
+		<!-- Escritorio Oliba -->
+		<package name="oliba-desktop"/>
 		<package name="appstream-data"/> <!-- catálogo de la Tienda -->
 		<!-- Apps propias de serie (RPM locales). MediaNAS no: lleva dentro direcciones de casa. -->
 		<package name="musickey"/>

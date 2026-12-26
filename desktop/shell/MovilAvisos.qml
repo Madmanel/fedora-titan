@@ -66,7 +66,7 @@ Column {
             }
             IconImage {
                 x: 12; y: 12; implicitSize: 32
-                source: card.tipo === "aviso" ? Movil.icono(card.app) : Quickshell.iconPath("titan-movil", "phone")
+                source: card.tipo === "aviso" ? Movil.icono(card.app) : Quickshell.iconPath("oliba-movil", "phone")
             }
             Column {
                 id: cuerpo
@@ -118,7 +118,7 @@ Column {
                     Boton { visible: card.tipo === "archivo"; texto: "Abrir"
                             onPulsado: card.pasar(["xdg-open", card.dato]) }
                     Boton { visible: card.tipo === "archivo"; texto: "Ver en la carpeta"
-                            onPulsado: card.pasar(["titan-files", card.dato.replace(/\/[^\/]*$/, "")]) }
+                            onPulsado: card.pasar(["oliba-files", card.dato.replace(/\/[^\/]*$/, "")]) }
                 }
             }
         }

@@ -15,7 +15,7 @@ os.environ.pop("XDG_STATE_HOME", None)
 sys.dont_write_bytecode = True
 BIN = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "desktop", "bin")
 sys.path.insert(0, BIN)
-import titan_hardware as th  # noqa: E402
+import oliba_hardware as th  # noqa: E402
 
 th.elegir(False)
 
@@ -195,11 +195,11 @@ def probar_aviso():
     e = Equipo().pci("02:00.0", "028000", "14e4", "43a0")
     th.avisar()
     assert len(e.avisos) == 1, "si vuelve a fallar, vuelve a avisar"
-    os.unlink(os.path.join(CASA, ".local/state/titan/hardware-avisado"))
+    os.unlink(os.path.join(CASA, ".local/state/oliba/hardware-avisado"))
     e.poner("proc/cmdline", "root=live rd.live.image")
     th.avisar()
     assert len(e.avisos) == 1
-    r = subprocess.run([sys.executable, "-X", "importtime", os.path.join(BIN, "titan_hardware.py")],
+    r = subprocess.run([sys.executable, "-X", "importtime", os.path.join(BIN, "oliba_hardware.py")],
                        capture_output=True, text=True, timeout=30)
     assert r.returncode == 0 and "PySide6" not in r.stderr, r.stderr[-500:]
 
@@ -220,16 +220,16 @@ def cargar(nombre):
 
 
 def probar_ayudante():
-    ruta = os.path.join(BIN, "titan-hardware-helper")
+    ruta = os.path.join(BIN, "oliba-hardware-helper")
     for mal in ([], ["vim"], ["nvidia", "vim"], ["placa:--help"], ["placa:" + "a" * 39], ["todo"], ["instalar"]):
         r = subprocess.run([sys.executable, ruta, *mal], capture_output=True, text=True, stdin=subprocess.DEVNULL,
                            timeout=30)
         assert r.returncode == 1 and not r.stdout and "Centro de control" in r.stderr, (mal, r)
 
-    ayu = cargar("titan-hardware-helper")
+    ayu = cargar("oliba-hardware-helper")
     dichos, hechas = [], []
-    import titan_paquetes
-    ayu.decir = titan_paquetes.decir = lambda **k: dichos.append(k)
+    import oliba_paquetes
+    ayu.decir = oliba_paquetes.decir = lambda **k: dichos.append(k)
 
     class Falso(ayu.Hardware):
         """Apunta lo que haría; «respuestas» dice cómo acaba cada orden."""
@@ -315,7 +315,7 @@ def probar_ayudante():
 
 def probar_pagina():
     from PySide6.QtWidgets import QApplication, QLabel, QPushButton
-    import titan_hardware_ui as ui
+    import oliba_hardware_ui as ui
     app = QApplication.instance() or QApplication([])
     ui.PaginaHardware.conectado = lambda _: red[0]
     red = [True]
@@ -430,7 +430,7 @@ def probar_debian():
     """Los mismos aparatos, con los paquetes de Debian."""
     th.elegir(True)
     todo = set(th.PAQUETES)
-    ayu = cargar("titan-hardware-helper")
+    ayu = cargar("oliba-hardware-helper")
     try:
         for modelo, estado in (("28e0", "mejor"), ("1c8d", "mejor"), ("1180", "bien"), ("2c02", "bien")):
             e = Equipo(paquetes=todo).pci("01:00.0", "030000", "10de", modelo, "nouveau")
@@ -444,13 +444,13 @@ def probar_debian():
         assert x.uno("wifi")["estado"] == "bien"
 
         dichos, hechas = [], []
-        import titan_paquetes
-        ayu.decir = titan_paquetes.decir = lambda **k: dichos.append(k)
+        import oliba_paquetes
+        ayu.decir = oliba_paquetes.decir = lambda **k: dichos.append(k)
         ayu.CLAVE_AKMODS = os.path.join(CASA, "clave.der")
         ayu.FUENTE = os.path.join(CASA, "drivers.sources")
 
         class Falso(ayu.HardwareDebian):
-            ajustes = os.path.join(CASA, "titan-nvidia.conf")
+            ajustes = os.path.join(CASA, "oliba-nvidia.conf")
             hay, dentro, fallo, compila, cancela = True, (), "", True, False
 
             def avisar(self, *_):
@@ -484,7 +484,7 @@ def probar_debian():
                     self.dentro = {p: "config-files" for p in paquetes}
                     return ""
                 if self.cancela:
-                    raise titan_paquetes.Cancelado
+                    raise oliba_paquetes.Cancelado
                 self.dentro = {p: "half-configured" if self.fallo else "installed" for p in paquetes}
                 return self.fallo
 
@@ -517,7 +517,7 @@ def probar_debian():
         try:
             correr("nvidia", cancela=True)
             raise AssertionError("no ha cancelado")
-        except titan_paquetes.Cancelado:
+        except oliba_paquetes.Cancelado:
             assert not os.path.exists(Falso.ajustes) and not any(h.startswith("remove") for h in hechas)
         # Con el disco lleno se dice eso, y también se quita
         assert not correr("nvidia", fallo="No hay suficiente espacio en disco.")[1]

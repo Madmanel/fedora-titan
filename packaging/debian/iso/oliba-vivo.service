@@ -1,0 +1,13 @@
+[Unit]
+Description=Usuario de la sesión en vivo
+ConditionKernelCommandLine=rd.live.image
+Before=display-manager.service systemd-user-sessions.service
+After=local-fs.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/libexec/oliba-vivo
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,6 @@
+#!/bin/sh
+# Explorador de archivos: Nautilus, con la orden que usan el menú, los atajos y las demás apps (oliba-files).
+# Sin --new-window: si ya hay una ventana abierta, la carpeta sale en una pestaña suya.
+#   oliba-files [CARPETA|ARCHIVO|URI]…     un archivo se enseña seleccionado en su carpeta
+[ $# -eq 1 ] && [ -f "$1" ] && exec nautilus --select "$1"
+exec nautilus "$@"

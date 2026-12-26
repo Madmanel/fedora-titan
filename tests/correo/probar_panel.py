@@ -3,10 +3,10 @@ import os, sys, time, importlib.util, importlib.machinery
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../desktop/bin"))
 def pss():
     return round(int(next(l for l in open("/proc/self/smaps_rollup") if l.startswith("Pss:")).split()[1]) / 1024)
-L = importlib.machinery.SourceFileLoader("a", os.path.join(sys.path[0], "titan-mail")); s = importlib.util.spec_from_loader("a", L); A = importlib.util.module_from_spec(s); L.exec_module(A)
+L = importlib.machinery.SourceFileLoader("a", os.path.join(sys.path[0], "oliba-mail")); s = importlib.util.spec_from_loader("a", L); A = importlib.util.module_from_spec(s); L.exec_module(A)
 from PySide6.QtWidgets import QApplication; from PySide6.QtCore import *; from PySide6.QtTest import QTest
 os.makedirs(os.path.expanduser("~/.config/qt-shell"), exist_ok=True)   # como en una sesión de verdad
-app = QApplication([]); A.init_app(app, "titan-mail", "titan-mail"); v = A.Ventana(); v.show(); base = pss()
+app = QApplication([]); A.init_app(app, "oliba-mail", "oliba-mail"); v = A.Ventana(); v.show(); base = pss()
 def espera(c, q, t=10):
     f = time.time() + t
     while time.time() < f and not c(): app.processEvents(); time.sleep(.01)

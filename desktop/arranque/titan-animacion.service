@@ -1,9 +1,0 @@
-[Unit]
-Description=Cierra la animación de arranque cuando ya se ve la pantalla de entrada o el escritorio
-After=plymouth-quit.service display-manager.service
-ConditionPathExists=/run/plymouth/pid
-
-[Service]
-ExecStart=/usr/libexec/titan-animacion acabar
-# por si el anterior falla: nunca se queda abierta
-ExecStopPost=-/usr/bin/plymouth quit --retain-splash

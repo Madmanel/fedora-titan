@@ -1,11 +1,11 @@
 """Ajustes, plantillas, reglas, adjuntos arrastrados, Cco y menús, con la ventana de verdad."""
 import email, email.policy, importlib.machinery, importlib.util, os, subprocess, sys, time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../desktop/bin"))
-L = importlib.machinery.SourceFileLoader("a", os.path.join(sys.path[0], "titan-mail")); s = importlib.util.spec_from_loader("a", L); A = importlib.util.module_from_spec(s); L.exec_module(A)
+L = importlib.machinery.SourceFileLoader("a", os.path.join(sys.path[0], "oliba-mail")); s = importlib.util.spec_from_loader("a", L); A = importlib.util.module_from_spec(s); L.exec_module(A)
 from PySide6.QtWidgets import *; from PySide6.QtCore import *; from PySide6.QtGui import *; from PySide6.QtTest import QTest
-import titan_mail_motor as M, titan_mail_ajustes as J, titan_cuentas as tc
+import oliba_mail_motor as M, oliba_mail_ajustes as J, oliba_cuentas as tc
 if os.path.exists(M.AJUSTES): os.unlink(M.AJUSTES)
-app = QApplication([]); A.init_app(app, "titan-mail", "titan-mail"); v = A.Ventana(); v.show()
+app = QApplication([]); A.init_app(app, "oliba-mail", "oliba-mail"); v = A.Ventana(); v.show()
 def espera(c, q, t=10):
     f = time.time() + t
     while time.time() < f and not c(): app.processEvents(); time.sleep(.01)
@@ -18,7 +18,7 @@ espera(lambda: v.modelo.filas, "lista"); a, b = v.cuentas
 # páginas
 d = J.Ajustes(v); d.show()
 for k, *_ in d.PAGINAS: d.b[k].click(); espera(lambda: True, ""); assert d.pila.currentWidget() is d.zonas[k]
-from titan_cuentas_ui import DialogoAlta; x = DialogoAlta(J.colores_cuentas(v.col()), v); assert all(q.findData("ninguna") < 0 and q.count() == 2 for q in (x.i_imap_seg, x.i_smtp_seg)); x.deleteLater()
+from oliba_cuentas_ui import DialogoAlta; x = DialogoAlta(J.colores_cuentas(v.col()), v); assert all(q.findData("ninguna") < 0 and q.count() == 2 for q in (x.i_imap_seg, x.i_smtp_seg)); x.deleteLater()
 def pulsa(texto, n=0): [x for x in d.pila.currentWidget().findChildren(QPushButton) if x.text() == texto][n].click()
 d.ir("general"); si = [w for w in d.pila.currentWidget().findChildren(J.Interruptor)]; assert len(si) == 8
 alto = v.lista.visualRect(v.modelo.index(2)).height(); si[2].click(); espera(lambda: v.lista.visualRect(v.modelo.index(2)).height() < alto, "compacta"); assert M.leer_ajustes()["general"]["compacta"]

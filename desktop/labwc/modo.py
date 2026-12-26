@@ -3,7 +3,7 @@
 
 Uso: modo.py claro | oscuro | alternar | actual
 «actual» vuelve a aplicar el modo en uso (lo llama el Centro de control).
-Titan solo tiene dos modos y ambos son fijos: iconos Titan / Titan-Dark, paletas de
+Oliba solo tiene dos modos y ambos son fijos: iconos Oliba / Oliba-Dark, paletas de
 abajo y GTK Adwaita / Adwaita-dark. Solo el color de acento viene de theme.json.
 """
 import configparser, json, os, subprocess, sys, time
@@ -16,7 +16,7 @@ LXQT = os.path.join(CONF, "lxqt/lxqt.conf")
 GTK = [os.path.join(CONF, d, "settings.ini") for d in ("gtk-3.0", "gtk-4.0")]
 # Colores de las barras en la sesión labwc de respaldo: copia de la configuración que prepara
 # qt-shell-labwc para cada sesión (la instalada en /usr es de solo lectura). En Wayfire no existe.
-LABWC_CONF = os.path.join(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"), "titan-labwc")
+LABWC_CONF = os.path.join(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"), "oliba-labwc")
 OVERRIDE = os.path.join(LABWC_CONF, "themerc-override")
 IFACE = "org.gnome.desktop.interface"
 
@@ -121,9 +121,9 @@ def gset(key, value):
     subprocess.run(["gsettings", "set", IFACE, key, value], check=False)
 
 
-def aplicar_gtk_titan():
+def aplicar_gtk_oliba():
     """Regenera gtk.css de GTK 3/4 y sincroniza gsettings con theme.json."""
-    for cmd in (os.path.join(HOME, ".local/share/qt-desktop/bin/titan-gtk-theme"), "titan-gtk-theme"):
+    for cmd in (os.path.join(HOME, ".local/share/qt-desktop/bin/oliba-gtk-theme"), "oliba-gtk-theme"):
         if os.path.isabs(cmd) and not os.path.isfile(cmd):
             continue
         try:
@@ -169,7 +169,7 @@ def main():
     if not (acento.startswith("#") and len(acento) in (7, 9)):
         acento = "#007aff"
     acento = "#" + acento.lstrip("#")[-6:]
-    icons = "Titan-Dark" if dark else "Titan"
+    icons = "Oliba-Dark" if dark else "Oliba"
 
     # Apps Qt (lxqt.conf: paleta, iconos y tema)
     lx = ini(LXQT)
@@ -211,7 +211,7 @@ def main():
     else:
         theme.pop("wallpaper_dark", None)
     write(THEME, json.dumps(theme, indent=2, ensure_ascii=False))
-    aplicar_gtk_titan()
+    aplicar_gtk_oliba()
     aplicar_pantalla_inicio()
 
 

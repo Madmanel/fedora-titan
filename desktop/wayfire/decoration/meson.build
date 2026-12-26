@@ -1,5 +1,5 @@
 project(
-    'titan-decoration',
+    'oliba-decoration',
     'c',
     'cpp',
     version: '0.1',

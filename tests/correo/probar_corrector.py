@@ -4,9 +4,9 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../
 d = os.path.expanduser("~/.config/qt-shell"); os.makedirs(d, exist_ok=True)
 def modo(m): json.dump({"mode": m, "accent": "#007aff"}, open(d + "/theme.json", "w"))
 modo("light")
-L = importlib.machinery.SourceFileLoader("a", os.path.join(sys.path[0], "titan-mail")); s = importlib.util.spec_from_loader("a", L); A = importlib.util.module_from_spec(s); L.exec_module(A)
+L = importlib.machinery.SourceFileLoader("a", os.path.join(sys.path[0], "oliba-mail")); s = importlib.util.spec_from_loader("a", L); A = importlib.util.module_from_spec(s); L.exec_module(A)
 from PySide6.QtWidgets import QApplication; from PySide6.QtGui import *; from PySide6.QtCore import *
-app = QApplication([]); A.init_app(app, "titan-mail", "titan-mail"); v = A.Ventana(); v.show()
+app = QApplication([]); A.init_app(app, "oliba-mail", "oliba-mail"); v = A.Ventana(); v.show()
 def pasa(t):
     f = time.time() + t
     while time.time() < f: app.processEvents(); time.sleep(.01)

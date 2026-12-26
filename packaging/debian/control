@@ -1,7 +1,7 @@
-Package: titan-desktop
+Package: oliba-desktop
 Version: @VERSION@
 Architecture: amd64
-Maintainer: Titan <titan@localhost>
+Maintainer: Oliba <oliba@localhost>
 Installed-Size: @KIB@
 Section: x11
 Priority: optional

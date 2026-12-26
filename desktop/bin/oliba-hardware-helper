@@ -1,0 +1,345 @@
+#!/usr/bin/python3 -I
+"""Ayudante de la página «Hardware» del Centro de control: pone y quita drivers. Lo abre con pkexec.
+
+Solo admite una orden de la lista ORDENES, o «placa:ID» con el identificador de un aparato. Qué paquetes
+tocan lo decide él mirando el equipo; la ventana no puede pedir otra cosa."""
+import os
+import pty
+import re
+import secrets
+import select
+import subprocess
+import sys
+import time
+
+import oliba_hardware as th
+from oliba_paquetes import ENTORNO, SIN_RED, Cancelado, Fallo, Instalador, InstaladorApt, decir, ejecutar
+
+REGISTRO = "/var/log/oliba-hardware.log"
+ORDENES = ("nvidia", "libre", "broadcom", "clave", "firmware")
+CLAVE_AKMODS = "/var/lib/dkms/mok.pub" if th.DEBIAN else "/etc/pki/akmods/certs/public_key.der"
+NVIDIA_PUESTO = ("akmod-nvidia*", "kmod-nvidia*", "xorg-x11-drv-nvidia*", "nvidia-settings*", "nvidia-modprobe*",
+                 "nvidia-persistenced*")
+WL_PUESTO = ("akmod-wl*", "kmod-wl*", "broadcom-wl*")
+INCOMPATIBLE = ("El driver todavía no es compatible con esta versión del sistema. Se ha quitado y todo sigue como "
+                "estaba. Prueba de nuevo tras la próxima actualización.")
+# ---- Debian
+NVIDIA_DEBIAN = ("nvidia-driver", "nvidia-kernel-dkms", "nvidia-suspend-common", "firmware-nvidia-gsp",
+                 "libnvidia-egl-gbm1", "libnvidia-encode1", "nvidia-vaapi-driver")
+# apt conserva estas otras aunque ya nadie las use, y seguirían eligiendo las bibliotecas gráficas de NVIDIA
+NVIDIA_RESTOS = ("nvidia-alternative", "glx-alternative-nvidia", "xserver-xorg-video-nvidia", "nvidia-vdpau-driver",
+                 "nvidia-support", "nvidia-legacy-check", "nvidia-installer-cleanup", "nvidia-kernel-common",
+                 "nvidia-kernel-support")
+WL_DEBIAN = ("broadcom-sta-dkms",)
+NUCLEO_DEBIAN = ("linux-image-amd64", "linux-headers-amd64", "openssl", "mokutil")
+# Debian trae apagado el modo que necesita Wayland, y bloquea el driver libre: sin esto no habría escritorio.
+# Lo segundo guarda la memoria de la gráfica al suspender
+AJUSTES_NVIDIA = """# Lo pone y lo quita la página Hardware del Centro de control
+options nvidia-current-drm modeset=1 fbdev=1
+options nvidia-current NVreg_PreserveVideoMemoryAllocations=1 NVreg_TemporaryFilePath=/var/tmp
+"""
+FUENTE = "/etc/apt/sources.list.d/oliba-drivers.sources"
+APT_DRIVERS = """Types: deb
+URIs: https://deb.debian.org/debian
+Suites: {}
+Components: {}
+Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg
+"""
+
+
+class Hardware(Instalador):
+    def __init__(self, *a):
+        super().__init__(*a)
+        self.placa_id = ""
+
+    def salida(self, *args, espera=60):
+        """Código y salida de una orden; también queda en el registro."""
+        try:
+            r = subprocess.run(args, env=ENTORNO, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                               stderr=subprocess.STDOUT, timeout=espera)
+        except (OSError, subprocess.SubprocessError) as e:
+            self.registro.write(f"{args[0]}: {e}\n".encode())
+            return 1, ""
+        self.registro.write(r.stdout)
+        return r.returncode, r.stdout.decode("utf-8", "replace")
+
+    def instalar(self, *paquetes):
+        mal = self.dnf("install", *paquetes)
+        if mal:
+            raise Fallo(self.motivo(mal))
+
+    # ---- drivers que se compilan para el kernel del equipo
+
+    def kernel(self):
+        """El que arrancará la próxima vez: puede haberse actualizado junto con el driver."""
+        _, s = self.salida("grubby", "--default-kernel")
+        m = re.search(r"vmlinuz-(\S+)", s)
+        return m.group(1) if m and os.path.isdir("/lib/modules/" + m.group(1)) else os.uname().release
+
+    def compilar(self, akmod, modulo, puesto):
+        """Espera a que el driver esté hecho. Si no se puede, quita lo instalado: el equipo queda como estaba."""
+        self.avisar("Preparando el driver para tu equipo. Puede tardar varios minutos…", None, False)
+        k = self.kernel()
+        self.salida("akmods", "--force", "--akmod", akmod, "--kernels", k, espera=3600)
+        if self.salida("modinfo", "-k", k, "-n", modulo)[0] == 0:
+            return k
+        self.dnf("remove", *puesto, texto="No ha salido bien. Dejándolo como estaba…")
+        raise Fallo(INCOMPATIBLE)
+
+    def claves(self):
+        """Con Arranque seguro, el driver se firma al compilarlo: la firma tiene que existir antes."""
+        if not th.arranque_seguro():
+            return
+        self.instalar("akmods", "mokutil", "openssl")
+        if self.salida("kmodgenca", "-a")[0] or not os.path.exists(CLAVE_AKMODS):
+            raise Fallo("No se ha podido crear la clave que pide el Arranque seguro.")
+
+    def clave(self):
+        """Pide al arranque que apruebe la clave. El código solo vale para el próximo inicio."""
+        if not th.arranque_seguro():
+            return
+        if not os.path.exists(CLAVE_AKMODS):
+            raise Fallo("Falta la clave del driver. Quítalo y vuelve a instalarlo.")
+        if "already enrolled" in self.salida("mokutil", "--test-key", CLAVE_AKMODS)[1]:
+            return
+        self.salida("mokutil", "--revoke-import")                # una petición anterior tendría otro código
+        # Solo cifras: ese paso usa el teclado de Estados Unidos, y las cifras están en el mismo sitio
+        codigo = "".join(secrets.choice("0123456789") for _ in range(8))
+        if not self.pedir_clave(codigo):
+            raise Fallo("El equipo no ha aceptado la clave del driver. Vuelve a intentarlo.")
+        self.salida("mokutil", "--timeout", "-1")                # que espere, y no solo diez segundos
+        self.reiniciar()
+        decir(que=self.que, codigo=codigo)
+
+    def pedir_clave(self, codigo):
+        """mokutil lee el código de un terminal, dos veces. No se escribe en el registro."""
+        pid, fd = pty.fork()
+        if pid == 0:
+            os.execve("/usr/bin/mokutil", ["mokutil", "--import", CLAVE_AKMODS], ENTORNO)
+        leido, dichas, fin = b"", 0, time.monotonic() + 60
+        while time.monotonic() < fin:
+            if not select.select([fd], [], [], 1)[0]:
+                continue
+            try:
+                d = os.read(fd, 4096)
+            except OSError:
+                break
+            if not d:
+                break
+            leido += d
+            if dichas < 2 and leido.count(b"password") > dichas and leido.rstrip().endswith(b":"):
+                dichas += 1
+                os.write(fd, codigo.encode() + b"\n")
+        else:
+            os.kill(pid, 9)
+        os.close(fd)
+        return os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]) == 0 and dichas == 2
+
+    @staticmethod
+    def reiniciar():
+        """Apunta que falta reiniciar. Está en /run: al reiniciar desaparece."""
+        with open(th.ruta(th.REINICIAR), "w", encoding="utf-8"):
+            pass
+
+    # ---- órdenes
+
+    def nvidia(self):
+        ramas = {th.rama_nvidia(x["id"].split(":")[1]) for x in th.listar()
+                 if x["tipo"] == "grafica" and x["id"].startswith(th.NVIDIA + ":")} - {""}
+        if not ramas:
+            raise Fallo("Esta gráfica no puede usar el driver oficial de NVIDIA.")
+        # Con dos gráficas de distinta época, el de la antigua: el nuevo no la reconocería
+        rama = max(ramas, key=len)
+        self.rpm_fusion()
+        self.claves()
+        otra = "akmod-nvidia-580xx" if rama == "nvidia" else "akmod-nvidia"
+        if self.rpm("rpm", "-q", otra):                          # de otra gráfica que hubo antes: no conviven
+            self.dnf("remove", *NVIDIA_PUESTO, texto="Quitando el driver anterior…")
+        x11 = "xorg-x11-drv-" + rama
+        # cuda-libs: descodificar y grabar vídeo; power: suspender sin perder lo que hay en pantalla
+        self.instalar("akmod-" + rama, x11, x11 + "-cuda-libs", x11 + "-power")
+        self.compilar(rama, "nvidia", NVIDIA_PUESTO)
+        self.reiniciar()
+        self.clave()
+
+    def libre(self):
+        mal = self.dnf("remove", *NVIDIA_PUESTO, texto="Volviendo al driver libre…")
+        if mal:
+            raise Fallo("No se ha podido quitar el driver de NVIDIA. Vuelve a intentarlo.")
+        self.reiniciar()
+
+    def broadcom(self):
+        self.rpm_fusion()
+        self.claves()
+        self.instalar("akmod-wl", "broadcom-wl")
+        self.wl(self.compilar("wl", "wl", WL_PUESTO))
+
+    def wl(self, k):
+        """Pone en marcha el driver de Broadcom, hecho para el kernel k."""
+        if k == os.uname().release and not th.arranque_seguro():
+            # La tarjeta no funcionaba: se puede cambiar de driver ya, sin reiniciar
+            self.salida("modprobe", "-r", "b43", "brcmsmac", "bcma", "ssb")
+            self.salida("modprobe", "wl")
+            if self.funciona("wifi"):
+                return
+        self.reiniciar()
+        self.clave()
+
+    def firmware(self):
+        lista = th.listar()
+        faltan = th.firmware_que_falta(lista)
+        if not faltan:
+            return
+        self.instalar(*faltan)
+        # Sacar y volver a poner el driver basta para la Wi-Fi y el Bluetooth; una gráfica en uso no se toca
+        con = [x for x in lista if x["accion"] == "firmware"]
+        for x in con:
+            modulo = "btusb" if x["tipo"] == "bluetooth" else x["posible"]
+            if x["tipo"] in ("wifi", "bluetooth") and self.salida("modprobe", "-r", modulo)[0] == 0:
+                self.salida("modprobe", modulo)
+        if any(x["tipo"] not in ("wifi", "bluetooth") or not self.funciona(x["tipo"]) for x in con):
+            self.reiniciar()
+
+    @staticmethod
+    def funciona(tipo):
+        """Le da unos segundos para arrancar."""
+        for _ in range(8):
+            if all(x["estado"] == "bien" for x in th.listar() if x["tipo"] == tipo):
+                return True
+            time.sleep(1)
+        return False
+
+    def placa(self):
+        """Firmware del fabricante, con fwupd. Comprueba la firma él mismo."""
+        _, s = self.salida("fwupdmgr", "get-updates", "--json", self.placa_id, espera=300)
+        nuevo = next((x for x in th.leer_firmware(s) if x["id"] == self.placa_id), None)
+        if not nuevo:
+            raise Fallo("Esa actualización ya no está disponible.")
+        if nuevo["problema"]:
+            raise Fallo(nuevo["problema"])
+        self.avisar("Actualizando. No apagues el equipo ni desconectes nada…", None, False)
+        # Sin «no-unreported-check» ofrecería enviar un informe a los servidores de fwupd
+        if self.salida("fwupdmgr", "update", self.placa_id, "--assume-yes", "--no-reboot-check",
+                       "--no-unreported-check", espera=3600)[0]:
+            raise Fallo("No se ha podido actualizar. Vuelve a intentarlo más tarde.")
+        if nuevo["reiniciar"]:
+            self.reiniciar()
+
+    def todo(self):
+        m = re.fullmatch(r"placa:([0-9a-f]{40})", self.cosas[0])
+        if m:
+            self.placa_id, self.cosas = m.group(1), ["placa"]
+        return super().todo()
+
+
+class HardwareDebian(InstaladorApt, Hardware):
+    """En Debian: paquetes de apt, y los drivers los compila y los firma dkms al instalarse."""
+    entorno = {**InstaladorApt.entorno, "OLIBA_SIN_RECOMENDADOS": "1"}
+    ajustes = "/etc/modprobe.d/oliba-nvidia.conf"
+
+    def disponibles(self, paquetes):
+        _, s = self.salida("apt-cache", "policy", *paquetes)
+        return s.count("Candidate: ") - s.count("Candidate: (none)") == len(paquetes)
+
+    def instalar(self, *paquetes):
+        self.avisar("Preparando…", None, True)
+        mal = self.listas()                  # al día: Debian retira los paquetes viejos enseguida
+        if not self.disponibles(paquetes):
+            mal = self.fuentes() or mal
+            if not self.disponibles(paquetes):
+                if os.path.exists(FUENTE):
+                    os.unlink(FUENTE)
+                raise Fallo(mal or self.motivo(""))
+        fallo = self.apt("install", *paquetes)
+        if fallo:
+            raise Fallo(mal if mal == SIN_RED else fallo)
+
+    def fuentes(self):
+        """Los drivers y el firmware están en secciones de Debian que pueden no estar activas."""
+        _, s = self.salida("apt-get", "indextargets", "--format", "$(ORIGIN) $(COMPONENT)")
+        faltan = [c for c in ("contrib", "non-free", "non-free-firmware") if f"Debian {c}" not in s.split("\n")]
+        with open("/etc/os-release", encoding="utf-8") as fh:
+            m = re.search(r'^VERSION_CODENAME="?([a-z]+)', fh.read(), re.M)
+        if not faltan or not m:
+            return ""
+        with open(FUENTE, "w", encoding="utf-8") as fh:
+            fh.write(APT_DRIVERS.format(m.group(1), " ".join(faltan)))
+        return self.listas()
+
+    def puestos(self, nombres, restos=False):
+        """Los que están en el equipo, aunque sea a medias. Con «restos», los que solo dejaron su configuración."""
+        _, s = self.salida("dpkg-query", "-W", "-f", "${db:Status-Status} ${Package}\n", *nombres)
+        pares = [ln.split(" ", 1) for ln in s.split("\n") if ln.split(" ", 1)[-1] in nombres]
+        return [n for e, n in pares if (e == "config-files" if restos else e not in ("config-files", "not-installed"))]
+
+    def quitar(self, nombres, texto):
+        mal = ""
+        puestos = self.puestos(nombres)
+        if puestos:
+            mal = self.apt("remove", *puestos, texto=texto)
+        # La configuración que deja el de Broadcom seguiría bloqueando los drivers libres
+        restos = self.puestos(nombres, restos=True)
+        if restos:
+            self.salida("dpkg", "--purge", *restos, espera=600)
+        return mal
+
+    def kernel(self):
+        """El que arrancará la próxima vez: el más nuevo."""
+        hay = [k for k in os.listdir("/lib/modules") if os.path.exists("/boot/vmlinuz-" + k)]
+        return max(hay, key=lambda k: [int(n) for n in re.findall(r"\d+", k)], default=os.uname().release)
+
+    def poner(self, modulo, driver, restos=()):
+        """Instala un driver que se compila. Si no se puede, lo quita: el equipo queda como estaba."""
+        atras = "No ha salido bien. Dejándolo como estaba…"
+        try:
+            self.instalar(*NUCLEO_DEBIAN, *driver)
+        except (Fallo, Cancelado) as e:
+            if self.puestos((*driver, *restos)):     # ya descargado: falló al compilarlo, o por el disco lleno
+                self.quitar((*driver, *restos), atras)
+                if "espacio" not in str(e):
+                    raise Fallo(INCOMPATIBLE) from e
+            raise
+        self.avisar("Preparando el driver para tu equipo. Puede tardar varios minutos…", None, False)
+        k = self.kernel()
+        self.salida("dkms", "autoinstall", "-k", k, espera=3600)      # si ya está hecho, no hace nada
+        if self.salida("modinfo", "-k", k, "-n", modulo)[0] == 0:
+            return k
+        self.quitar((*driver, *restos), atras)
+        raise Fallo(INCOMPATIBLE)
+
+    def nvidia(self):
+        if not any(x["tipo"] == "grafica" and x["id"].startswith(th.NVIDIA + ":")
+                   and th.rama_nvidia(x["id"].split(":")[1]) for x in th.listar()):
+            raise Fallo("Esta gráfica no puede usar el driver oficial de NVIDIA.")
+        # Antes de instalar, para que entre en el arranque que se prepara con el driver
+        with open(self.ajustes, "w", encoding="utf-8") as fh:
+            fh.write(AJUSTES_NVIDIA)
+        try:
+            self.poner("nvidia-current", NVIDIA_DEBIAN, NVIDIA_RESTOS)
+        except (Fallo, Cancelado):
+            os.unlink(self.ajustes)
+            raise
+        self.reiniciar()
+        self.clave()
+
+    def libre(self):
+        if self.quitar(NVIDIA_DEBIAN + NVIDIA_RESTOS, "Volviendo al driver libre…"):
+            raise Fallo("No se ha podido quitar el driver de NVIDIA. Vuelve a intentarlo.")
+        if os.path.exists(self.ajustes):
+            os.unlink(self.ajustes)
+        self.reiniciar()
+
+    def broadcom(self):
+        self.wl(self.poner("wl", WL_DEBIAN))
+
+
+def main():
+    pedido = sys.argv[1:]
+    if os.geteuid() != 0 or len(pedido) != 1 or not (
+            pedido[0] in ORDENES or re.fullmatch(r"placa:[0-9a-f]{40}", pedido[0])):
+        sys.exit("Este programa lo abre el Centro de control con permisos de administrador.")
+    return ejecutar(HardwareDebian if th.DEBIAN else Hardware, pedido, "Centro de control", REGISTRO)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

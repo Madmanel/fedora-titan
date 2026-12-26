@@ -18,7 +18,7 @@ wayfire = dependency('wayfire')
 wayfire_011 = wayfire.version().version_compare('>=0.11')
 wlroots = dependency(wayfire_011 ? 'wlroots-0.20' : 'wlroots-0.19')
 if wayfire_011
-    add_project_arguments(['-DTITAN_WAYFIRE_011'], language: ['cpp', 'c'])
+    add_project_arguments(['-DOLIBA_WAYFIRE_011'], language: ['cpp', 'c'])
 endif
 wfconfig = dependency('wf-config')
 

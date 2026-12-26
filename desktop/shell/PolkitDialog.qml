@@ -4,7 +4,7 @@ import Quickshell.Io
 import Quickshell.Wayland
 import Quickshell.Services.Polkit
 
-// Agente PolicyKit de Titan dentro del shell (sustituye a titan-polkit-agent en Python,
+// Agente PolicyKit de Oliba dentro del shell (sustituye a oliba-polkit-agent en Python,
 // que tenía PySide6 cargado todo el rato solo para pedir contraseñas de vez en cuando).
 PanelWindow {
     id: win
@@ -26,7 +26,7 @@ PanelWindow {
     color: "transparent"
     anchors { top: true; bottom: true; left: true; right: true }
     exclusionMode: ExclusionMode.Ignore
-    WlrLayershell.namespace: "titan-polkit"
+    WlrLayershell.namespace: "oliba-polkit"
     WlrLayershell.layer: WlrLayer.Overlay
     WlrLayershell.keyboardFocus: open ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
 
@@ -55,7 +55,7 @@ PanelWindow {
         password = ""; error = ""; busy = false; motivo = ""
         buscar.running = false
         if (!flow) return
-        buscar.command = ["python3", "-s", "-m", "titan_idioma", "permiso", flow.message, flow.actionId]
+        buscar.command = ["python3", "-s", "-m", "oliba_idioma", "permiso", flow.message, flow.actionId]
         buscar.running = true
     }
     Connections {

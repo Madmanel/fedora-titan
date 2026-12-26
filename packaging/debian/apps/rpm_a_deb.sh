@@ -13,7 +13,7 @@ Q="python3, python3-pyside6.qtwidgets, python3-pyside6.qtnetwork, python3-pyside
 MULTIMEDIA="python3-pyside6.qtmultimedia"
 CLAVES="python3-cryptography, python3-keyring"
 declare -A DEPENDE=(
-    [suitekey-comun]="$Q, titan-desktop (>= 1.3-27)"
+    [suitekey-comun]="$Q, oliba-desktop (>= 1.3-27)"
     [musickey]="$MULTIMEDIA, python3-mutagen"
     [radiokey]="$MULTIMEDIA"
     [podcastkey]="$MULTIMEDIA"
@@ -23,9 +23,9 @@ declare -A DEPENDE=(
     [visorstl]="python3-pyside6.qtopengl, python3-pyside6.qtopenglwidgets"
     [pythonkey]="python3-jedi, python3-autopep8, python3-pyflakes"
     [pdfparade]="libnotify-bin, zlib1g"
-    [taskora]="$Q, python3-olefile, libnotify-bin, xdg-utils, titan-desktop"
-    [chat-ligero]="$Q, python3-pyside6.qtwebenginewidgets, python3-pyside6.qtwebenginecore, hicolor-icon-theme, titan-desktop"
-    [connorai]="$Q, python3-pyside6.qtwebenginewidgets, python3-pyside6.qtwebenginecore, python3-pyside6.qtwebchannel, python3-tk, xdg-utils, titan-desktop (>= 1.3-27)"
+    [taskora]="$Q, python3-olefile, libnotify-bin, xdg-utils, oliba-desktop"
+    [chat-ligero]="$Q, python3-pyside6.qtwebenginewidgets, python3-pyside6.qtwebenginecore, hicolor-icon-theme, oliba-desktop"
+    [connorai]="$Q, python3-pyside6.qtwebenginewidgets, python3-pyside6.qtwebenginecore, python3-pyside6.qtwebchannel, python3-tk, xdg-utils, oliba-desktop (>= 1.3-27)"
 )
 
 for r in "$@"; do
@@ -50,7 +50,7 @@ for r in "$@"; do
 Package: $nombre
 Version: $version
 Architecture: $(find "$a" -type f -exec sh -c 'head -c4 "$1" | grep -q ELF' _ {} \; -print -quit | grep -q . && echo amd64 || echo all)
-Maintainer: Titan <titan@localhost>
+Maintainer: Oliba <oliba@localhost>
 Installed-Size: $kib
 Section: misc
 Priority: optional

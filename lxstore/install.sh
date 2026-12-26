@@ -45,7 +45,7 @@ chmod +x "$BINDIR/lxstore"
 # --- 3. Iconos (SVG + PNG generados con Qt si está disponible) ---------------
 install -d "$ICONDIR/scalable/apps" "$ICONDIR/128x128/apps" "$ICONDIR/256x256/apps"
 cp "$SRC_DIR/data/lxstore.svg" "$ICONDIR/scalable/apps/lxstore.svg"
-cp "$SRC_DIR/data/titan-store.svg" "$ICONDIR/scalable/apps/titan-store.svg"
+cp "$SRC_DIR/data/oliba-store.svg" "$ICONDIR/scalable/apps/oliba-store.svg"
 ICONDIR="$ICONDIR" QT_QPA_PLATFORM=offscreen PYTHONPATH="$APPDIR" python3 - <<'PY' >/dev/null 2>&1 || true
 import os
 from PySide6.QtGui import QGuiApplication
@@ -60,10 +60,10 @@ PY
 
 # --- 4. Archivo .desktop ---------------------------------------------------------
 install -d "$APPSDIR"
-sed "s|^Exec=.*|Exec=$BINDIR/lxstore|" "$SRC_DIR/data/lxstore.desktop" > "$APPSDIR/titan-store.desktop"
+sed "s|^Exec=.*|Exec=$BINDIR/lxstore|" "$SRC_DIR/data/lxstore.desktop" > "$APPSDIR/oliba-store.desktop"
 rm -f "$APPSDIR/lxstore.desktop"
 if command -v desktop-file-validate >/dev/null 2>&1; then
-    desktop-file-validate "$APPSDIR/titan-store.desktop" || true
+    desktop-file-validate "$APPSDIR/oliba-store.desktop" || true
 fi
 if command -v update-desktop-database >/dev/null 2>&1; then
     update-desktop-database "$APPSDIR" >/dev/null 2>&1 || true

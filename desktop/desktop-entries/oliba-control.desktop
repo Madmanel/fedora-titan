@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Centro de control
+Comment=Centro de control del escritorio: apariencia, panel, menú, ventanas, GTK y sistema
+Exec=/usr/bin/oliba-control
+Icon=oliba-control
+Terminal=false
+Categories=Settings;DesktopSettings;Qt;
+Keywords=centro;control;ajustes;apariencia;tema;color;fondo;iconos;fuente;panel;barra;menu;categorias;sistema;
+StartupNotify=true
+StartupWMClass=oliba-control
