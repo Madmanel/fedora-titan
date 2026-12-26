@@ -3,7 +3,9 @@
 set -e
 [ "$1" = configure ] || exit 0
 # Antes se llamaba titan-desktop: la pantalla de entrada, el arranque y los enlaces para la sesión que está abierta
-if [ -z "$2" ] && { [ -d /usr/share/titan ] || [ -f /etc/sddm.conf.d/titan.conf ]; }; then
+# Tras volver atrás y actualizar otra vez, dpkg recuerda la versión y $2 no está vacío: por eso se mira también si hay
+# ajustes del paquete antiguo, que el guion retira al acabar
+if [ -f /etc/sddm.conf.d/titan.conf ] || [ -f /etc/default/grub.d/titan.cfg ] || { [ -z "$2" ] && [ -d /usr/share/titan ]; }; then
     /usr/libexec/oliba-traslado-sistema escritorio nuevo || :
     /usr/libexec/oliba-traslado-sistema animacion || :
     viene=1
@@ -17,8 +19,7 @@ if [ -f $f ] && ! grep -q '^IdleInhibitStartupThreshold' $f; then
     sed -i '/^\[fwupd\]/a IdleInhibitStartupThreshold=0' $f || :
 fi
 # opciones de arranque y menú de /etc/default/grub.d/oliba.cfg: si todavía no están, o al venir de una versión con otro menú
-if [ -f /boot/grub/grub.cfg ] && { [ -n "$viene" ] || ! grep -q vt.default_red /boot/grub/grub.cfg ||
-        dpkg --compare-versions "$2" lt-nl 1.3-49+deb3; }; then
+if [ -f /boot/grub/grub.cfg ] && { [ -n "$viene" ] || ! grep -q vt.default_red /boot/grub/grub.cfg; }; then
     update-grub >/dev/null 2>&1 || :
 fi
 # Debian solo lleva hechos los idiomas que se piden: los del escritorio, para poder elegirlos en el Centro de control
@@ -30,7 +31,7 @@ if [ -f /etc/locale.gen ]; then
     [ -z "$faltan" ] || locale-gen >/dev/null || :
 fi
 # Equipos y carpetas de red en Archivos: las respuestas llegan por mDNS. Fedora lo trae abierto; Debian, cerrado
-if dpkg --compare-versions "$2" lt 1.3-52+deb1; then
+if [ -z "$2" ]; then
     if firewall-cmd --state >/dev/null 2>&1; then
         firewall-cmd -q --permanent --zone=public --add-service=mdns || :
         firewall-cmd -q --zone=public --add-service=mdns || :
