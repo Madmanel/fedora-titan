@@ -21,7 +21,7 @@ PanelWindow {
     color: "transparent"
     exclusionMode: ExclusionMode.Ignore
     visible: listo && !(Theme.barVisible && !Theme.panelBottom) && !(active && active.fullscreen)
-    WlrLayershell.namespace: "titan-top-edge"
+    WlrLayershell.namespace: "oliba-top-edge"
     WlrLayershell.layer: WlrLayer.Top
     WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
     mask: Region { item: handle }

@@ -8,7 +8,7 @@ for f in files:
     except Exception:
         continue
     o = t
-    # familia UI de Titan
+    # familia UI de Oliba
     t = t.replace('"Inter"', '"Adwaita Sans"')
     # pesos restantes
     t = re.sub(r'QFont\.Weight\.(?:DemiBold|Bold|ExtraBold|Black)', 'QFont.Weight.Normal', t)
@@ -54,7 +54,7 @@ patch("Tube/app/estilo.py",
                     familia = familias[0]
     return familia''',
       '''def cargar_fuentes():
-    """Titan usa Adwaita Sans, la misma letra del escritorio."""
+    """Oliba usa Adwaita Sans, la misma letra del escritorio."""
     app = QApplication.instance()
     if app is not None and app.font().family():
         return app.font().family()
@@ -66,7 +66,7 @@ s = open(p, encoding="utf-8").read()
 a = s.index("def cargar_fuentes():")
 b = s.index("\n\ndef con_peso(", a)
 new = '''def cargar_fuentes():
-    """Titan usa Adwaita Sans y pesos normales (sin negritas)."""
+    """Oliba usa Adwaita Sans y pesos normales (sin negritas)."""
     global FAMILIA, POR_PESO, PESOS_BASE, PESOS
     app = QApplication.instance()
     FAMILIA = (app.font().family() if app is not None and app.font().family() else "Adwaita Sans")

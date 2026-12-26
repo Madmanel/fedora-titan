@@ -7,10 +7,10 @@ APPS = os.path.join(ROOT, "Apps")
 def read(p): return open(p, encoding="utf-8").read()
 def write(p, s): open(p, "w", encoding="utf-8").write(s)
 
-# 1) Marca visible SuiteKey -> Titan en apps y módulos comunes
+# 1) Marca visible SuiteKey -> Oliba en apps y módulos comunes
 for f in glob.glob(os.path.join(APPS, "**", "*.py"), recursive=True) + glob.glob(os.path.join(COMUN, "**", "*.py"), recursive=True):
     s = read(f); o = s
-    s = s.replace("SuiteKey", "Titan")
+    s = s.replace("SuiteKey", "Oliba")
     # no tocar variables de entorno SUITEKEY_* ni el formato interno de la bóveda
     if s != o:
         write(f, s)
@@ -20,12 +20,12 @@ p = os.path.join(COMUN, "boveda.py")
 s = read(p)
 old = s[s.index("def ruta_por_defecto():"):s.index("\n\ndef existe(")]
 new = '''def ruta_por_defecto():
-    """Dónde vive la bóveda compartida de Titan (se puede cambiar con SUITEKEY_BOVEDA o TITAN_BOVEDA)."""
-    env = os.environ.get("SUITEKEY_BOVEDA") or os.environ.get("TITAN_BOVEDA")
+    """Dónde vive la bóveda compartida de Oliba (se puede cambiar con SUITEKEY_BOVEDA o OLIBA_BOVEDA)."""
+    env = os.environ.get("SUITEKEY_BOVEDA") or os.environ.get("OLIBA_BOVEDA")
     if env:
         return os.path.abspath(os.path.expanduser(env))
     base = os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share")
-    return os.path.join(base, "titan", "boveda", "boveda.json")'''
+    return os.path.join(base, "oliba", "boveda", "boveda.json")'''
 s = s.replace(old, new, 1)
 write(p, s)
 
@@ -34,23 +34,23 @@ p = os.path.join(COMUN, "notas.py")
 s = read(p)
 old = s[s.index("def ruta_por_defecto() -> Path:"):s.index("\n\ndef _ahora()")]
 new = '''def ruta_por_defecto() -> Path:
-    """Notas de Titan en ~/.local/share/titan/notas/notas.json (o SUITEKEY_NOTAS)."""
-    personalizada = os.environ.get("SUITEKEY_NOTAS") or os.environ.get("TITAN_NOTAS")
+    """Notas de Oliba en ~/.local/share/oliba/notas/notas.json (o SUITEKEY_NOTAS)."""
+    personalizada = os.environ.get("SUITEKEY_NOTAS") or os.environ.get("OLIBA_NOTAS")
     if personalizada:
         return Path(personalizada)
     base = os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share")
-    return Path(base) / "titan" / "notas" / "notas.json"'''
+    return Path(base) / "oliba" / "notas" / "notas.json"'''
 s = s.replace(old, new, 1)
 write(p, s)
 
-# 4) abrir.py: abrir con las apps de Titan instaladas (/usr/bin/titan-*)
+# 4) abrir.py: abrir con las apps de Oliba instaladas (/usr/bin/oliba-*)
 p = os.path.join(COMUN, "abrir.py")
 s = read(p)
 old = s[s.index("def _script_app("):s.index("\ndef _lanzar_app(")]
 new = '''def _script_app(nombre_app: str) -> str:
-    """Busca la app de Titan instalada (/usr/bin/titan-*) o el iniciar.sh del disco."""
-    mapa = {"FotosKey": "titan-fotos", "VisorSTL": "titan-visorstl", "TorrentKey": "titan-torrent"}
-    binario = shutil.which(mapa.get(nombre_app, "titan-" + nombre_app.lower().replace("key", "")))
+    """Busca la app de Oliba instalada (/usr/bin/oliba-*) o el iniciar.sh del disco."""
+    mapa = {"FotosKey": "oliba-fotos", "VisorSTL": "oliba-visorstl", "TorrentKey": "oliba-torrent"}
+    binario = shutil.which(mapa.get(nombre_app, "oliba-" + nombre_app.lower().replace("key", "")))
     if binario:
         return binario
     carpeta = SISTEMA / "Apps" / nombre_app
@@ -75,14 +75,14 @@ write(p, s)
 p = os.path.join(COMUN, "boveda_auto.py")
 s = read(p)
 s = s.replace('    ruta = os.path.join(sistema, "Apps", "GitKey", "datos", "ajustes.json")',
-              '    base = os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share")\n    ruta = os.path.join(os.environ.get("GITKEY_DATOS") or os.path.join(base, "titan", "git"), "ajustes.json")')
+              '    base = os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share")\n    ruta = os.path.join(os.environ.get("GITKEY_DATOS") or os.path.join(base, "oliba", "git"), "ajustes.json")')
 write(p, s)
 
 # 6) Mail: caché de ortografía en datos de usuario; base mail.db; textos
 p = os.path.join(APPS, "Mail/app/ortografia.py")
 s = read(p)
 s = s.replace('CACHE = os.path.join(os.path.dirname(AQUI), "datos", "cache")',
-              'CACHE = os.path.join(os.environ.get("MAIL_DATOS") or os.path.join(os.path.expanduser("~/.local/share"), "titan", "mail"), "cache")')
+              'CACHE = os.path.join(os.environ.get("MAIL_DATOS") or os.path.join(os.path.expanduser("~/.local/share"), "oliba", "mail"), "cache")')
 write(p, s)
 
 p = os.path.join(APPS, "Mail/app/almacen.py")
@@ -114,12 +114,12 @@ s = s.replace('"%s · %s" % (__version__, "portátil" if PORTABLE else "instalad
               '"%s · %s" % (__version__, "instalado")')
 write(p, s)
 
-# 9) ConnorAi: seguir el tema claro/oscuro de Titan por defecto
+# 9) ConnorAi: seguir el tema claro/oscuro de Oliba por defecto
 p = os.path.join(APPS, "ConnorAi/connorai.py")
 s = read(p)
 anchor = "# Claves retiradas → tema actual más parecido (para ajustes guardados antiguos)."
-helper = '''def _tema_titan(guardado):
-    """Tema de ConnorAi: si no hay uno propio guardado, sigue el claro/oscuro de Titan."""
+helper = '''def _tema_oliba(guardado):
+    """Tema de ConnorAi: si no hay uno propio guardado, sigue el claro/oscuro de Oliba."""
     if guardado in TEMAS and guardado not in ("sistema", "auto", "suite", ""):
         return guardado
     try:
@@ -137,16 +137,16 @@ s = s.replace('''        tema_guardado = self.settings.get("qt_tema")
         self.tema = tema_guardado if tema_guardado in TEMAS else "grafito"''',
               '''        tema_guardado = self.settings.get("qt_tema")
         tema_guardado = TEMAS_ANTIGUOS.get(tema_guardado, tema_guardado)
-        self.tema = _tema_titan(tema_guardado)''')
+        self.tema = _tema_oliba(tema_guardado)''')
 s = s.replace('''        tema = self.settings.get("qt_tema")
         tema = TEMAS_ANTIGUOS.get(tema, tema)
         self.tema = tema if tema in TEMAS else "grafito"''',
               '''        tema = self.settings.get("qt_tema")
         tema = TEMAS_ANTIGUOS.get(tema, tema)
-        self.tema = _tema_titan(tema)''')
-if "def _tema_titan" in s:
+        self.tema = _tema_oliba(tema)''')
+if "def _tema_oliba" in s:
     # TEMAS and json/Path must exist before helper executes; helper is called at runtime so fine
     pass
 write(p, s)
 
-print("parche titan2 aplicado")
+print("parche oliba2 aplicado")

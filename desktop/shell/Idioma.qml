@@ -24,7 +24,7 @@ Singleton {
 
     FileView {
         id: archivo
-        path: root.idioma === "es" ? "" : (Quickshell.env("TITAN_IDIOMAS") || "/usr/share/titan/idiomas") + "/" + root.idioma + "/shell.json"
+        path: root.idioma === "es" ? "" : (Quickshell.env("OLIBA_IDIOMAS") || "/usr/share/oliba/idiomas") + "/" + root.idioma + "/shell.json"
         blockLoading: true
         printErrors: false
     }

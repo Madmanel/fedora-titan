@@ -17,7 +17,7 @@ with open(os.environ["HOME"] + "/.config/qt-shell/theme.json", "w", encoding="ut
 sys.dont_write_bytecode = True
 AQUI = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(AQUI, "..", "desktop", "bin"))
-_carga = SourceFileLoader("ventana", os.path.join(AQUI, "..", "desktop", "bin", "titan-instalador"))
+_carga = SourceFileLoader("ventana", os.path.join(AQUI, "..", "desktop", "bin", "oliba-instalador"))
 mod = module_from_spec(spec_from_loader("ventana", _carga))
 _carga.exec_module(mod)
 GB = 10 ** 9
@@ -51,7 +51,7 @@ DISCOS = [
 
 def main():
     app = mod.QApplication([])
-    mod.init_app(app, "titan-instalador", "titan-instalador")
+    mod.init_app(app, "oliba-instalador", "oliba-instalador")
     pedidos = []
     mod.Ventana.pedir = lambda self, orden, fn: pedidos.append((orden, fn))
     v = mod.Ventana()

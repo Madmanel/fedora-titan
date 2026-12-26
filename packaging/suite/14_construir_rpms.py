@@ -65,14 +65,14 @@ gtk-update-icon-cache -q -t -f /usr/share/icons/hicolor 2>/dev/null || :
         print("ERROR build", name); print(r.stderr[-1200:]); sys.exit(1)
     print("OK", name)
 
-PUBLICACION = "7"
-# El primer titan-desktop cuyo titan_common trae BarraPestanas y Pestanas (de ahí salen las pestañas)
-ESCRITORIO = "titan-desktop >= 1.3-27"
+PUBLICACION = "8"
+# El primer oliba-desktop cuyo oliba_common trae BarraPestanas y Pestanas (de ahí salen las pestañas)
+ESCRITORIO = "oliba-desktop >= 1.3-49"
 build(COMUN, "1.0", PUBLICACION, "Módulos comunes de las aplicaciones de la suite",
       "Temas, decoración y utilidades compartidas por las aplicaciones de la suite.",
-      "%{_datadir}/titan/suite/Sistema/Python/comun",
-      "mkdir -p %{buildroot}/usr/share/titan/suite/Sistema/Python\n"
-      f"cp -a {STAGE}/usr/share/titan/suite/Sistema/Python/comun %{{buildroot}}/usr/share/titan/suite/Sistema/Python/",
+      "%{_datadir}/oliba/suite/Sistema/Python/comun",
+      "mkdir -p %{buildroot}/usr/share/oliba/suite/Sistema/Python\n"
+      f"cp -a {STAGE}/usr/share/oliba/suite/Sistema/Python/comun %{{buildroot}}/usr/share/oliba/suite/Sistema/Python/",
       requires=("python3", ESCRITORIO))
 
 for slug, name, src, req in APPS:
@@ -81,7 +81,7 @@ for slug, name, src, req in APPS:
     pkg = PAQUETES[slug]
     fichero = "medianas-cliente" if slug == "medianas" else slug
     reqs = [f"{COMUN} >= 1.0-{PUBLICACION}"] + ([r.strip() for r in req.split(",") if r.strip()] if req else [])
-    files = [f"%{{_datadir}}/titan/suite/Sistema/Apps/{src}", f"%{{_libexecdir}}/{slug}",
+    files = [f"%{{_datadir}}/oliba/suite/Sistema/Apps/{src}", f"%{{_libexecdir}}/{slug}",
              f"%{{_datadir}}/applications/{fichero}.desktop"]
     if slug == "pdfparade":
         files.append("%{_datadir}/applications/PdfParade.desktop")
@@ -90,10 +90,10 @@ for slug, name, src, req in APPS:
         for f in os.listdir(d) if os.path.isdir(d) else []:
             if f.startswith(f"{pkg}."):
                 files.append(f"%{{_datadir}}/icons/hicolor/{base.split('/hicolor/',1)[1]}/{f}")
-    install = ("mkdir -p %{buildroot}/usr/share/titan/suite/Sistema/Apps %{buildroot}/usr/libexec "
+    install = ("mkdir -p %{buildroot}/usr/share/oliba/suite/Sistema/Apps %{buildroot}/usr/libexec "
                "%{buildroot}/usr/share/applications %{buildroot}/usr/share/icons/hicolor/scalable/apps "
                "%{buildroot}/usr/share/icons/hicolor/256x256/apps\n"
-               f"cp -a {STAGE}/usr/share/titan/suite/Sistema/Apps/{src} %{{buildroot}}/usr/share/titan/suite/Sistema/Apps/\n"
+               f"cp -a {STAGE}/usr/share/oliba/suite/Sistema/Apps/{src} %{{buildroot}}/usr/share/oliba/suite/Sistema/Apps/\n"
                f"install -m 755 {STAGE}/usr/libexec/{slug} %{{buildroot}}/usr/libexec/\n"
                f"install -m 644 {STAGE}/usr/share/applications/{fichero}.desktop %{{buildroot}}/usr/share/applications/\n")
     if slug == "pdfparade":

@@ -1,9 +1,9 @@
 #!/bin/sh
 # Deja el nuevo Visor de imágenes como predeterminado y retira la app antigua del usuario.
 set -e
-rm -f "$HOME/.local/share/applications/titan-images.desktop" \
-      "$HOME/.local/share/qt-desktop/bin/titan-images" \
-      "$HOME/.local/share/icons/hicolor/scalable/apps/titan-images.svg"
+rm -f "$HOME/.local/share/applications/oliba-images.desktop" \
+      "$HOME/.local/share/qt-desktop/bin/oliba-images" \
+      "$HOME/.local/share/icons/hicolor/scalable/apps/oliba-images.svg"
 python3 - <<'PY'
 import os
 p = os.path.expanduser("~/.config/mimeapps.list")
@@ -12,7 +12,7 @@ try:
     lineas = open(p, encoding="utf-8").read().splitlines()
 except OSError:
     pass
-lineas = [l.replace("titan-images.desktop", "visor-imagenes.desktop").replace("=fotos.desktop", "=visor-imagenes.desktop")
+lineas = [l.replace("oliba-images.desktop", "visor-imagenes.desktop").replace("=fotos.desktop", "=visor-imagenes.desktop")
           for l in lineas]
 if "[Default Applications]" not in lineas:
     lineas += ["[Default Applications]"]

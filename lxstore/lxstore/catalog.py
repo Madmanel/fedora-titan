@@ -26,7 +26,7 @@ from html import escape as _html_escape
 from pathlib import Path
 from typing import Callable, Iterable, Optional
 
-import titan_idioma
+import oliba_idioma
 
 from .models import (
     AppEntry,
@@ -40,7 +40,7 @@ from .models import (
     source_priority,
 )
 
-IDIOMA = titan_idioma.actual()
+IDIOMA = oliba_idioma.actual()
 XML_LANG = "{http://www.w3.org/XML/1998/namespace}lang"
 CACHE_SCHEMA = 8
 

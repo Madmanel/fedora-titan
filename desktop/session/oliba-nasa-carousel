@@ -1,0 +1,184 @@
+#!/usr/bin/python3 -s
+"""Carrusel de fondos de pantalla de Oliba con las imágenes de ~/Imágenes."""
+import fcntl
+import json
+import os
+import random
+import signal
+import sys
+import time
+
+from oliba_idioma import carpeta
+
+HOME = os.path.expanduser("~")
+IMG_DIR = carpeta("PICTURES", "Imágenes")
+SKIP_DIRS = {"Capturas", "Captures", "Screenshots"}   # las capturas de pantalla no son fondos (traducir al mostrar)
+SYS_IMG_DIR = "/usr/share/backgrounds/oliba"   # si el usuario no tiene imágenes
+CONFIG = os.path.join(HOME, ".config/qt-shell/nasa-carousel.json")
+STATE = os.path.join(HOME, ".cache/oliba-nasa-carousel.json")
+THEME = os.path.join(HOME, ".config/qt-shell/theme.json")
+PCMANFM = os.path.join(HOME, ".config/pcmanfm-qt/lxqt/settings.conf")
+LOCK = os.path.join(HOME, ".cache/oliba-nasa-carousel.lock")
+EXTS = (".jpg", ".jpeg", ".png", ".webp")
+
+DEFAULTS = {
+    "enabled": True,
+    "interval_minutes": 10,
+    "shuffle": False,
+}
+
+
+def load_json(path, default):
+    try:
+        with open(path, encoding="utf-8") as fh:
+            d = json.load(fh)
+        return d if isinstance(d, dict) else default
+    except Exception:
+        return default
+
+
+def save_json(path, data):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        json.dump(data, fh, indent=2, ensure_ascii=False)
+        fh.write("\n")
+    os.replace(tmp, path)
+
+
+def load_config():
+    cfg = dict(DEFAULTS)
+    cfg.update(load_json(CONFIG, {}))
+    try:
+        cfg["interval_minutes"] = max(1, min(1440, int(cfg.get("interval_minutes", 10))))
+    except Exception:
+        cfg["interval_minutes"] = 10
+    cfg["enabled"] = bool(cfg.get("enabled", True))
+    cfg["shuffle"] = bool(cfg.get("shuffle", False))
+    return cfg
+
+
+def list_images():
+    for base, fin in ((IMG_DIR, EXTS), (SYS_IMG_DIR, ("-claro.png", "-claro.jpg"))):   # de los de serie, uno por pareja
+        found = []
+        for folder, dirs, names in os.walk(base):
+            dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS and not d.startswith("."))
+            found += [os.path.join(folder, n) for n in sorted(names)
+                      if n.lower().endswith(fin) and not n.startswith(".")
+                      and os.path.isfile(os.path.join(folder, n))]
+        if found:
+            return found
+    return []
+
+
+def apply_wallpaper(path):
+    # theme.json (Quickshell)
+    d = load_json(THEME, {})
+    d["wallpaper"] = path
+    noche = path.replace("-claro.", "-oscuro.")
+    if noche != path and os.path.isfile(noche):   # los de serie van por parejas, de día y de noche
+        d["wallpaper_dark"] = noche
+    elif "wallpaper_dark" in d:
+        d["wallpaper_dark"] = path
+    save_json(THEME, d)
+    # pcmanfm-qt
+    try:
+        if os.path.exists(PCMANFM):
+            lines = open(PCMANFM, encoding="utf-8", errors="ignore").read().splitlines()
+            out, in_desktop, done = [], False, False
+            for ln in lines:
+                s = ln.strip()
+                if s.startswith("["):
+                    in_desktop = (s == "[Desktop]")
+                    out.append(ln)
+                    continue
+                if in_desktop and s.startswith("Wallpaper="):
+                    out.append("Wallpaper=" + path)
+                    done = True
+                    continue
+                out.append(ln)
+            if not done:
+                out.append("Wallpaper=" + path)
+            tmp = PCMANFM + ".tmp"
+            open(tmp, "w", encoding="utf-8").write("\n".join(out) + "\n")
+            os.replace(tmp, PCMANFM)
+    except Exception:
+        pass
+
+
+def next_wallpaper():
+    images = list_images()
+    if not images:
+        return None
+    cfg = load_config()
+    state = load_json(STATE, {})
+    last = state.get("last")
+    if cfg.get("shuffle"):
+        choices = [p for p in images if p != last] or images
+        path = random.choice(choices)
+    else:
+        if last in images:
+            idx = (images.index(last) + 1) % len(images)
+        else:
+            try:
+                idx = (int(state.get("index", -1)) + 1) % len(images)
+            except Exception:
+                idx = 0
+        path = images[idx]
+    apply_wallpaper(path)
+    try:
+        state["index"] = images.index(path)
+    except Exception:
+        state["index"] = 0
+    state["last"] = path
+    state["updated"] = int(time.time())
+    save_json(STATE, state)
+    return path
+
+
+def daemon():
+    os.makedirs(os.path.dirname(LOCK), exist_ok=True)
+    lock_fh = open(LOCK, "w")
+    try:
+        fcntl.flock(lock_fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return 0
+    next_run = 0.0
+    while True:
+        cfg = load_config()
+        if not cfg.get("enabled", True):
+            return 0   # al activarlo, el Centro de control lo vuelve a arrancar
+        now = time.time()
+        if next_run == 0.0 or now >= next_run:
+            next_wallpaper()
+            next_run = now + cfg["interval_minutes"] * 60
+        time.sleep(min(5.0, max(0.2, next_run - time.time())))
+
+
+def main():
+    args = sys.argv[1:]
+    if "--next" in args:
+        p = next_wallpaper()
+        if p:
+            print(p)
+        return 0 if p else 1
+    if "--status" in args:
+        cfg = load_config()
+        state = load_json(STATE, {})
+        print(f"activo={cfg['enabled']} intervalo={cfg['interval_minutes']} min imágenes={len(list_images())}")
+        print("último:", state.get("last", "(ninguno)"))
+        return 0
+    if "--daemon" in args or "--loop" in args:
+        try:
+            return daemon()
+        except KeyboardInterrupt:
+            return 0
+    # por defecto: siguiente imagen
+    p = next_wallpaper()
+    if p:
+        print(p)
+    return 0 if p else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

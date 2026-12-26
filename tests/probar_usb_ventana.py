@@ -13,10 +13,10 @@ os.environ["HOME"] = tempfile.mkdtemp(prefix="prueba-usb-")
 sys.dont_write_bytecode = True
 AQUI = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [AQUI, os.path.join(AQUI, "..", "desktop", "bin")]
-import titan_usb as tu  # noqa: E402
+import oliba_usb as tu  # noqa: E402
 from probar_usb import M, iso  # noqa: E402
 
-_carga = SourceFileLoader("ventana", os.path.join(AQUI, "..", "desktop", "bin", "titan-usb"))
+_carga = SourceFileLoader("ventana", os.path.join(AQUI, "..", "desktop", "bin", "oliba-usb"))
 mod = module_from_spec(spec_from_loader("ventana", _carga))
 _carga.exec_module(mod)
 conectados = []

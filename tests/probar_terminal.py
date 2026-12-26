@@ -14,7 +14,7 @@ os.environ["XDG_CONFIG_HOME"] = os.environ["HOME"]
 sys.dont_write_bytecode = True
 AQUI = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(AQUI, "..", "desktop", "bin"))
-_ruta = os.environ.get("TITAN_TERMINAL") or os.path.join(AQUI, "..", "desktop", "bin", "titan-terminal")
+_ruta = os.environ.get("OLIBA_TERMINAL") or os.path.join(AQUI, "..", "desktop", "bin", "oliba-terminal")
 _carga = SourceFileLoader("terminal", _ruta)
 mod = module_from_spec(spec_from_loader("terminal", _carga))
 _carga.exec_module(mod)

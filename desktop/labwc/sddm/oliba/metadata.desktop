@@ -1,0 +1,10 @@
+[SddmGreeterTheme]
+Name=Oliba
+Description=Pantalla de inicio de la sesión de Oliba
+Type=sddm-theme
+Version=1.0
+MainScript=Main.qml
+ConfigFile=theme.conf
+Theme-Id=oliba
+Theme-API=2.0
+QtVersion=6

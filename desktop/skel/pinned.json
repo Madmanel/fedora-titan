@@ -1,11 +1,11 @@
 {
   "pinned": [
-    "titan-terminal",
+    "oliba-terminal",
     "google-chrome",
     "chatgpt",
     "ai.opencode.desktop",
     "com.anthropic.Claude",
-    "titan-files",
-    "titan-control"
+    "oliba-files",
+    "oliba-control"
   ]
 }

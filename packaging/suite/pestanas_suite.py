@@ -1,11 +1,11 @@
-"""Pestañas de las apps de la suite sobre el componente común del escritorio (titan_common.BarraPestanas).
+"""Pestañas de las apps de la suite sobre el componente común del escritorio (oliba_common.BarraPestanas).
 
 El dibujo y las medidas (estilo Chrome) son los de ahí; aquí solo está lo que las apps ya esperaban de sus
 pestañas antiguas: secciones con icono y contador, y conversaciones con título editable y avisos."""
 from PySide6.QtCore import QEvent, QObject, QPoint, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import QLineEdit
-from titan_common import BarraPestanas
+from oliba_common import BarraPestanas
 
 
 class Barra(BarraPestanas):

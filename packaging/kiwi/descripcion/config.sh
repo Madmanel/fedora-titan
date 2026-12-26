@@ -15,10 +15,8 @@ ANSI_COLOR="0;38;2;0;122;255"
 LOGO=fedora-logo-icon
 CPE_NAME="cpe:/o:fedoraproject:fedora:45"
 DEFAULT_HOSTNAME="oliba"
-HOME_URL="https://github.com/Madmanel/fedora-titan"
-BUG_REPORT_URL="https://github.com/Madmanel/fedora-titan/issues"
 VARIANT="Oliba"
-VARIANT_ID=titan
+VARIANT_ID=oliba
 EOF
 
 # ---- Limpieza propia de cada equipo
@@ -26,33 +24,33 @@ echo uninitialized > /etc/machine-id
 rm -f /var/lib/systemd/random-seed
 
 # ---- Memoria: usar poco el intercambio
-echo 'vm.swappiness = 10' > /etc/sysctl.d/90-titan-swappiness.conf
+echo 'vm.swappiness = 10' > /etc/sysctl.d/90-oliba-swappiness.conf
 
-# ---- Sesión en vivo: usuario liveuser, entra solo en Titan
-cat > /usr/libexec/livesys/sessions.d/livesys-titan <<'EOF'
+# ---- Sesión en vivo: usuario liveuser, entra solo en Oliba
+cat > /usr/libexec/livesys/sessions.d/livesys-oliba <<'EOF'
 #!/usr/bin/sh
 # Sesión en vivo de Oliba
 cat > /etc/sddm.conf.d/90-live.conf <<'SDDM'
 [Autologin]
 User=liveuser
-Session=titan.desktop
+Session=oliba.desktop
 SDDM
 EOF
-chmod 755 /usr/libexec/livesys/sessions.d/livesys-titan
-echo 'livesys_session="titan"' > /etc/sysconfig/livesys
+chmod 755 /usr/libexec/livesys/sessions.d/livesys-oliba
+echo 'livesys_session="oliba"' > /etc/sysconfig/livesys
 
-# ---- Solo la sesión Titan
-find /usr/share/wayland-sessions /usr/share/xsessions -name '*.desktop' ! -name titan.desktop -delete 2>/dev/null || :
+# ---- Solo la sesión Oliba
+find /usr/share/wayland-sessions /usr/share/xsessions -name '*.desktop' ! -name oliba.desktop -delete 2>/dev/null || :
 
-# ---- RAM en reposo: el resto de recortes van en titan-desktop (desde la 1.3-28)
-# Carpetas personales cifradas de systemd: Titan no las usa (4 MB). Solo en la ISO: en un Fedora
+# ---- RAM en reposo: el resto de recortes van en oliba-desktop (desde la 1.3-28)
+# Carpetas personales cifradas de systemd: Oliba no las usa (4 MB). Solo en la ISO: en un Fedora
 # ya instalado alguien puede estar usándolas.
 systemctl mask systemd-homed.service systemd-userdbd.socket systemd-userdbd.service
 
 # ---- Google Chrome: se instala desde el repositorio de Google (Tienda o primer arranque)
 # El archivo del repositorio lo trae fedora-workstation-repositories, apagado; aquí solo se enciende
 mkdir -p /etc/dnf/repos.override.d
-printf '[google-chrome]\nenabled=1\n' > /etc/dnf/repos.override.d/50-titan.repo
+printf '[google-chrome]\nenabled=1\n' > /etc/dnf/repos.override.d/50-oliba.repo
 dnf5 repo list --enabled | /usr/bin/grep -q google-chrome
 cat > /usr/share/swcatalog/xml/google-chrome.xml <<'EOF'
 <?xml version="1.0" encoding="UTF-8"?>
@@ -74,7 +72,7 @@ cat > /usr/share/swcatalog/xml/google-chrome.xml <<'EOF'
 EOF
 
 # ---- LibreOffice: abre directamente el documento, sin asistente de bienvenida ni consejos
-cat > /usr/lib64/libreoffice/share/registry/titan.xcd <<'EOF'
+cat > /usr/lib64/libreoffice/share/registry/oliba.xcd <<'EOF'
 <?xml version="1.0" encoding="UTF-8"?>
 <oor:data xmlns:oor="http://openoffice.org/2001/registry" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
 <dependency file="main"/>
@@ -84,9 +82,9 @@ cat > /usr/lib64/libreoffice/share/registry/titan.xcd <<'EOF'
 EOF
 
 # ---- Animación de arranque (kiwi genera el initramfs después de este guion)
-plymouth-set-default-theme linux-titan
+plymouth-set-default-theme oliba
 # El menú de la ISO necesita un tipo de letra, y kiwi copia la carpeta del tema entera
-cp /usr/share/grub/unicode.pf2 /usr/share/grub/themes/linux-titan/
+cp /usr/share/grub/unicode.pf2 /usr/share/grub/themes/oliba/
 
 passwd -d root
 passwd -l root

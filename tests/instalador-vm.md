@@ -1,6 +1,6 @@
 # Probar el instalador de principio a fin
 
-Nunca en un disco real. Hace falta una ISO con este `titan-desktop` dentro y una máquina virtual con un disco vacío
+Nunca en un disco real. Hace falta una ISO con este `oliba-desktop` dentro y una máquina virtual con un disco vacío
 de 30 GB o más.
 
 1. **Disco vacío, UEFI**: instalar con «Usar todo el disco», reiniciar sin la ISO, entrar con la cuenta creada.

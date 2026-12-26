@@ -60,27 +60,27 @@ for slug, name, src, cats, desc, iconrel, env, kind, requires in APPS_META:
     lines = ["#!/bin/sh", f"# {name}", f'DATA="${{XDG_DATA_HOME:-$HOME/.local/share}}/{slug}"',
              'mkdir -p "$DATA"', "export QT_QPA_PLATFORMTHEME=lxqt"]
     if kind == "main":
-        lines += ['export PYTHONPATH="/usr/share/titan/suite/Sistema/Python/comun${PYTHONPATH:+:$PYTHONPATH}"']
+        lines += ['export PYTHONPATH="/usr/share/oliba/suite/Sistema/Python/comun${PYTHONPATH:+:$PYTHONPATH}"']
         for var, _val in env.items():
             lines.append(f'export {var}="$DATA"')
-        lines.append(f'exec /usr/bin/python3 -s /usr/share/titan/suite/Sistema/Apps/{src}/app/main.py "$@"')
+        lines.append(f'exec /usr/bin/python3 -s /usr/share/oliba/suite/Sistema/Apps/{src}/app/main.py "$@"')
     elif kind == "python":
-        lines += ['export PYTHONPATH="/usr/share/titan/suite/Sistema/Apps/Python/app:/usr/share/titan/suite/Sistema/Python/comun${PYTHONPATH:+:$PYTHONPATH}"',
+        lines += ['export PYTHONPATH="/usr/share/oliba/suite/Sistema/Apps/Python/app:/usr/share/oliba/suite/Sistema/Python/comun${PYTHONPATH:+:$PYTHONPATH}"',
                   'exec /usr/bin/python3 -s -m pythonkey "$@"']
     elif kind == "medianas":
         # La sesión sigue en ~/.config/medianas-cliente (la misma de siempre). XDG_DATA_HOME aparte:
         # el programa se crea su propio lanzador ahí y saldría repetido en el menú.
         lines += ['export XDG_DATA_HOME="$DATA/xdg"', 'mkdir -p "$DATA/xdg"',
                   'export MEDIANAS_APP_ID="medianas-cliente"', 'export MEDIANAS_APP_NOMBRE="MediaNAS"',
-                  *una_ventana("/usr/share/titan/suite/Sistema/Apps/MediaNAS/medianas-cliente", "medianas-cliente")]
+                  *una_ventana("/usr/share/oliba/suite/Sistema/Apps/MediaNAS/medianas-cliente", "medianas-cliente")]
     elif kind == "pdfparade":
         # Lleva su propio Qt, sin el tema de LXQt: con el portal sabe si el escritorio está en oscuro
         lines += ['export QT_QPA_PLATFORMTHEME=xdgdesktopportal',
                   'export XDG_CONFIG_HOME="$DATA/config"', 'export XDG_CACHE_HOME="$DATA/cache"',
                   'mkdir -p "$DATA/config" "$DATA/cache"',
-                  *una_ventana("/usr/share/titan/suite/Sistema/Apps/PdfParade/PdfParade", "PdfParade")]
+                  *una_ventana("/usr/share/oliba/suite/Sistema/Apps/PdfParade/PdfParade", "PdfParade")]
     elif kind == "taskora":
-        lines.append('exec /usr/share/titan/suite/Sistema/Apps/Taskora/taskora-linux-amd64 -datos "$DATA" "$@"')
+        lines.append('exec /usr/share/oliba/suite/Sistema/Apps/Taskora/taskora-linux-amd64 -datos "$DATA" "$@"')
     wp = os.path.join(LIBEXEC, slug)
     open(wp, "w").write("\n".join(lines) + "\n")
     os.chmod(wp, 0o755)

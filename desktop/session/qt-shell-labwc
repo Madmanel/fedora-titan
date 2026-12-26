@@ -1,5 +1,5 @@
 #!/bin/sh
-# Sesión «Titan»: labwc gestiona ventanas, entrada y gráfica; el panel y el lanzador
+# Sesión «Oliba»: labwc gestiona ventanas, entrada y gráfica; el panel y el lanzador
 # son QML (Quickshell). Independiente de qt-shell.
 #   qt-shell-labwc              arranca la sesión (la llama la pantalla de inicio)
 #   qt-shell-labwc panel        panel; lo relanza si se cae
@@ -29,7 +29,7 @@ modo)
     exec /usr/bin/python3 -s "$BASE/modo.py" "$2" ;;
 bloquear)
     # Vuelve cuando la pantalla ya está bloqueada (lo necesita swayidle antes de suspender)
-    f="${XDG_RUNTIME_DIR:?}/titan-bloqueada"
+    f="${XDG_RUNTIME_DIR:?}/oliba-bloqueada"
     exec 9>"$f.lock"
     flock -n 9 || exit 0          # ya está bloqueada
     rm -f "$f"
@@ -42,7 +42,7 @@ _bloqueo)
     # Hereda el cerrojo (fd 9). Si la pantalla de bloqueo se cae, la sesión sigue bloqueada: se reabre
     n=0
     while [ "$n" -lt 5 ]; do
-        quickshell --no-color -p "$SHELL_DIR/bloqueo.qml" && { rm -f "$XDG_RUNTIME_DIR/titan-bloqueada"; exit 0; }
+        quickshell --no-color -p "$SHELL_DIR/bloqueo.qml" && { rm -f "$XDG_RUNTIME_DIR/oliba-bloqueada"; exit 0; }
         [ -n "$LABWC_PID" ] && ! kill -0 "$LABWC_PID" 2>/dev/null && exit 0
         n=$((n + 1)); sleep 0.5
     done
@@ -51,22 +51,22 @@ emergencia)
     # Menú de Ctrl+Alt+Supr. Lo lanza Wayfire directamente, no el shell: se abre aunque este
     # se haya colgado, y no queda nada en memoria al cerrarlo. Otra pulsación lo cierra.
     d="${XDG_RUNTIME_DIR:?}"
-    exec 8>"$d/titan-bloqueada.lock"
+    exec 8>"$d/oliba-bloqueada.lock"
     flock -n 8 || exit 0          # pantalla bloqueada
     exec 8>&-
-    exec 9>"$d/titan-emergencia.lock"
+    exec 9>"$d/oliba-emergencia.lock"
     if ! flock -n 9; then
-        kill "$(cat "$d/titan-emergencia.pid" 2>/dev/null)" 2>/dev/null
+        kill "$(cat "$d/oliba-emergencia.pid" 2>/dev/null)" 2>/dev/null
         exit 0
     fi
     quickshell --no-color -p "$SHELL_DIR/emergencia.qml" 9>&- >/dev/null 2>&1 &
     pid=$!
-    echo "$pid" >"$d/titan-emergencia.pid"
+    echo "$pid" >"$d/oliba-emergencia.pid"
     wait "$pid"; r=$?
-    rm -f "$d/titan-emergencia.pid"
+    rm -f "$d/oliba-emergencia.pid"
     exec 9>&-
     # 143: cerrado con otra pulsación. Con cualquier otro fallo, directo al monitor
-    [ "$r" -eq 0 ] || [ "$r" -eq 143 ] || exec titan-monitor --aplicaciones
+    [ "$r" -eq 0 ] || [ "$r" -eq 143 ] || exec oliba-monitor --aplicaciones
     exit 0 ;;
 captura)
     d="$(xdg-user-dir PICTURES 2>/dev/null || echo "$HOME")"
@@ -99,7 +99,7 @@ for c in /sys/class/drm/card[0-9]; do
     break
 done
 # modo.py cambia los colores de las barras: se trabaja sobre una copia, no sobre /usr
-CONF="${XDG_RUNTIME_DIR:?}/titan-labwc"
+CONF="${XDG_RUNTIME_DIR:?}/oliba-labwc"
 rm -rf "$CONF"; cp -r "$BASE/config" "$CONF"
 trap 'rm -rf "$CONF"' EXIT
 /usr/bin/python3 -s "$BASE/modo.py" actual >/dev/null 2>&1 || true

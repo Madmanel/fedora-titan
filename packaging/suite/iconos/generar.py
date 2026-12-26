@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-"""Iconos de las apps con el estilo de los de Titan: degradado en diagonal, esquinas redondeadas y
+"""Iconos de las apps con el estilo de los de Oliba: degradado en diagonal, esquinas redondeadas y
 símbolo blanco. Uso: python3 generar.py → escribe un SVG por paquete junto a este archivo."""
 import os
 

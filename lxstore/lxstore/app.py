@@ -11,7 +11,7 @@ from PySide6.QtGui import QColor, QIcon, QPalette
 from PySide6.QtWidgets import QApplication, QProxyStyle, QStyle
 
 
-class TitanDialogStyle(QProxyStyle):
+class OlibaDialogStyle(QProxyStyle):
     """Evita los iconos antiguos en los botones de los diálogos estándar."""
 
     def styleHint(self, hint, option=None, widget=None, data=None):
@@ -22,26 +22,26 @@ class TitanDialogStyle(QProxyStyle):
         return super().styleHint(hint, option, widget, data)
 
 
-def aplicar_tema_dialogos_titan(app: QApplication) -> None:
-    """Paleta de Titan (claro/oscuro), traducción de los botones de Qt y estilo de diálogos."""
+def aplicar_tema_dialogos_oliba(app: QApplication) -> None:
+    """Paleta de Oliba (claro/oscuro), traducción de los botones de Qt y estilo de diálogos."""
     try:
         base = app.style()
-        if not isinstance(base, TitanDialogStyle):
-            app.setStyle(TitanDialogStyle(base))
+        if not isinstance(base, OlibaDialogStyle):
+            app.setStyle(OlibaDialogStyle(base))
     except Exception:
         pass
     try:
-        if not getattr(app, "_titan_traductores", None):
+        if not getattr(app, "_oliba_traductores", None):
             directorio = QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)
             trs = []
-            for nombre in ("qtbase_" + titan_idioma.actual(), "qt_" + titan_idioma.actual()):
+            for nombre in ("qtbase_" + oliba_idioma.actual(), "qt_" + oliba_idioma.actual()):
                 ruta = os.path.join(directorio, nombre + ".qm")
                 if os.path.isfile(ruta):
                     tr = QTranslator(app)
                     if tr.load(ruta):
                         app.installTranslator(tr)
                         trs.append(tr)
-            app._titan_traductores = trs
+            app._oliba_traductores = trs
     except Exception:
         pass
     try:
@@ -76,8 +76,8 @@ def aplicar_tema_dialogos_titan(app: QApplication) -> None:
     except Exception:
         pass
 
-import titan_idioma
-from titan_common import seguir_modo
+import oliba_idioma
+from oliba_common import seguir_modo
 
 from . import APP_DESKTOP_ID, APP_ID, APP_NAME, APP_VERSION, icons
 from .context import AppContext
@@ -197,11 +197,11 @@ def main(argv: list[str] | None = None) -> int:
 
     QApplication.setAttribute(Qt.ApplicationAttribute.AA_DontShowIconsInMenus, False)
     app = QApplication(argv)
-    aplicar_tema_dialogos_titan(app)
+    aplicar_tema_dialogos_oliba(app)
     # Claro/oscuro y acento en vivo: la paleta nueva hace que ThemeWatcher rehaga la ventana
-    seguir_modo(lambda _oscuro: aplicar_tema_dialogos_titan(app))
+    seguir_modo(lambda _oscuro: aplicar_tema_dialogos_oliba(app))
     app.setApplicationDisplayName(APP_NAME)
-    # Nombre de escritorio (para que Wayland asocie la ventana con titan-store.desktop)
+    # Nombre de escritorio (para que Wayland asocie la ventana con oliba-store.desktop)
     try:
         app.setDesktopFileName(APP_ID)
     except AttributeError:  # pragma: no cover

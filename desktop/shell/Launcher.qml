@@ -599,7 +599,7 @@ Sheet {
             }
             RoundBtn {
                 tip: "Centro de control"
-                onClicked: { Quickshell.execDetached(["titan-control"]); root.open = false }
+                onClicked: { Quickshell.execDetached(["oliba-control"]); root.open = false }
                 Glyph { anchors.centerIn: parent; name: "emblem-system-symbolic"; implicitSize: 18 }
             }
             RoundBtn {
@@ -783,7 +783,7 @@ Sheet {
                     onTriggered: {
                         if (ctxMenu.targetApp) {
                             var appId = ctxMenu.targetApp.id
-                            Quickshell.execDetached([Quickshell.env("HOME") + "/.local/share/qt-desktop/bin/titan-app-remove", appId])
+                            Quickshell.execDetached([Quickshell.env("HOME") + "/.local/share/qt-desktop/bin/oliba-app-remove", appId])
                         }
                         ctxMenu.close()
                     }

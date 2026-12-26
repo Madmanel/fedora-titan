@@ -4,7 +4,7 @@ from rutas import REPO
 from rutas import SISTEMA as ROOT
 APPS = os.path.join(ROOT, "Apps")
 # Icono de la app antigua (Visor de imágenes) para la nueva app
-old_icon = os.path.join(REPO, "desktop/icons/titan-images.svg")
+old_icon = os.path.join(REPO, "desktop/icons/oliba-images.svg")
 fotos_icon = os.path.join(APPS, "Fotos/app/recursos/fotoskey.svg")
 shutil.copy2(old_icon, fotos_icon)
 
