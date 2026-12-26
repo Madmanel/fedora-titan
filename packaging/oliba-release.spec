@@ -10,6 +10,7 @@ Provides:       system-release(45)
 Provides:       fedora-release = 45-14
 Provides:       fedora-release-identity = 45-14
 Provides:       fedora-release-variant = 45-14
+# Antes se llamaba titan-release
 Obsoletes:      titan-release < 45-2
 Conflicts:      fedora-release-identity-lxqt
 Conflicts:      fedora-release-lxqt

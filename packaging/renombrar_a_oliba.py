@@ -58,6 +58,8 @@ def main():
                     antes = fh.read()
             except (UnicodeDecodeError, OSError):
                 continue
+            if re.search(r"Antes se llamaba \S*titan", antes):      # paquetes ya cambiados, que sustituyen al antiguo
+                continue
             despues = cambiar(antes)
             if despues != antes:
                 textos += 1
