@@ -65,9 +65,9 @@ gtk-update-icon-cache -q -t -f /usr/share/icons/hicolor 2>/dev/null || :
         print("ERROR build", name); print(r.stderr[-1200:]); sys.exit(1)
     print("OK", name)
 
-PUBLICACION = "7"
+PUBLICACION = "8"
 # El primer oliba-desktop cuyo oliba_common trae BarraPestanas y Pestanas (de ahí salen las pestañas)
-ESCRITORIO = "oliba-desktop >= 1.3-27"
+ESCRITORIO = "oliba-desktop >= 1.3-49"
 build(COMUN, "1.0", PUBLICACION, "Módulos comunes de las aplicaciones de la suite",
       "Temas, decoración y utilidades compartidas por las aplicaciones de la suite.",
       "%{_datadir}/oliba/suite/Sistema/Python/comun",

@@ -11,7 +11,7 @@ from rutas import LOCALES, REPO, TRABAJO
 
 ORIGEN = os.path.join(os.path.dirname(REPO), "ConnorAi")
 COPIA = os.path.join(TRABAJO, "connorai")
-PUBLICACION = "19"
+PUBLICACION = "20"
 if not os.path.isdir(ORIGEN):
     raise SystemExit(f"No está {ORIGEN}")
 shutil.rmtree(COPIA, ignore_errors=True)
@@ -59,6 +59,12 @@ cambiar("connorai.py", [
     ('self._tarjeta("Perfil y versión",', 'self._tarjeta("Copia de seguridad",', 1),
     ('f"ConnorAi {VERSION} · Copia de seguridad de proveedores, ajustes y conversaciones.")',
      '"Guarda en un archivo tus proveedores, ajustes y conversaciones, o recupéralos.")', 1),
+])
+
+# La barra de título la pone el escritorio, que ahora se llama Oliba
+cambiar("connorai.py", [
+    ("En el escritorio Titan la ventana", "En el escritorio Oliba la ventana", 1),
+    ('return "titan" in os.environ.get("XDG_CURRENT_DESKTOP"', 'return "oliba" in os.environ.get("XDG_CURRENT_DESKTOP"', 1),
 ])
 
 cambiar("connorai.py", [
