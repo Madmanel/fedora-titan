@@ -1,17 +1,16 @@
 %global debug_package %{nil}
 Name:           oliba-release
 Version:        45
-Release:        1%{?dist}
+Release:        2%{?dist}
 Summary:        Identidad de la distribución Oliba
 License:        MIT
 BuildArch:      noarch
-URL:            https://github.com/Madmanel/fedora-titan
 Provides:       system-release
 Provides:       system-release(45)
 Provides:       fedora-release = 45-14
 Provides:       fedora-release-identity = 45-14
 Provides:       fedora-release-variant = 45-14
-Provides:       oliba-release = 45-1
+Obsoletes:      titan-release < 45-2
 Conflicts:      fedora-release-identity-lxqt
 Conflicts:      fedora-release-lxqt
 Obsoletes:      fedora-release-identity-lxqt < 45-15

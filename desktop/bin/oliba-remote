@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
     QToolButton, QVBoxLayout, QWidget,
 )
 
+import oliba_traslado
 from oliba_common import (HOME, Pestanas, _colores_dialogos as colores, estilo, init_app, instancia_unica,
                           theme_icon)
 from oliba_pantalla import AtajosRemotos, Pantalla
@@ -133,7 +134,13 @@ class Llavero:
 
     @classmethod
     def leer(cls, padre, ident, al_acabar):
-        cls._lanzar(padre, ["lookup", "app", APP, "equipo", ident], None, lambda bien, t: al_acabar(t if bien else ""))
+        def nueva(bien, clave):
+            if bien and clave:
+                al_acabar(clave)
+            else:                    # la que guardó una versión con el nombre antiguo
+                cls._lanzar(padre, ["lookup", "app", oliba_traslado.LLAVERO, "equipo", ident], None,
+                            lambda hay, t: al_acabar(t if hay else ""))
+        cls._lanzar(padre, ["lookup", "app", APP, "equipo", ident], None, nueva)
 
     @classmethod
     def guardar(cls, padre, eq, clave, al_acabar):
@@ -142,7 +149,8 @@ class Llavero:
 
     @classmethod
     def borrar(cls, padre, ident):
-        cls._lanzar(padre, ["clear", "app", APP, "equipo", ident], None, lambda *_: None)
+        for app in (APP, oliba_traslado.LLAVERO):
+            cls._lanzar(padre, ["clear", "app", app, "equipo", ident], None, lambda *_: None)
 
 
 def teclado_local():

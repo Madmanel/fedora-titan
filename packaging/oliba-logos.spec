@@ -2,10 +2,9 @@
 
 Name:           oliba-logos
 Version:        46.1.0
-Release:        4%{?dist}
+Release:        5%{?dist}
 Summary:        Logos e imágenes de Oliba
 License:        MIT
-URL:            https://github.com/Madmanel/fedora-titan
 BuildArch:      noarch
 BuildRequires:  librsvg2-tools
 BuildRequires:  ImageMagick
@@ -13,6 +12,7 @@ BuildRequires:  libicns-utils
 Provides:       system-logos = %{version}-%{release}
 Provides:       redhat-logos = %{version}-%{release}
 Provides:       gnome-logos = %{version}-%{release}
+Obsoletes:      titan-logos < 46.1.0-5
 Conflicts:      fedora-logos
 Conflicts:      generic-logos
 
@@ -25,6 +25,7 @@ Summary:        Animación de arranque de Oliba
 Requires:       plymouth-plugin-script
 Requires:       plymouth-plugin-label
 Requires:       plymouth-scripts
+Obsoletes:      plymouth-theme-linux-titan < 46.1.0-5
 
 %description -n plymouth-theme-oliba
 Una lechuza abre los ojos mientras carga el sistema. Para activarla:
@@ -32,6 +33,10 @@ plymouth-set-default-theme oliba -R
 
 %install
 %{oliba_logos_dir}/construir.sh %{buildroot}
+
+# Quien viene de la versión con el nombre antiguo tenía puesta esa animación, que ya no existe
+%posttrans -n plymouth-theme-oliba
+[ -x /usr/libexec/oliba-traslado-sistema ] && /usr/libexec/oliba-traslado-sistema animacion || :
 
 %files
 %config(noreplace) %{_sysconfdir}/favicon.png
@@ -51,6 +56,9 @@ plymouth-set-default-theme oliba -R
 %{_datadir}/grub/themes/oliba/
 
 %changelog
+* Sat Dec 26 2026 Oliba <oliba@localhost> - 46.1.0-5
+- El paquete, el tema de arranque y los iconos pasan a llamarse «oliba».
+
 * Fri Dec 25 2026 Oliba <oliba@localhost> - 46.1.0-4
 - Logo nuevo, la lechuza con la luna, y animación de arranque en la que abre los ojos.
 

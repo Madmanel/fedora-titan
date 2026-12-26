@@ -108,6 +108,10 @@ for _u in ("localsearch-3", "localsearch-control-3", "localsearch-writeback-3"):
         os.symlink("/dev/null", d(f"etc/systemd/user/{_u}.service"))
 copy_file(os.path.join(SRC, "bin", "oliba_common.py"), f"{PY_SITE}/oliba_common.py", 0o644)
 copy_file(os.path.join(SRC, "bin", "oliba_idioma.py"), f"{PY_SITE}/oliba_idioma.py", 0o644)
+# Equipos que vienen de las versiones con los nombres antiguos: ajustes del usuario, del sistema y la vuelta atrás
+copy_file(os.path.join(SRC, "bin", "oliba_traslado.py"), f"{PY_SITE}/oliba_traslado.py", 0o644)
+copy_file(os.path.join(SRC, "bin", "oliba-traslado-sistema"), "usr/libexec/oliba-traslado-sistema", 0o755)
+copy_file(os.path.join(SRC, "bin", "volver-atras.sh"), "usr/share/oliba/volver-atras.sh", 0o755)
 copy_file(os.path.join(SRC, "bin", "oliba_mpv.py"), f"{PY_SITE}/oliba_mpv.py", 0o644)
 copy_file(os.path.join(SRC, "bin", "oliba_pantalla.py"), f"{PY_SITE}/oliba_pantalla.py", 0o644)
 copy_file(os.path.join(SRC, "bin", "oliba_cuentas.py"), f"{PY_SITE}/oliba_cuentas.py", 0o644)
@@ -655,7 +659,7 @@ export WAYFIRE_PLUGIN_PATH="/usr/lib64/oliba/wayfire${WAYFIRE_PLUGIN_PATH:+:$WAY
 export WAYFIRE_PLUGIN_XML_PATH="/usr/share/oliba/wayfire/metadata${WAYFIRE_PLUGIN_XML_PATH:+:$WAYFIRE_PLUGIN_XML_PATH}"
 
 # Valores por defecto para el usuario (solo crea lo que falte)
-/usr/bin/oliba-setup-user >/dev/null 2>&1 || true
+/usr/bin/oliba-setup-user >"$HOME/.cache/oliba-entrada.log" 2>&1 || true
 
 LAYOUT="$(localectl status 2>/dev/null | sed -n 's/^ *X11 Layout: *//p')"
 VARIANT="$(localectl status 2>/dev/null | sed -n 's/^ *X11 Variant: *//p')"
@@ -681,6 +685,13 @@ import os
 import re
 
 from oliba_idioma import carpeta
+
+# Lo primero, traer los ajustes de una versión con los nombres antiguos
+try:
+    import oliba_traslado
+    oliba_traslado.hacer()
+except Exception as e:
+    print("oliba-setup-user:", e)
 
 HOME = os.path.expanduser("~")
 SKEL = "/usr/share/oliba/skel"

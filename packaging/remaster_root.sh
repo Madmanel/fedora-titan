@@ -104,7 +104,7 @@ cat > "$R/etc/anaconda/profile.d/fedora-oliba.conf" <<'EOF'
 # Anaconda configuration file for Oliba.
 
 [Profile]
-profile_id = fedora-titan
+profile_id = fedora-oliba
 base_profile = fedora
 
 [Profile Detection]

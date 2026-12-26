@@ -15,8 +15,6 @@ ANSI_COLOR="0;38;2;0;122;255"
 LOGO=fedora-logo-icon
 CPE_NAME="cpe:/o:fedoraproject:fedora:45"
 DEFAULT_HOSTNAME="oliba"
-HOME_URL="https://github.com/Madmanel/fedora-titan"
-BUG_REPORT_URL="https://github.com/Madmanel/fedora-titan/issues"
 VARIANT="Oliba"
 VARIANT_ID=oliba
 EOF

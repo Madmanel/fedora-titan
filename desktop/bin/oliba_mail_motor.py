@@ -24,6 +24,7 @@ import gi
 gi.require_version("Gio", "2.0")
 from gi.repository import Gio, GLib  # noqa: E402
 
+import oliba_idioma  # noqa: E402,F401  (antes de leer los ajustes, los traslada si aún están con el nombre antiguo)
 from oliba_cuentas import renovar_servicio  # noqa: E402
 
 BUS = "org.gnome.OnlineAccounts"

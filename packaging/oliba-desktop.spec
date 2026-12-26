@@ -101,6 +101,10 @@ Requires:       wimlib-utils
 Requires:       hwdata
 Requires:       fwupd
 
+# Antes se llamaba titan-desktop. A propósito no lleva «Provides: titan-desktop»: las apps que lo pidan son anteriores al
+# cambio de nombre y no encontrarían lo que buscan; así dnf avisa y no deja actualizar a medias
+Obsoletes:      titan-desktop < 1.4
+
 %description
 Escritorio de Oliba: shell Quickshell (panel, lanzador, widget nativo, notificaciones,
 pantalla de bloqueo), aplicaciones propias (Archivos, Terminal, Calculadora, Bloc de
@@ -110,6 +114,9 @@ Centro de control, Correo, Escritorio remoto, Red, Cortafuegos, Bluetooth y sesi
 %install
 mkdir -p %{buildroot}
 cp -a %{oliba_build_dir}/payload/. %{buildroot}/
+
+%pre
+[ -e /usr/share/wayland-sessions/titan.desktop ] && touch /run/oliba-traslado || :
 
 %post
 gtk-update-icon-cache -q -t -f /usr/share/icons/hicolor 2>/dev/null || :
@@ -127,6 +134,10 @@ fi
 %postun
 gtk-update-icon-cache -q -t -f /usr/share/icons/hicolor 2>/dev/null || :
 update-desktop-database -q /usr/share/applications 2>/dev/null || :
+
+%posttrans
+if [ -e /run/oliba-traslado ]; then rm -f /run/oliba-traslado; nuevo=nuevo; else nuevo=; fi
+/usr/libexec/oliba-traslado-sistema escritorio $nuevo || :
 
 %files -f %{_sourcedir}/files.list
 %config(noreplace) /etc/sddm.conf.d/oliba.conf

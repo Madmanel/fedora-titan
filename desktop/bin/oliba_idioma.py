@@ -17,6 +17,20 @@ def actual():
     return "es"
 
 
+def _trasladar():
+    """Quien acaba de actualizar desde las versiones con los nombres antiguos y abre una app sin haber vuelto a entrar."""
+    if not os.path.exists(os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"),
+                                       "oliba/traslado")):
+        try:
+            import oliba_traslado
+        except ImportError:          # al construir el paquete o en las pruebas
+            return
+        oliba_traslado.desde_app()
+
+
+_trasladar()
+
+
 def _elegir(texto, valores):
     """Resuelve los {1?uno|varios}: lo primero si el valor está vacío, lo segundo si no."""
     import re
