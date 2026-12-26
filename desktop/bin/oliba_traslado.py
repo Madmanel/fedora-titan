@@ -81,6 +81,7 @@ def cambiar(s, de="titan", a="oliba"):
                lambda m: ("/usr/bin/" if "/bin/" in m[0] else "") + f"{a}-{m[1]}" if existe(m[1]) else m[0], s)
     s = re.sub(rf"/usr/share/backgrounds/{de}/", f"/usr/share/backgrounds/{a}/", s)
     s = re.sub(rf"(?m)^((?:icon_theme|gtk-icon-theme-name)\s*=\s*){De}(-Dark)?[ \t]*$", rf"\g<1>{A}\2", s)
+    s = re.sub(rf"(?m)^# {De} · ", f"# {A} · ", s)                         # el rótulo de wayfire.ini
     return re.sub(rf"(?m)^{de}(\s*=\s*/usr/bin/{a}-)", rf"{a}\1", s)       # el arranque de la sesión, en wayfire.ini
 
 
