@@ -27,6 +27,33 @@ menu_arranque() {              # menu_arranque DE A: el tema copiado en /boot. L
     done
 }
 
+# Debian no borra los archivos de /etc al cambiar un paquete por otro: los antiguos seguirían haciendo efecto
+RESTOS="etc/default/grub.d/titan.cfg etc/grub.d/06_titan etc/firefox-esr/titan-desktop.js etc/dbus-1/system.d/titan-idioma.conf"
+restos_debian() {
+    [ -f "$R/etc/debian_version" ] || return 0
+    for f in $RESTOS; do
+        [ -f "$R/$f" ] || continue
+        copia "$R/$f" && rm -f "$R/$f"
+    done
+    f="$R/etc/dracut.conf.d/10-titan.conf"
+    [ ! -f "$f" ] || mv "$f" "${f%/*}/10-oliba.conf"
+    # En la ISO de Debian los temas de arranque y el logo no van en ningún paquete
+    for c in plymouth grub; do
+        t="$R/usr/share/$c/themes"
+        [ -d "$t/linux-titan" ] && [ ! -e "$t/oliba" ] || continue
+        mv "$t/linux-titan" "$t/oliba"
+        for f in "$t"/oliba/linux-titan.*; do [ ! -f "$f" ] || mv "$f" "$t/oliba/oliba.${f##*.}"; done
+        for f in "$t"/oliba/*.plymouth "$t"/oliba/*.script; do [ ! -f "$f" ] || sed -i 's/linux-titan/oliba/g' "$f"; done
+    done
+    find "$R/usr/share/icons/hicolor" -name 'linux-titan.*' 2>/dev/null | while read -r f; do
+        [ -e "${f%/*}/oliba.${f##*.}" ] || cp -P "$f" "${f%/*}/oliba.${f##*.}"
+    done
+    find "$R/usr/share/icons/hicolor" -type l -lname '*linux-titan.*' 2>/dev/null | while read -r f; do
+        ln -sfn "$(readlink "$f" | sed 's/linux-titan\./oliba./')" "$f"
+    done
+    find "$R/usr/share/icons/hicolor" -name 'linux-titan.*' -exec rm -f {} + 2>/dev/null || :
+}
+
 escritorio() {
     mkdir -p "$ANTES"
     if [ "${1:-}" = nuevo ]; then date +%s%N >"$R/var/lib/oliba/traslado"; fi
@@ -46,8 +73,15 @@ escritorio() {
     corrige "$R/var/lib/sddm/state.conf" 's,/titan\.desktop$,/oliba.desktop,'
 
     # Menú de arranque
+    [ "${1:-}" != nuevo ] || restos_debian
     corrige "$R/etc/default/grub" 's,/usr/lib/titan/,/usr/lib/oliba/,g; s,/themes/linux-titan/,/themes/oliba/,g'
     menu_arranque linux-titan oliba
+
+    # Registros
+    for f in "$R"/var/log/titan-*.log; do
+        n="${f%/*}/oliba-${f##*/titan-}"
+        [ ! -f "$f" ] || [ -e "$n" ] || mv "$f" "$n"
+    done
 
     # Repositorio de actualizaciones añadido a mano
     if [ -f "$R/etc/yum.repos.d/titan.repo" ] && [ ! -e "$R/etc/yum.repos.d/oliba.repo" ]; then
@@ -109,6 +143,18 @@ volver() {
     corrige "$R/etc/default/grub" 's,/usr/lib/oliba/,/usr/lib/titan/,g; s,/themes/oliba/,/themes/linux-titan/,g'
     menu_arranque oliba linux-titan
     corrige "$R/etc/plymouth/plymouthd.conf" 's,^(Theme=)oliba$,\1linux-titan,'
+    [ -f "$R/etc/debian_version" ] || return 0
+    for f in $RESTOS etc/sddm.conf.d/titan.conf; do
+        rm -f "$R/$(echo "$f" | sed 's/titan/oliba/')"
+        [ ! -f "$ANTES/$f" ] || cp -a "$ANTES/$f" "$R/$f"
+    done
+    for c in plymouth grub; do
+        t="$R/usr/share/$c/themes"
+        [ -d "$t/oliba" ] && [ ! -e "$t/linux-titan" ] || continue
+        cp -a "$t/oliba" "$t/linux-titan"
+        for f in "$t"/linux-titan/oliba.*; do [ ! -f "$f" ] || mv "$f" "$t/linux-titan/linux-titan.${f##*.}"; done
+        for f in "$t"/linux-titan/*.plymouth "$t"/linux-titan/*.script; do [ ! -f "$f" ] || sed -i 's,themes/oliba,themes/linux-titan,g; s,/oliba\.script,/linux-titan.script,' "$f"; done
+    done
 }
 
 case "${1:-}" in
