@@ -45,6 +45,9 @@ BuildArch:      x86_64
 rm -rf %{{buildroot}}
 mkdir -p %{{buildroot}}
 {install_cmds}
+# El árbol puede venir de un disco o una copia sin permisos para los demás: en el sistema lo lee cualquier usuario
+chmod -R u=rwX,go=rX %{{buildroot}}/usr/share/oliba
+if find %{{buildroot}} ! -type l ! -perm -o=r | grep .; then echo "archivos que un usuario no puede leer" >&2; exit 1; fi
 
 %files
 {files_spec}
@@ -65,8 +68,9 @@ gtk-update-icon-cache -q -t -f /usr/share/icons/hicolor 2>/dev/null || :
         print("ERROR build", name); print(r.stderr[-1200:]); sys.exit(1)
     print("OK", name)
 
-PUBLICACION = "8"
-PROPIAS = {"pdfparade": "9"}       # las que van por su cuenta
+PUBLICACION = "9"
+PROPIAS = {"medianas": "8"}        # las que van por su cuenta
+COMUN_MINIMO = {"medianas": "8", "pdfparade": "8"}
 # Las bibliotecas que PdfParade lleva dentro son solo suyas: ni se ofrecen a otros programas ni se piden al sistema
 SOLO_SUYAS = """%global __provides_exclude_from ^%{_datadir}/oliba/suite/Sistema/Apps/PdfParade/_internal/.*$
 %global __requires_exclude_from ^%{_datadir}/oliba/suite/Sistema/Apps/PdfParade/_internal/.*$"""
@@ -84,7 +88,7 @@ for slug, name, src, req in APPS:
         continue
     pkg = PAQUETES[slug]
     fichero = "medianas-cliente" if slug == "medianas" else slug
-    reqs = [f"{COMUN} >= 1.0-{PUBLICACION}"] + ([r.strip() for r in req.split(",") if r.strip()] if req else [])
+    reqs = [f"{COMUN} >= 1.0-{COMUN_MINIMO.get(slug, PUBLICACION)}"] + ([r.strip() for r in req.split(",") if r.strip()] if req else [])
     files = [f"%{{_datadir}}/oliba/suite/Sistema/Apps/{src}", f"%{{_libexecdir}}/{slug}",
              f"%{{_datadir}}/applications/{fichero}.desktop"]
     if slug == "pdfparade":
