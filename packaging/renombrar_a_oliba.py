@@ -22,7 +22,7 @@ CAMBIO = {"linux-titan": "oliba", "TITAN": "OLIBA", "Titan": "Oliba", "titan": "
 SALTAR = {".git", "__pycache__", "node_modules"}
 # Tienen que conocer los nombres antiguos
 CONOCEN = {"renombrar_a_oliba.py", "oliba_traslado.py", "oliba-traslado-sistema", "volver-atras.sh",
-           "probar_traslado.py", "probar_traslado_rpm.sh"}
+           "probar_traslado.py", "probar_traslado_rpm.sh", "build_payload.py", "16_connorai.py", "rpm_a_deb.sh"}
 
 
 def cambiar(texto):
