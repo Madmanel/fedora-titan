@@ -27,6 +27,17 @@ menu_arranque() {              # menu_arranque DE A: el tema copiado en /boot. L
     done
 }
 
+sesion_recordada() {           # sesion_recordada DE A: GDM abre la última sesión de cada usuario, y la apunta AccountsService
+    for f in "$R"/var/lib/AccountsService/users/*; do
+        [ -f "$f" ] && grep -Eq "^X?Session=$1$" "$f" || continue
+        corrige "$f" "s,^(X?Session=)$1\$,\\1$2,"
+        # Si el servicio está en marcha tiene el valor antiguo en memoria, y lo volvería a escribir
+        [ -z "$R" ] && id -u "${f##*/}" >/dev/null 2>&1 || continue
+        busctl --timeout=5 call org.freedesktop.Accounts "/org/freedesktop/Accounts/User$(id -u "${f##*/}")" \
+            org.freedesktop.Accounts.User SetSession s "$2" >/dev/null 2>&1 || :
+    done
+}
+
 # Debian no borra los archivos de /etc al cambiar un paquete por otro: los antiguos seguirían haciendo efecto
 RESTOS="etc/default/grub.d/titan.cfg etc/grub.d/06_titan etc/firefox-esr/titan-desktop.js etc/dbus-1/system.d/titan-idioma.conf"
 restos_debian() {
@@ -71,6 +82,7 @@ escritorio() {
         corrige "$f" 's,^(Session=)titan(\.desktop)?$,\1oliba.desktop,; s,^(Current=)titan$,\1oliba,; s,/usr/libexec/titan-,/usr/libexec/oliba-,g'
     done
     corrige "$R/var/lib/sddm/state.conf" 's,/titan\.desktop$,/oliba.desktop,'
+    sesion_recordada titan oliba
 
     # Menú de arranque
     [ "${1:-}" != nuevo ] || restos_debian
@@ -140,6 +152,7 @@ volver() {
         [ "$f" = "$R/etc/sddm.conf.d/oliba.conf" ] || corrige "$f" 's,^(Session=)oliba(\.desktop)?$,\1titan.desktop,; s,^(Current=)oliba$,\1titan,; s,/usr/libexec/oliba-,/usr/libexec/titan-,g'
     done
     corrige "$R/var/lib/sddm/state.conf" 's,/oliba\.desktop$,/titan.desktop,'
+    sesion_recordada oliba titan
     corrige "$R/etc/default/grub" 's,/usr/lib/oliba/,/usr/lib/titan/,g; s,/themes/oliba/,/themes/linux-titan/,g'
     menu_arranque oliba linux-titan
     corrige "$R/etc/plymouth/plymouthd.conf" 's,^(Theme=)oliba$,\1linux-titan,'
