@@ -1,6 +1,7 @@
 #!/usr/bin/python3
 import os, shutil, re, json, sys
-D = "/run/media/manel/SuitKey/Sistema"
+# El disco ya lleva las apps cambiadas (2026-12-25): la receta parte de la copia de antes, con SUITE_ORIGEN
+D = os.environ.get("SUITE_ORIGEN") or "/run/media/manel/SuitKey/Sistema"
 from rutas import REPO, STAGE, SISTEMA as ROOT
 if os.path.isdir(STAGE):
     shutil.rmtree(STAGE)
