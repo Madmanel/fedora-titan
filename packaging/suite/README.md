@@ -31,6 +31,8 @@ de Wayfire, sin negritas, Adwaita Sans, datos en `~/.local/share/<app>`) y const
 - `connorai_sobria.py` (lo aplica `16_connorai.py`): la conversación en una columna centrada, sin marco ni colores de más,
   y una sola caja de escritura con el proveedor y el modelo dentro.
 - `12j_ventanas_compactas.py`: Radio en ventana compacta.
+- `12k_pdfparade_memoria.py`: PdfParade ya no se descomprime en `/tmp` (en memoria) cada vez que se abre: sus bibliotecas van en
+  `_internal`. Necesita `objcopy` (`binutils`).
 - PdfParade y Taskora ya vienen compiladas: solo se adapta su lanzador. PdfParade toma el modo al abrirse.
 - `connorai_sesiones.py` (lo aplica `16_connorai.py`): los avisos de Codex ya no cortan la respuesta, y los errores de
   Claude, ChatGPT y Gemini dicen qué hacer (límite de uso, sesión caducada, modelo sin uso gratuito).
