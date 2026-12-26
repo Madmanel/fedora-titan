@@ -14,7 +14,7 @@ Dentro de un Debian 14, con `TRABAJO` como carpeta de trabajo:
 2. `TITAN_BUILD_DIR=TRABAJO packaging/build_wayfire_plugins.sh`. Es el mismo guion que en Fedora: elige el código
    según la versión de Wayfire instalada.
 3. `desktop/src/remoto/compilar.sh TRABAJO/motores`
-4. `packaging/debian/construir_deb.sh 1.3-52+deb2 TRABAJO`. Compila la extensión de Nautilus: `apt install gcc pkg-config
+4. `packaging/debian/construir_deb.sh 1.3-53+deb1 TRABAJO`. Compila la extensión de Nautilus: `apt install gcc pkg-config
    libnautilus-extension-dev libgtk-4-dev`
 5. `sudo apt install ./libwf-config1_*.deb ./libwf-utils0t64_*.deb ./wayfire_*.deb ./titan-desktop_*.deb`
 
@@ -43,6 +43,12 @@ La 0.11 usa coordenadas con decimales y otra API, y no compila el código de la 
 - Abren las 20 apps. Van el menú, maximizar, mover, estirar por la esquina, las flechas de los bordes (también al
   volver desde la app), el modo oscuro con la app abierta, el bloqueo a los 10 minutos y el desbloqueo.
 - Sin probar: equipo real, Wi-Fi, Bluetooth, sonido, impresión, suspensión, Captura, táctil.
+
+### Sin tarjeta gráfica
+
+`libdecoration.so` espera a que termine el dibujo cuando lo hace el procesador (llvmpipe). En Fedora arregla una imagen a
+trozos; en Debian, con la 1.3-52+deb2 en una máquina virtual sin 3D, ese fallo no se ha podido reproducir (33 capturas
+arrastrando una ventana, todas enteras), y con el arreglo tampoco sale (24). Al cambiar los plugins hay que repetir el paso 2.
 
 ### Archivos (Nautilus)
 
