@@ -130,6 +130,10 @@ Secure Boot y en BIOS. Entrada automática, idioma, teclado, usuario y discos co
 `tests/probar_instalador.py`, 6 de 6 en Debian. **Sin probar**: eligiendo la partición con el arranque de
 Debian, y el motor en una ISO de Fedora después de separarlo.
 
+Repetido el 26-12-2026 con la 1.3-51+deb1, la primera ISO con los nombres `oliba-*`: en vivo e instalada en un disco vacío (UEFI) con
+la ventana del Instalador. 417 MB en reposo a los 5 minutos, ningún servicio con fallos y las aplicaciones abren con un usuario
+normal. **Probar siempre también una cuenta nueva**: el arreglo de `~/.cache` en `oliba-session` salió de ahí, y al actualizar no se veía.
+
 ### Arranque sin saltos
 
 El diseño está en `packaging/arranque/LEEME.md`. Lo propio de Debian: `grub-oliba.cfg` pone las opciones del núcleo, quita
