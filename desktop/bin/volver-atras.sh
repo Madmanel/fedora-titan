@@ -33,4 +33,5 @@ fi
 if grep -q '^Theme=linux-titan$' /etc/plymouth/plymouthd.conf 2>/dev/null; then
     if command -v dracut >/dev/null; then dracut -f --kver "$(uname -r)" || :; else update-initramfs -u || :; fi
 fi
+if [ -f /etc/debian_version ] && [ -f /boot/grub/grub.cfg ]; then update-grub || :; fi
 echo "Hecho. Reinicia el equipo."
