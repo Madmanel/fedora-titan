@@ -6,6 +6,6 @@ def c(x,**a):
     f.write(json.dumps({"execute":x,"arguments":a})+"\n"); f.flush()
     while "event" in (r:=json.loads(f.readline())): pass
     return r
-c("qmp_capabilities"); E={" ":["spc"],".":["dot"],":":["shift","dot"],"/":["shift","7"],"-":["slash"]}
+c("qmp_capabilities"); E={" ":["spc"],"ñ":["semicolon"],".":["dot"],":":["shift","dot"],"/":["shift","7"],"-":["slash"]}
 for ch in sys.argv[1]+"\n":
     k=["ret"] if ch=="\n" else E.get(ch,[ch]); c("send-key",keys=[{"type":"qcode","data":x} for x in k]); time.sleep(.08)

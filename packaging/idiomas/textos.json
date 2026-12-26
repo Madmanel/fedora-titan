@@ -2147,6 +2147,10 @@
   "Tanca la sessió",
   "Log out"
  ],
+ "Cerrar todas": [
+  "Tanca-les totes",
+  "Close all"
+ ],
  "Cerrar una aplicación que no responde": [
   "Tanca una aplicació que no respon",
   "Close an application that is not responding"
