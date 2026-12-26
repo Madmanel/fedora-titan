@@ -14,7 +14,7 @@ Dentro de un Debian 14, con `TRABAJO` como carpeta de trabajo:
 2. `OLIBA_BUILD_DIR=TRABAJO packaging/build_wayfire_plugins.sh`. Es el mismo guion que en Fedora: elige el código
    según la versión de Wayfire instalada.
 3. `desktop/src/remoto/compilar.sh TRABAJO/motores`
-4. `packaging/debian/construir_deb.sh 1.3-49+deb1 TRABAJO`. Compila la extensión de Nautilus: `apt install gcc pkg-config
+4. `packaging/debian/construir_deb.sh 1.3-50+deb1 TRABAJO`. Compila la extensión de Nautilus: `apt install gcc pkg-config
    libnautilus-extension-dev libgtk-4-dev`
 5. `sudo apt install ./libwf-config1_*.deb ./libwf-utils0t64_*.deb ./wayfire_*.deb ./oliba-desktop_*.deb`
 
